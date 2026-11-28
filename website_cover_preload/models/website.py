@@ -20,6 +20,7 @@ def _can_preload(element: html.HtmlElement) -> bool:
         and not any(name.startswith("d-") and not name.startswith("d-print-") and name.endswith("-none") for name in classes)
         and "hidden" not in element.attrib
         and "data-invisible" not in element.attrib
+        and element.get("data-visibility") != "conditional"
         and not re.search(r"(?:^|;)\s*display\s*:\s*none\b", element.get("style", ""), re.IGNORECASE)
     )
 

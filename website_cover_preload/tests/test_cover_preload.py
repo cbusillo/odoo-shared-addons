@@ -81,6 +81,11 @@ class TestCoverPreload(HttpCase):
                 "style=\"background-image: url('/web/image/website.landscape_xl_1');\"/>",
             ),
             (
+                "conditional",
+                '<section class="s_cover o_conditional_hidden" data-visibility="conditional" '
+                "style=\"background-image: url('/web/image/website.landscape_xl_1');\"/>",
+            ),
+            (
                 "ambiguous",
                 '<section class="s_cover" style="background-image: url(/web/image/website.landscape_xl_1);">'
                 '<span class="s_parallax_bg" style="background-image: url(/web/image/website.landscape_xl_2);"/>'
@@ -93,6 +98,7 @@ class TestCoverPreload(HttpCase):
 
     def test_editor_keeps_cover_without_preload(self) -> None:
         url = self._create_page('<t t-call="website.s_cover"/>')
+        self.assertTrue(self._get_page(url).xpath('//head/link[@rel="preload" and @as="image"]'))
         self.authenticate("admin", "admin")
         page = self._get_page(f"{url}?enable_editor=1")
         self.assertEqual(page.get("data-editable"), "1")

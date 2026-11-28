@@ -41,10 +41,15 @@ are in [`.github/github.json`](.github/github.json).
   verify the current address and the Odoo account's login and email to identify
   its owner. These conditions must hold whenever a new identity links, including
   after an email change. Both paths preserve groups and reject
-  invitation and reset tokens in this mode. An explicit `provision` or a new
-  Authentik settings block omitting the selector restores the default. A payload
-  without an Authentik block leaves the applied configuration in place. Unknown
-  mode values fail validation. [Authentik email verification](https://docs.goauthentik.io/add-secure-apps/providers/oauth2/verify-email-address/)
+  invitation and reset tokens in this mode. In an addon that depends on
+  `authentik_sso`, declare `_authentik_callback_mode = "existing_user"` on
+  its `res.users` extension.
+  A code declaration takes precedence over the settings block on every lane.
+  Without a declaration, an explicit `provision` or a new Authentik settings
+  block omitting the selector restores provisioning. A payload without an
+  Authentik block leaves the applied configuration in place. Unknown settings
+  values fail validation. An unknown declared mode refuses Authentik sign-in.
+  [Authentik email verification](https://docs.goauthentik.io/add-secure-apps/providers/oauth2/verify-email-address/)
   Other OAuth providers retain native signup, invitation, and portal-template
   behavior.
 

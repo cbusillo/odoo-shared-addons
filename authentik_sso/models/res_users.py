@@ -39,6 +39,7 @@ def _split_claims(raw_value: str | None, *, default: tuple[str, ...]) -> tuple[s
 
 class ResUsers(models.Model):
     _inherit = "res.users"
+    _authentik_callback_mode: str | None = None
 
     def _resolve_authentik_template_user(self) -> "odoo.model.res_users":
         template_user = self.env.ref(
@@ -265,7 +266,9 @@ class ResUsers(models.Model):
             )
             raise AccessDenied()
         if is_authentik_provider:
-            mode = self.env["ir.config_parameter"].sudo().get_str(AUTHENTIK_CALLBACK_MODE_PARAM, PROVISION_MODE)
+            mode = self._authentik_callback_mode
+            if mode is None:
+                mode = self.env["ir.config_parameter"].sudo().get_str(AUTHENTIK_CALLBACK_MODE_PARAM, PROVISION_MODE)
             if mode == EXISTING_USER_MODE:
                 if (
                     not provider_record.enabled

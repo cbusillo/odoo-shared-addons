@@ -5,6 +5,7 @@ from unittest.mock import patch
 from odoo import SUPERUSER_ID, Command, api
 from odoo.exceptions import AccessDenied
 
+from ...models.authentik_config import AUTHENTIK_CALLBACK_MODE_PARAM, EXISTING_USER_MODE, PROVISION_MODE
 from ..common_imports import common
 from ..fixtures.base import UnitTestCase
 
@@ -162,7 +163,7 @@ class TestAuthentikSignin(UnitTestCase):
         self.assertEqual(user.sudo().oauth_access_token, "other-provider-token")
 
     def _select_existing_users(self) -> None:
-        self.env["ir.config_parameter"].sudo().set_str("authentik_sso.callback_mode", "existing_user")
+        self.env["ir.config_parameter"].sudo().set_str(AUTHENTIK_CALLBACK_MODE_PARAM, EXISTING_USER_MODE)
 
     def _user_auth_state(self) -> list[dict]:
         return (
@@ -178,6 +179,25 @@ class TestAuthentikSignin(UnitTestCase):
             self._signin(claims, token=token)
         self.env.invalidate_all()
         self.assertEqual(self._user_auth_state(), before)
+
+    def test_product_callback_mode_survives_provider_settings_apply(self) -> None:
+        user = self.Users.create({"name": "Product Staff", "login": "product-staff@example.test"})
+        groups = (user.group_ids, user.all_group_ids)
+        user_count = self.Users.with_context(active_test=False).search_count([])
+        claims = {"sub": "product-staff", "email": user.login, "email_verified": True, "groups": ["Engineering"]}
+
+        with patch.object(type(self.Users), "_authentik_callback_mode", EXISTING_USER_MODE, create=True):
+            self._select_existing_users()
+            self.env["authentik.sso.config"].apply_from_values(
+                {"base_url": "https://auth.example.test", "client_id": "fixture-only"}
+            )
+            self.assertEqual(self.env["ir.config_parameter"].sudo().get_str(AUTHENTIK_CALLBACK_MODE_PARAM), PROVISION_MODE)
+
+            self.assertEqual(self._signin(claims), user.login)
+
+        self.assertEqual((user.oauth_provider_id, user.oauth_uid), (self.provider, claims["sub"]))
+        self.assertEqual((user.group_ids, user.all_group_ids), groups)
+        self.assertEqual(self.Users.with_context(active_test=False).search_count([]), user_count)
 
     def test_existing_mode_links_by_login_or_email_and_refreshes_only_token(self) -> None:
         self._select_existing_users()

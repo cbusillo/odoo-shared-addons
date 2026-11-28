@@ -1,4 +1,5 @@
 import json
+from html import escape
 
 from lxml import html
 from odoo.tests import HttpCase, tagged
@@ -29,14 +30,14 @@ class TestCoverPreload(HttpCase):
         (background,) = page.xpath('//section[contains(@class,"s_cover")]//span[contains(@class,"oe_img_bg")]')
         (preload,) = page.xpath('//head/link[@rel="preload" and @as="image"]')
         self.assertEqual(preload.get("fetchpriority"), "high")
-        self.assertIn(f"url('{preload.get('href')}')", background.get("style"))
-        self.assertTrue(preload.get("href").startswith("/web/image/"))
+        inline_url = background.get("style").split("url(", 1)[1].split(");", 1)[0].strip().strip("'\"")
+        self.assertEqual(preload.get("href"), inline_url)
 
     def test_saved_cover_downloads_once_on_mobile_and_desktop(self) -> None:
-        image_url = "/web/image/website.landscape_xl_1?width=480&height=320"
+        image_url = "/web/image/website.landscape_xl_1?width=480&height=320&unique=saved(cover)"
         page_url = self._create_page(
-            '<section data-snippet="s_cover" class="s_cover oe_img_bg pt96 pb96" '
-            "style=\"background-image: url('/web/image/website.landscape_xl_1?width=480&amp;height=320');\">"
+            '<section data-snippet="s_cover" class="s_cover oe_img_bg pt96 pb96 d-print-none" '
+            f"style=\"background-image: url('{escape(image_url)}');\">"
             '<div class="container"><h1>Saved cover</h1></div></section>'
         )
         for viewport in ("412x823", "1366x768"):
@@ -46,6 +47,9 @@ class TestCoverPreload(HttpCase):
                     page_url,
                     f"""
                     const expected = new URL({json.dumps(image_url)}, location.href).href;
+                    if (window.innerWidth !== {int(viewport.split("x")[0])}) {{
+                        throw Error("Unexpected cover test viewport");
+                    }}
                     const preloads = document.querySelectorAll('head link[rel="preload"][as="image"]');
                     const cover = document.querySelector('#wrap > .s_cover');
                     if (preloads.length !== 1 || preloads[0].href !== expected || preloads[0].fetchPriority !== "high") {{
@@ -68,9 +72,19 @@ class TestCoverPreload(HttpCase):
             ("plain", "<section><h1>Plain page</h1></section>"),
             ("lower", '<section style="height: 200vh;"><h1>Intro</h1></section><t t-call="website.s_cover"/>'),
             (
-                "desktop-only",
-                '<section class="s_cover o_snippet_mobile_invisible d-none d-lg-block" '
+                "mobile-only",
+                '<section class="s_cover d-lg-none" style="background-image: url(\'/web/image/website.landscape_xl_1\');"/>',
+            ),
+            (
+                "editor-hidden",
+                '<section class="s_cover" data-invisible="1" '
                 "style=\"background-image: url('/web/image/website.landscape_xl_1');\"/>",
+            ),
+            (
+                "ambiguous",
+                '<section class="s_cover" style="background-image: url(/web/image/website.landscape_xl_1);">'
+                '<span class="s_parallax_bg" style="background-image: url(/web/image/website.landscape_xl_2);"/>'
+                "</section>",
             ),
         ):
             with self.subTest(name=name):

@@ -7,6 +7,7 @@
     "codeqlWorkflow": ".github/workflows/codeql.yml",
     "addonGuides": [
       "website_consent_analytics/README.md",
+      "website_cover_preload/README.md",
       "website_site_editor/README.md",
       "launchplane_readonly/AGENTS.md",
       "launchplane_readonly/README.md",

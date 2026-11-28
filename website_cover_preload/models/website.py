@@ -4,7 +4,7 @@ from lxml import html
 from odoo import models
 
 _BACKGROUND_IMAGE = re.compile(
-    r"""(?:^|;)\s*background-image\s*:\s*url\(\s*(?P<quote>["']?)(?P<url>(?:/|https?://)[^\s"'()\\<>]+)(?P=quote)\s*\)\s*(?=;|$)""",
+    r"""(?:^|;)\s*background-image\s*:\s*url\(\s*(?P<quote>["']?)(?P<url>(?:/|https?://)[^\s"'\\<>]+?)(?P=quote)\s*\)\s*(?=;|$)""",
     re.IGNORECASE,
 )
 _BACKGROUND = re.compile(r"(?:^|;)\s*background(?:-image)?\s*:", re.IGNORECASE)
@@ -15,7 +15,7 @@ def _can_preload(element: html.HtmlElement) -> bool:
     classes = set(element.get("class", "").split())
     return (
         not classes & _HIDDEN
-        and not any(name.startswith("d-") and name.endswith("-none") for name in classes)
+        and not any(name.startswith("d-") and not name.startswith("d-print-") and name.endswith("-none") for name in classes)
         and "hidden" not in element.attrib
         and "data-invisible" not in element.attrib
         and not re.search(r"(?:^|;)\s*display\s*:\s*none\b", element.get("style", ""), re.IGNORECASE)
@@ -49,6 +49,9 @@ class Website(models.Model):
             return None
         style = background.get("style", "")
         match = _BACKGROUND_IMAGE.search(style)
-        if match and len(_BACKGROUND.findall(style)) == 1:
-            return match["url"]
-        return None
+        if not match or len(_BACKGROUND.findall(style)) != 1:
+            return None
+        url = match["url"]
+        if not match["quote"] and ("(" in url or ")" in url):
+            return None
+        return url

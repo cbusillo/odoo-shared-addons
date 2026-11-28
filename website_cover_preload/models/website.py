@@ -29,9 +29,9 @@ class Website(models.Model):
 
     def _render_template(self, template: str | int, values: dict | None = None) -> Markup:
         rendered = super()._render_template(template, values)
-        if "s_cover" not in rendered or not rendered.lstrip().lower().startswith("<!doctype html>"):
+        if "s_cover" not in rendered or not rendered.lstrip().startswith(("<!DOCTYPE html>", "<!doctype html>")):
             return rendered
-        viewport = _VIEWPORT.search(rendered, 0, rendered.find("</head>"))
+        viewport = _VIEWPORT.search(rendered, endpos=rendered.find("</head>"))
         if not viewport:
             return rendered
         page = html.document_fromstring(rendered)

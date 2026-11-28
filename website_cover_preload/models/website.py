@@ -25,7 +25,8 @@ def _can_preload(element: html.HtmlElement) -> bool:
 class Website(models.Model):
     _inherit = "website"
 
-    def _first_cover_image_url(self, body: str) -> str | None:
+    @staticmethod
+    def _first_cover_image_url(body: str) -> str | None:
         if "s_cover" not in body:
             return None
         fragment = html.fragment_fromstring(body, create_parent="div")

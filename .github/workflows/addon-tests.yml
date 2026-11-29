@@ -20,7 +20,7 @@ jobs:
         with:
           path: source
           persist-credentials: false
-      - uses: cbusillo/odoo-devkit/.github/actions/addon-tests@a9f7974a43e4d50902459329ad69221fc39d2048
+      - uses: cbusillo/odoo-devkit/.github/actions/addon-tests@7fbf47d554c18179a9d6516785a84f8cbd3482c9
         with:
           command-metadata: source/.github/github.json
           addons-root: source

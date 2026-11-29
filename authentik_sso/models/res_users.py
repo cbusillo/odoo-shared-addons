@@ -174,6 +174,26 @@ class ResUsers(models.Model):
             return set()
         return {item.strip() for item in candidates if item and item.strip()}
 
+    def _authentik_group_mappings(
+        self, validation: dict[str, object]
+    ) -> tuple["odoo.model.authentik_sso_group_mapping", "odoo.model.authentik_sso_group_mapping"]:
+        mappings = self.env["authentik.sso.group.mapping"].sudo().search([("active", "=", True)])
+        group_names = {name.casefold() for name in self._extract_authentik_groups(validation)}
+        if not group_names:
+            return mappings, mappings.filtered("is_fallback")
+        return mappings, mappings.filtered(
+            lambda mapping: not mapping.is_fallback and (mapping.authentik_group or "").casefold() in group_names
+        )
+
+    def _authentik_portal_groups(self, matching_mappings: "odoo.model.authentik_sso_group_mapping") -> "odoo.model.res_groups":
+        groups = matching_mappings.filtered(lambda mapping: not mapping.is_fallback).odoo_groups
+        user_types = groups.all_implied_ids & groups._get_user_type_groups()
+        if self.env.ref("base.group_portal") not in user_types:
+            return groups.browse()
+        if len(user_types) != 1:
+            raise AccessDenied()
+        return groups
+
     def _sync_authentik_groups(
         self,
         oauth_user: "odoo.model.res_users",
@@ -185,48 +205,37 @@ class ResUsers(models.Model):
             return
         if provider.name != self._authentik_provider_name():
             return
-        group_names = self._extract_authentik_groups(validation)
-        mapping_model = self.env["authentik.sso.group.mapping"].sudo()
-        mappings = mapping_model.search([("active", "=", True)], order="sequence, id")
+        mappings, matching_mappings = self._authentik_group_mappings(validation)
+        portal_groups = self._authentik_portal_groups(matching_mappings)
+        if oauth_user._is_portal() != bool(portal_groups):
+            raise AccessDenied()
         if not mappings:
             _logger.warning("Authentik group mapping skipped; no mappings configured.")
             return
 
-        normalized_groups = {name.casefold() for name in group_names}
-        matching_mappings = mapping_model.browse()
-        if normalized_groups:
-            for mapping in mappings:
-                if mapping.is_fallback:
-                    continue
-                authentik_group = (mapping.authentik_group or "").casefold()
-                if authentik_group and authentik_group in normalized_groups:
-                    matching_mappings |= mapping
-        else:
-            fallback = mappings.filtered("is_fallback")
-            if fallback:
-                matching_mappings = fallback
-
-        target_group_ids = set(matching_mappings.mapped("odoo_groups").ids)
-        base_user_group = self.env.ref("base.group_user", raise_if_not_found=False)
-        base_user_group = base_user_group.exists() if base_user_group else self.env["res.groups"]
-        if base_user_group:
+        target_group_ids = set(matching_mappings.odoo_groups.ids)
+        if not portal_groups:
+            base_user_group = self.env.ref("base.group_user", raise_if_not_found=False)
+            if not base_user_group or not base_user_group.exists():
+                _logger.warning("Authentik group mapping skipped; base user group not found.")
+                return
             target_group_ids.add(base_user_group.id)
-        else:
-            _logger.warning("Authentik group mapping skipped; base user group not found.")
-            return
 
-        managed_group_ids = set(mappings.mapped("odoo_groups").ids)
+        managed_group_ids = set(mappings.odoo_groups.ids)
         commands = [Command.link(group_id) for group_id in target_group_ids]
         for group_id in managed_group_ids - target_group_ids:
             commands.append(Command.unlink(group_id))
 
         oauth_user.sudo().write({"group_ids": commands})
 
-    def _signin_existing_authentik_user(self, provider: int, subject: str, validation: dict[str, object], access_token: str) -> str:
+    def _signin_existing_authentik_user(
+        self, provider: int, subject: str, validation: dict[str, object], access_token: str, *, portal: bool
+    ) -> str:
         users = self.with_context(active_test=False)
+        user_type = self.env.ref("base.group_portal" if portal else "base.group_user")
         linked = users.search([("oauth_provider_id", "=", provider), ("oauth_uid", "=", subject)])
         if linked:
-            if not linked.active or linked.share:
+            if not linked.active or user_type not in linked.all_group_ids:
                 raise AccessDenied()
             linked.write({"oauth_access_token": access_token})
             return linked.login
@@ -239,7 +248,7 @@ class ResUsers(models.Model):
         ):
             raise AccessDenied()
         address = email.strip().casefold()
-        candidates = users.search([("active", "=", True), ("share", "=", False)]).filtered(
+        candidates = users.search([("active", "=", True), ("all_group_ids", "in", user_type.ids)]).filtered(
             lambda user: address in ((user.login or "").casefold(), (user.email or "").casefold())
         )
         if len(candidates) != 1 or candidates.oauth_uid or candidates.oauth_provider_id:
@@ -265,51 +274,50 @@ class ResUsers(models.Model):
                 ", ".join(sorted(normalized_validation.keys())),
             )
             raise AccessDenied()
+        portal_groups = self.env["res.groups"]
         if is_authentik_provider:
             mode = self._authentik_callback_mode
             if mode is None:
                 mode = self.env["ir.config_parameter"].sudo().get_str(AUTHENTIK_CALLBACK_MODE_PARAM, PROVISION_MODE)
+            if mode not in (PROVISION_MODE, EXISTING_USER_MODE):
+                raise AccessDenied()
+            _, matching_mappings = self._authentik_group_mappings(normalized_validation)
+            portal_groups = self._authentik_portal_groups(matching_mappings)
+            if (mode == EXISTING_USER_MODE or portal_groups) and (
+                not provider_record.enabled
+                or json.loads(params["state"]).get("t")
+                or not isinstance(oauth_uid, str)
+                or not oauth_uid.strip()
+            ):
+                raise AccessDenied()
             if mode == EXISTING_USER_MODE:
-                if (
-                    not provider_record.enabled
-                    or json.loads(params["state"]).get("t")
-                    or not isinstance(oauth_uid, str)
-                    or not oauth_uid.strip()
-                ):
-                    raise AccessDenied()
-                return self._signin_existing_authentik_user(provider, oauth_uid, validation, params["access_token"])
-            if mode != PROVISION_MODE:
-                raise AccessDenied()
-        oauth_uid = str(oauth_uid)
-        try:
-            oauth_user = self.search(
-                [
-                    ("oauth_uid", "=", oauth_uid),
-                    ("oauth_provider_id", "=", provider),
-                ]
-            )
-            if not oauth_user:
-                raise AccessDenied()
-            assert len(oauth_user) == 1
-            oauth_user.write({"oauth_access_token": params["access_token"]})
-            self._sync_authentik_groups(oauth_user, normalized_validation, provider)
-            return oauth_user.login
-        except AccessDenied as access_denied_exception:
-            if self.env.context.get("no_user_creation"):
-                return None
-            state = json.loads(params["state"])
-            token = state.get("t")
-            values = self._generate_signup_values(provider, normalized_validation, params)
-            try:
-                login, _ = self.with_context(oauth_use_internal_template=is_authentik_provider).signup(values, token)
-                created_user = self.search([("login", "=", login)], limit=1)
-                if created_user:
-                    self._sync_authentik_groups(created_user, normalized_validation, provider)
-                return login
-            except (SignupError, UserError) as error:
-                _logger.warning(
-                    "OAuth signup failed for provider %s. Validation keys=%s",
-                    provider,
-                    ", ".join(sorted(normalized_validation.keys())),
+                return self._signin_existing_authentik_user(
+                    provider, str(oauth_uid), validation, params["access_token"], portal=bool(portal_groups)
                 )
-                raise access_denied_exception from error
+
+        oauth_user = self.search([("oauth_uid", "=", str(oauth_uid)), ("oauth_provider_id", "=", provider)])
+        if oauth_user:
+            oauth_user.ensure_one()
+            self._sync_authentik_groups(oauth_user, normalized_validation, provider)
+            oauth_user.write({"oauth_access_token": params["access_token"]})
+            return oauth_user.login
+        if self.env.context.get("no_user_creation"):
+            return None
+
+        token = json.loads(params["state"]).get("t")
+        values = self._generate_signup_values(provider, normalized_validation, params)
+        if portal_groups:
+            values["group_ids"] = [Command.set(portal_groups.ids)]
+        try:
+            login, _ = self.with_context(oauth_use_internal_template=is_authentik_provider).signup(values, token)
+            created_user = self.search([("login", "=", login)], limit=1)
+            if created_user:
+                self._sync_authentik_groups(created_user, normalized_validation, provider)
+            return login
+        except (SignupError, UserError) as error:
+            _logger.warning(
+                "OAuth signup failed for provider %s. Validation keys=%s",
+                provider,
+                ", ".join(sorted(normalized_validation.keys())),
+            )
+            raise AccessDenied() from error

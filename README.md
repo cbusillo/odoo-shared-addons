@@ -37,13 +37,22 @@ are in [`.github/github.json`](.github/github.json).
 - `authentik_sso`: Authentik OAuth2/OpenID Connect provider setup and group
   mapping helpers. Configuration methods are reserved for trusted callers.
   On an Authentik settings apply, `callback_mode` defaults to `provision` for
-  internal-template signup and group mapping. Set it to `existing_user` to
-  link a verified email to one active internal user's login or email. Returning
-  users sign in by provider and subject. First linking trusts the provider to
-  verify the current address and the Odoo account's login and email to identify
-  its owner. These conditions must hold whenever a new identity links, including
-  after an email change. Both paths preserve groups and reject
-  invitation and reset tokens in this mode. In an addon that depends on
+  signup and group mapping. An active mapping matched by a group claim can give
+  the user Portal directly or through an implied group. Portal must be the only
+  user type in the combined mapping. Missing and unmatched claims follow the
+  staff provisioning rules, including the configured fallback for absent groups.
+  A linked account whose claims would change its type between Portal and Internal
+  is refused before any token or group change. An administrator must reconcile
+  its Odoo access before the next sign-in.
+
+  Set `callback_mode` to `existing_user` to link a verified email to the login
+  or email of one active user of the expected type. A portal account requires
+  the explicit portal mapping on every sign-in. Returning users sign in by
+  provider and subject. First linking trusts the provider to verify the current
+  address and the Odoo account's login and email to identify its owner. These
+  conditions must hold whenever a new identity links, including after an email
+  change. This mode preserves groups. Existing-user callbacks and mapped portal
+  provisioning refuse invitation and reset tokens. In an addon that depends on
   `authentik_sso`, declare `_authentik_callback_mode = "existing_user"` on
   its `res.users` extension.
   A code declaration takes precedence over the settings block on every lane.

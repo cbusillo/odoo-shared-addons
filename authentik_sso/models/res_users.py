@@ -49,7 +49,7 @@ class ResUsers(models.Model):
         return template_user.exists() if template_user else self.env["res.users"]
 
     def _create_user_from_template(self, values: "odoo.values.res_users") -> "odoo.model.res_users":
-        if self.env.context.get("oauth_use_internal_template"):
+        if self.env.context.get("authentik_signup_user_type") == "internal":
             template_user = self._resolve_authentik_template_user()
             if template_user:
                 if not values.get("login"):
@@ -76,7 +76,7 @@ class ResUsers(models.Model):
 
     @api.model
     def _signup_create_user(self, values: "odoo.values.res_users") -> "odoo.model.res_users":
-        if self.env.context.get("oauth_use_internal_template"):
+        if self.env.context.get("authentik_signup_user_type") in ("internal", "portal"):
             return self._create_user_from_template(values)
         return super()._signup_create_user(values)
 
@@ -308,9 +308,10 @@ class ResUsers(models.Model):
         values = self._generate_signup_values(provider, normalized_validation, params)
         if portal_groups:
             values["group_ids"] = [Command.set(portal_groups.ids)]
+        signup_user_type = ("portal" if portal_groups else "internal") if is_authentik_provider else None
         try:
             with self.env.cr.savepoint():
-                login, _ = self.with_context(oauth_use_internal_template=is_authentik_provider).signup(values, token)
+                login, _ = self.with_context(authentik_signup_user_type=signup_user_type).signup(values, token)
                 created_user = self.search([("login", "=", login)], limit=1)
                 if created_user:
                     self._sync_authentik_groups(created_user, normalized_validation, provider)

@@ -84,10 +84,13 @@ class TestAuthentikSignin(UnitTestCase):
     def test_portal_mapping_provisions_and_signs_back_into_the_same_user(self) -> None:
         address = "client@example.test"
         claims = {"id": "client-subject", "preferred_username": address, "groups": ["CLIENTS", "Unmapped"]}
+        staff_action = self.env["ir.actions.act_window"].create({"name": "Staff Home", "res_model": "res.partner"})
+        self.env.ref("authentik_sso.authentik_template_user").action_id = staff_action.id
 
         self.assertEqual(self._signin(claims), address)
         user = self.Users.search([("login", "=", address)])
         self.assertEqual((user.oauth_provider_id, user.oauth_uid), (self.provider, "client-subject"))
+        self.assertEqual(user.action_id, self.env.ref("base.template_portal_user_id").action_id)
         self.assertEqual(user.group_ids, self.portal_group)
         self.assertTrue(user.has_group("base.group_portal"))
         self.assertFalse(user.has_group("base.group_user"))
@@ -198,7 +201,7 @@ class TestAuthentikSignin(UnitTestCase):
     def _other_provider_signin(self, subject: str) -> str | None:
         provider = self.env.ref("auth_oauth.provider_openerp")
         users = self.Users.with_user(SUPERUSER_ID).with_context(
-            oauth_use_internal_template=True, host_id=self.env.ref("base.default_website").id
+            authentik_signup_user_type="internal", host_id=self.env.ref("base.default_website").id
         )
         return users._auth_oauth_signin(
             provider.id,

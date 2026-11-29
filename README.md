@@ -38,9 +38,10 @@ are in [`.github/github.json`](.github/github.json).
   mapping helpers. Configuration methods are reserved for trusted callers.
   On an Authentik settings apply, `callback_mode` defaults to `provision` for
   signup and group mapping. Portal requires an explicit group claim mapping
-  whose only direct or implied user type is Portal. Missing and unmatched
-  claims follow the staff provisioning rules. Switching between Portal and
-  Internal requires an administrator to reconcile Odoo access before sign-in.
+  whose only direct or implied user type is Portal. These accounts use Odoo's
+  configured portal template. New accounts with missing or unmatched claims
+  follow the staff provisioning rules. Switching between Portal and Internal
+  requires an administrator to reconcile Odoo access before sign-in.
 
   Set `callback_mode` to `existing_user` to link a verified email to the login
   or email of one active user of the expected type. A portal account requires

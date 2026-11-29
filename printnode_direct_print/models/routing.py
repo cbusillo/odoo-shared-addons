@@ -11,6 +11,8 @@ from .printers import physical_size
 
 _logger = logging.getLogger(__name__)
 BATCH_KEY = "printnode_direct_print.batch"
+CUPS_4X2_PAPER_NAMES = {"w288h144", "custom_4x2in_4x2in"}
+CUPS_4X2_SIZE_TENTHS_MM = (508, 1016)
 
 
 def take_committed_batch(registry: object, jobs: list[PreparedPrint]) -> list[PreparedPrint]:
@@ -162,13 +164,16 @@ class PrintNodeRouting(models.AbstractModel):
         papers = (printer.get("capabilities") or {}).get("papers") or {}
         matches = []
         for name, dimensions in papers.items():
+            inferred = name in CUPS_4X2_PAPER_NAMES and (dimensions is None or dimensions == [None, None])
+            if inferred:
+                dimensions = CUPS_4X2_SIZE_TENTHS_MM
             if not dimensions or len(dimensions) != 2 or not all(dimensions):
                 continue
             difference = max(abs(a - b) for a, b in zip(sorted(dimensions), size, strict=True))
             if difference <= PAPER_TOLERANCE_TENTHS_MM:
-                matches.append((difference, name))
+                matches.append((inferred, difference, name))
         if matches:
-            return min(matches)[1]
+            return min(matches)[2]
         raise UserError(
             self.env._(
                 "%(printer)s has no matching %(width)s × %(height)s mm paper size. Nothing was submitted.",

@@ -28,6 +28,8 @@ are in [`.github/github.json`](.github/github.json).
 
 - [`website_consent_analytics`](website_consent_analytics/README.md) loads GA4 after native optional-cookie consent on selected websites.
 
+- [`website_cover_preload`](website_cover_preload/README.md) starts loading the first native cover photo from the page head.
+
 - [`website_site_editor`](website_site_editor/README.md) lets assigned editors maintain prepared website pages, navigation and site settings.
 
 - [`web_hierarchy_d3`](web_hierarchy_d3/README.md): opt-in interactive chart for Odoo hierarchy views.

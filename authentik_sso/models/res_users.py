@@ -290,19 +290,21 @@ class ResUsers(models.Model):
                 raise AccessDenied()
             _, matching_mappings = self._authentik_group_mappings(normalized_validation)
             portal_groups = self._authentik_portal_groups(matching_mappings)
-            if (mode == EXISTING_USER_MODE or portal_groups) and (
-                not provider_record.enabled
-                or json.loads(params["state"]).get("t")
-                or not isinstance(oauth_uid, str)
-                or not oauth_uid.strip()
-            ):
-                raise AccessDenied()
-            if mode == EXISTING_USER_MODE:
-                return self._signin_existing_authentik_user(
-                    provider, str(oauth_uid), validation, params["access_token"], portal=bool(portal_groups)
-                )
+            if mode == EXISTING_USER_MODE or portal_groups:
+                if (
+                    not provider_record.enabled
+                    or json.loads(params["state"]).get("t")
+                    or not isinstance(oauth_uid, str)
+                    or not oauth_uid.strip()
+                ):
+                    raise AccessDenied()
+                if mode == EXISTING_USER_MODE:
+                    return self._signin_existing_authentik_user(
+                        provider, oauth_uid, validation, params["access_token"], portal=bool(portal_groups)
+                    )
 
-        oauth_user = self.search([("oauth_uid", "=", str(oauth_uid)), ("oauth_provider_id", "=", provider)])
+        oauth_uid = str(oauth_uid)
+        oauth_user = self.search([("oauth_uid", "=", oauth_uid), ("oauth_provider_id", "=", provider)])
         if oauth_user:
             oauth_user.ensure_one()
             self._sync_authentik_groups(oauth_user, normalized_validation, provider)

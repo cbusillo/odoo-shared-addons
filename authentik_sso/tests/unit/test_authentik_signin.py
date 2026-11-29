@@ -143,7 +143,7 @@ class TestAuthentikSignin(UnitTestCase):
     def test_portal_provisioning_refuses_invitation_and_reset_tokens(self) -> None:
         claims = {"sub": "invited-client", "email": "invited-client@example.test", "groups": ["Clients"]}
         partner = self.env["res.partner"].create({"name": "Invited Client", "email": claims["email"]})
-        partner.signup_prepare("signup")
+        partner.signup_prepare()
         self._assert_callback_refused(claims, partner._generate_signup_token())
         self.assertEqual(partner.signup_type, "signup")
         self.assertFalse(partner.user_ids)

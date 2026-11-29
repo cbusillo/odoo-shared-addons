@@ -76,7 +76,12 @@ class ResUsers(models.Model):
 
     @api.model
     def _signup_create_user(self, values: "odoo.values.res_users") -> "odoo.model.res_users":
-        if self.env.context.get("authentik_signup_user_type") in ("internal", "portal"):
+        signup_user_type = self.env.context.get("authentik_signup_user_type")
+        if signup_user_type == "portal":
+            email = values.get("email")
+            if email and self.with_context(active_test=False).search_count(self._get_email_domain(email), limit=1):
+                raise UserError(self.env._("Another user is already registered using this email address."))
+        if signup_user_type in ("internal", "portal"):
             return self._create_user_from_template(values)
         return super()._signup_create_user(values)
 
@@ -239,6 +244,8 @@ class ResUsers(models.Model):
                 raise AccessDenied()
             linked.write({"oauth_access_token": access_token})
             return linked.login
+        if portal:
+            raise AccessDenied()
 
         email = validation.get("email")
         if (
@@ -248,7 +255,7 @@ class ResUsers(models.Model):
         ):
             raise AccessDenied()
         address = email.strip().casefold()
-        candidates = users.search([("active", "=", True), ("all_group_ids", "in", user_type.ids)]).filtered(
+        candidates = users.search([("active", "=", True), ("share", "=", False)]).filtered(
             lambda user: address in ((user.login or "").casefold(), (user.email or "").casefold())
         )
         if len(candidates) != 1 or candidates.oauth_uid or candidates.oauth_provider_id:

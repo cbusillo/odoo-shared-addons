@@ -44,13 +44,14 @@ are in [`.github/github.json`](.github/github.json).
   requires an administrator to reconcile Odoo access before sign-in.
 
   Set `callback_mode` to `existing_user` to link a verified email to the login
-  or email of one active user of the expected type. A portal account requires
-  the explicit portal mapping on every sign-in. Returning users sign in by
-  provider and subject. First linking trusts the provider to verify the current
-  address and the Odoo account's login and email to identify its owner. These
-  conditions must hold whenever a new identity links, including after an email
-  change. This mode preserves groups. Existing-user callbacks and mapped portal
-  provisioning refuse invitation and reset tokens. In an addon that depends on
+  or email of one active internal user. First linking trusts the provider to
+  verify the current address and the Odoo account's login and email to identify
+  its owner. These conditions must hold whenever a new identity links, including
+  after an email change. A portal account requires an existing provider and
+  subject link and the explicit portal mapping on every sign-in. Use `provision`
+  for automatic creation of new portal accounts. Returning users sign in by
+  provider and subject. This mode preserves groups. Existing-user callbacks and
+  mapped portal provisioning refuse invitation and reset tokens. In an addon that depends on
   `authentik_sso`, declare `_authentik_callback_mode = "existing_user"` on
   its `res.users` extension.
   A code declaration takes precedence over the settings block on every lane.

@@ -154,6 +154,13 @@ class TestAuthentikSignin(UnitTestCase):
         self._assert_callback_refused(claims, user.partner_id._generate_signup_token())
         self.assertEqual(user.partner_id.signup_type, "reset")
 
+    def test_portal_provisioning_refuses_an_existing_email_with_a_different_login(self) -> None:
+        address = "local-client@example.test"
+        self.Users.create(
+            {"name": "Local Portal", "login": "local-client", "email": address, "group_ids": [Command.set(self.portal_group.ids)]}
+        )
+        self._assert_callback_refused({"sub": "new-client", "email": address, "groups": ["Clients"]})
+
     def test_provisioning_rolls_back_a_refused_staff_link_to_a_portal_user(self) -> None:
         user = self.Users.create(
             {"name": "Local Portal", "login": "local-portal@example.test", "group_ids": [Command.set(self.portal_group.ids)]}
@@ -304,17 +311,16 @@ class TestAuthentikSignin(UnitTestCase):
             self.assertEqual((user.group_ids, user.all_group_ids), (direct, effective))
             self.assertEqual(self.Users.with_context(active_test=False).search_count([]), count)
 
-    def test_existing_mode_links_one_verified_portal_with_explicit_mapping(self) -> None:
+    def test_existing_mode_requires_a_linked_portal_subject_and_explicit_mapping(self) -> None:
         self._select_existing_users()
         user = self.Users.create(
             {"name": "Local Portal", "login": "local-client@example.test", "group_ids": [Command.set(self.portal_group.ids)]}
         )
         claims = {"sub": "local-client", "email": user.login, "email_verified": True, "groups": ["Clients"]}
-        self._assert_callback_refused({**claims, "email_verified": False})
-        self._assert_callback_refused({**claims, "email": "unknown@example.test"})
+        self._assert_callback_refused(claims)
+        user.write({"oauth_provider_id": self.provider.id, "oauth_uid": claims["sub"]})
         self._assert_callback_refused({**claims, "groups": ["Unmapped"]})
         self.assertEqual(self._signin(claims), user.login)
-        self.assertEqual((user.oauth_provider_id, user.oauth_uid), (self.provider, claims["sub"]))
 
         self.assertEqual(self._signin({"sub": "local-client", "groups": ["Clients"]}, access_token="repeat"), user.login)
         self.assertEqual(user.sudo().oauth_access_token, "repeat")

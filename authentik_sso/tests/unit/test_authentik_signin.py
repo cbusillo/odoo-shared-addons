@@ -318,6 +318,8 @@ class TestAuthentikSignin(UnitTestCase):
         )
         claims = {"sub": "local-client", "email": user.login, "email_verified": True, "groups": ["Clients"]}
         self._assert_callback_refused(claims)
+        staff = self.Users.create({"name": "Local Staff", "login": "local-staff@example.test"})
+        self._assert_callback_refused({**claims, "email": staff.login})
         user.write({"oauth_provider_id": self.provider.id, "oauth_uid": claims["sub"]})
         self._assert_callback_refused({**claims, "groups": ["Unmapped"]})
         self.assertEqual(self._signin(claims), user.login)

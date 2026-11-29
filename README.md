@@ -37,13 +37,10 @@ are in [`.github/github.json`](.github/github.json).
 - `authentik_sso`: Authentik OAuth2/OpenID Connect provider setup and group
   mapping helpers. Configuration methods are reserved for trusted callers.
   On an Authentik settings apply, `callback_mode` defaults to `provision` for
-  signup and group mapping. An active mapping matched by a group claim can give
-  the user Portal directly or through an implied group. Portal must be the only
-  user type in the combined mapping. Missing and unmatched claims follow the
-  staff provisioning rules, including the configured fallback for absent groups.
-  A linked account whose claims would change its type between Portal and Internal
-  is refused before any token or group change. An administrator must reconcile
-  its Odoo access before the next sign-in.
+  signup and group mapping. Portal requires an explicit group claim mapping
+  whose only direct or implied user type is Portal. Missing and unmatched
+  claims follow the staff provisioning rules. Switching between Portal and
+  Internal requires an administrator to reconcile Odoo access before sign-in.
 
   Set `callback_mode` to `existing_user` to link a verified email to the login
   or email of one active user of the expected type. A portal account requires

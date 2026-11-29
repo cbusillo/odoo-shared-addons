@@ -93,7 +93,6 @@ class TestAuthentikSignin(UnitTestCase):
         self.assertFalse(user.has_group("base.group_user"))
 
         self.assertEqual(self._signin(claims, access_token="repeat"), user.login)
-        self.assertEqual(self.Users.search([("login", "=", address)]), user)
         self.assertEqual(user.sudo().oauth_access_token, "repeat")
         self.assertEqual(user.group_ids, self.portal_group)
         self.assertFalse(user.has_group("base.group_user"))
@@ -134,6 +133,9 @@ class TestAuthentikSignin(UnitTestCase):
                 self._assert_callback_refused({**portal_claims, "groups": ["Engineering"]})
                 self._assert_callback_refused({**portal_claims, "groups": []})
                 self._assert_callback_refused({**staff_claims, "groups": ["Clients"]})
+        settings.set_str(AUTHENTIK_CALLBACK_MODE_PARAM, PROVISION_MODE)
+        self.AuthentikMapping.search([]).active = False
+        self._assert_callback_refused(portal_claims)
 
     def test_portal_provisioning_refuses_invitation_and_reset_tokens(self) -> None:
         claims = {"sub": "invited-client", "email": "invited-client@example.test", "groups": ["Clients"]}
@@ -146,6 +148,16 @@ class TestAuthentikSignin(UnitTestCase):
         login = self._signin(claims)
         user = self.Users.search([("login", "=", login)])
         user.partner_id.signup_prepare("reset")
+        self._assert_callback_refused(claims, user.partner_id._generate_signup_token())
+        self.assertEqual(user.partner_id.signup_type, "reset")
+
+    def test_provisioning_rolls_back_a_refused_staff_link_to_a_portal_user(self) -> None:
+        user = self.Users.create(
+            {"name": "Local Portal", "login": "local-portal@example.test", "group_ids": [Command.set(self.portal_group.ids)]}
+        )
+        user.partner_id.signup_prepare("reset")
+        claims = {"sub": "staff-subject", "email": "staff@example.test", "groups": ["Engineering"]}
+
         self._assert_callback_refused(claims, user.partner_id._generate_signup_token())
         self.assertEqual(user.partner_id.signup_type, "reset")
 

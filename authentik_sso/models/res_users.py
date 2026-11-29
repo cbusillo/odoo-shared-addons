@@ -309,11 +309,12 @@ class ResUsers(models.Model):
         if portal_groups:
             values["group_ids"] = [Command.set(portal_groups.ids)]
         try:
-            login, _ = self.with_context(oauth_use_internal_template=is_authentik_provider).signup(values, token)
-            created_user = self.search([("login", "=", login)], limit=1)
-            if created_user:
-                self._sync_authentik_groups(created_user, normalized_validation, provider)
-            return login
+            with self.env.cr.savepoint():
+                login, _ = self.with_context(oauth_use_internal_template=is_authentik_provider).signup(values, token)
+                created_user = self.search([("login", "=", login)], limit=1)
+                if created_user:
+                    self._sync_authentik_groups(created_user, normalized_validation, provider)
+                return login
         except (SignupError, UserError) as error:
             _logger.warning(
                 "OAuth signup failed for provider %s. Validation keys=%s",

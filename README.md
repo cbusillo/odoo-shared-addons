@@ -37,13 +37,21 @@ are in [`.github/github.json`](.github/github.json).
 - `authentik_sso`: Authentik OAuth2/OpenID Connect provider setup and group
   mapping helpers. Configuration methods are reserved for trusted callers.
   On an Authentik settings apply, `callback_mode` defaults to `provision` for
-  internal-template signup and group mapping. Set it to `existing_user` to
-  link a verified email to one active internal user's login or email. Returning
-  users sign in by provider and subject. First linking trusts the provider to
+  signup and group mapping. Portal requires an explicit group claim mapping
+  whose only direct or implied user type is Portal. These accounts use Odoo's
+  configured portal template. New accounts with missing or unmatched claims
+  follow the staff provisioning rules. Switching between Portal and Internal
+  requires an administrator to reconcile Odoo access before sign-in.
+
+  Set `callback_mode` to `existing_user` to link a verified email to the login
+  or email of one active internal user. First linking trusts the provider to
   verify the current address and the Odoo account's login and email to identify
   its owner. These conditions must hold whenever a new identity links, including
-  after an email change. Both paths preserve groups and reject
-  invitation and reset tokens in this mode. In an addon that depends on
+  after an email change. A portal account requires an existing provider and
+  subject link and the explicit portal mapping on every sign-in. Use `provision`
+  for automatic creation of new portal accounts. Returning users sign in by
+  provider and subject. This mode preserves groups. Existing-user callbacks and
+  mapped portal provisioning refuse invitation and reset tokens. In an addon that depends on
   `authentik_sso`, declare `_authentik_callback_mode = "existing_user"` on
   its `res.users` extension.
   A code declaration takes precedence over the settings block on every lane.

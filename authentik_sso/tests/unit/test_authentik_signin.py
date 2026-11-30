@@ -32,6 +32,10 @@ class TestAuthentikSignin(UnitTestCase):
                 "sequence": 5,
             }
         )
+        self.portal_group = self.env["res.groups"].create(
+            {"name": "Client Portal", "implied_ids": [Command.link(self.env.ref("base.group_portal").id)]}
+        )
+        self.AuthentikMapping.create({"authentik_group": "Clients", "odoo_groups": [Command.link(self.portal_group.id)]})
         # Uninvited signup stays closed; Authentik users must still be created.
         self.env["ir.config_parameter"].sudo().set_str("auth_signup.invitation_scope", "b2b")
 
@@ -77,6 +81,96 @@ class TestAuthentikSignin(UnitTestCase):
         self.assertTrue(user.has_group("base.group_user"))
         self.assertIn(user, self.engineering_group.user_ids)
 
+    def test_portal_mapping_provisions_and_signs_back_into_the_same_user(self) -> None:
+        address = "client@example.test"
+        claims = {"id": "client-subject", "preferred_username": address, "groups": ["CLIENTS", "Unmapped"]}
+        staff_action = self.env["ir.actions.act_window"].create({"name": "Staff Home", "res_model": "res.partner"})
+        self.env.ref("authentik_sso.authentik_template_user").action_id = staff_action.id
+
+        self.assertEqual(self._signin(claims), address)
+        user = self.Users.search([("login", "=", address)])
+        self.assertEqual((user.oauth_provider_id, user.oauth_uid), (self.provider, "client-subject"))
+        self.assertEqual(user.action_id, self.env.ref("base.template_portal_user_id").action_id)
+        self.assertEqual(user.group_ids, self.portal_group)
+        self.assertTrue(user.has_group("base.group_portal"))
+        self.assertFalse(user.has_group("base.group_user"))
+
+        self.assertEqual(self._signin(claims, access_token="repeat"), user.login)
+        self.assertEqual(user.sudo().oauth_access_token, "repeat")
+        self.assertEqual(user.group_ids, self.portal_group)
+        self.assertFalse(user.has_group("base.group_user"))
+
+    def test_missing_and_unmapped_claims_keep_staff_fallback(self) -> None:
+        fallback_group = self.env["res.groups"].create({"name": "Staff Fallback"})
+        self.AuthentikMapping.search([("is_fallback", "=", True)]).odoo_groups = [Command.link(fallback_group.id)]
+        self.AuthentikMapping.create({"authentik_group": "Incomplete"})
+        claims_by_subject = {"missing": {}, "unmapped": {"groups": ["Unmapped", "Incomplete"]}}
+        for subject, claims in claims_by_subject.items():
+            with self.subTest(subject=subject):
+                login = self._signin({**claims, "sub": subject, "email": f"{subject}@example.test"})
+                user = self.Users.search([("login", "=", login)])
+                self.assertTrue(user.has_group("base.group_user"))
+                self.assertFalse(user.has_group("base.group_portal"))
+                self.assertEqual(fallback_group in user.group_ids, subject == "missing")
+
+    def test_admin_mapping_stays_internal_and_mixed_user_types_are_refused(self) -> None:
+        admin_mapping = self.env.ref("authentik_sso.authentik_group_mapping_admins")
+        claims = {"sub": "new-admin", "email": "new-admin@example.test", "groups": [admin_mapping.authentik_group]}
+        self._assert_callback_refused({**claims, "groups": [admin_mapping.authentik_group, "Clients"]})
+        login = self._signin(claims)
+        user = self.Users.search([("login", "=", login)])
+        self.assertTrue(user.has_group("base.group_system"))
+        self.assertTrue(user.has_group("base.group_user"))
+        self.assertFalse(user.has_group("base.group_portal"))
+
+    def test_shared_callback_refuses_portal_and_staff_role_changes(self) -> None:
+        portal_claims = {"sub": "changing-client", "email": "changing-client@example.test", "groups": ["Clients"]}
+        staff_claims = {"sub": "changing-staff", "email": "changing-staff@example.test", "groups": ["Engineering"]}
+        self._signin(portal_claims)
+        self._signin(staff_claims)
+
+        settings = self.env["ir.config_parameter"].sudo()
+        for mode in (PROVISION_MODE, EXISTING_USER_MODE):
+            settings.set_str(AUTHENTIK_CALLBACK_MODE_PARAM, mode)
+            with self.subTest(mode=mode):
+                self._assert_callback_refused({**portal_claims, "groups": ["Engineering"]})
+                self._assert_callback_refused({**portal_claims, "groups": []})
+                self._assert_callback_refused({**staff_claims, "groups": ["Clients"]})
+        settings.set_str(AUTHENTIK_CALLBACK_MODE_PARAM, PROVISION_MODE)
+        self.AuthentikMapping.search([]).active = False
+        self._assert_callback_refused(portal_claims)
+
+    def test_portal_provisioning_refuses_invitation_and_reset_tokens(self) -> None:
+        claims = {"sub": "invited-client", "email": "invited-client@example.test", "groups": ["Clients"]}
+        partner = self.env["res.partner"].create({"name": "Invited Client", "email": claims["email"]})
+        partner.signup_prepare()
+        self._assert_callback_refused(claims, partner._generate_signup_token())
+        self.assertEqual(partner.signup_type, "signup")
+        self.assertFalse(partner.user_ids)
+
+        login = self._signin(claims)
+        user = self.Users.search([("login", "=", login)])
+        user.partner_id.signup_prepare("reset")
+        self._assert_callback_refused(claims, user.partner_id._generate_signup_token())
+        self.assertEqual(user.partner_id.signup_type, "reset")
+
+    def test_portal_provisioning_refuses_an_existing_email_with_a_different_login(self) -> None:
+        address = "local-client@example.test"
+        self.Users.create(
+            {"name": "Local Portal", "login": "local-client", "email": address, "group_ids": [Command.set(self.portal_group.ids)]}
+        )
+        self._assert_callback_refused({"sub": "new-client", "email": address, "groups": ["Clients"]})
+
+    def test_provisioning_rolls_back_a_refused_staff_link_to_a_portal_user(self) -> None:
+        user = self.Users.create(
+            {"name": "Local Portal", "login": "local-portal@example.test", "group_ids": [Command.set(self.portal_group.ids)]}
+        )
+        user.partner_id.signup_prepare("reset")
+        claims = {"sub": "staff-subject", "email": "staff@example.test", "groups": ["Engineering"]}
+
+        self._assert_callback_refused(claims, user.partner_id._generate_signup_token())
+        self.assertEqual(user.partner_id.signup_type, "reset")
+
     def test_missing_subject_is_denied(self) -> None:
         with self.assertRaises(AccessDenied):
             self._signin({"groups": ["Engineering"]})
@@ -114,7 +208,7 @@ class TestAuthentikSignin(UnitTestCase):
     def _other_provider_signin(self, subject: str) -> str | None:
         provider = self.env.ref("auth_oauth.provider_openerp")
         users = self.Users.with_user(SUPERUSER_ID).with_context(
-            oauth_use_internal_template=True, host_id=self.env.ref("base.default_website").id
+            authentik_signup_user_type="internal", host_id=self.env.ref("base.default_website").id
         )
         return users._auth_oauth_signin(
             provider.id,
@@ -173,10 +267,10 @@ class TestAuthentikSignin(UnitTestCase):
             .read(["oauth_provider_id", "oauth_uid", "oauth_access_token", "group_ids", "all_group_ids"])
         )
 
-    def _assert_existing_user_refused(self, claims: dict[str, object], token: str | None = None) -> None:
+    def _assert_callback_refused(self, claims: dict[str, object], token: str | None = None) -> None:
         before = self._user_auth_state()
         with TestCase.assertRaises(self, AccessDenied):
-            self._signin(claims, token=token)
+            self._signin(claims, access_token="refused-token", token=token)
         self.env.invalidate_all()
         self.assertEqual(self._user_auth_state(), before)
 
@@ -217,6 +311,25 @@ class TestAuthentikSignin(UnitTestCase):
             self.assertEqual((user.group_ids, user.all_group_ids), (direct, effective))
             self.assertEqual(self.Users.with_context(active_test=False).search_count([]), count)
 
+    def test_existing_mode_requires_a_linked_portal_subject_and_explicit_mapping(self) -> None:
+        self._select_existing_users()
+        user = self.Users.create(
+            {"name": "Local Portal", "login": "local-client@example.test", "group_ids": [Command.set(self.portal_group.ids)]}
+        )
+        claims = {"sub": "local-client", "email": user.login, "email_verified": True, "groups": ["Clients"]}
+        self._assert_callback_refused(claims)
+        staff = self.Users.create({"name": "Local Staff", "login": "local-staff@example.test"})
+        self._assert_callback_refused({**claims, "email": staff.login})
+        user.write({"oauth_provider_id": self.provider.id, "oauth_uid": claims["sub"]})
+        self._assert_callback_refused({**claims, "groups": ["Unmapped"]})
+        self.assertEqual(self._signin(claims), user.login)
+
+        self.assertEqual(self._signin({"sub": "local-client", "groups": ["Clients"]}, access_token="repeat"), user.login)
+        self.assertEqual(user.sudo().oauth_access_token, "repeat")
+        self.assertEqual(user.group_ids, self.portal_group)
+        self.assertTrue(user.has_group("base.group_portal"))
+        self.assertFalse(user.has_group("base.group_user"))
+
     def test_existing_mode_requires_one_available_user_and_raw_verified_email(self) -> None:
         self._select_existing_users()
         address = "staff@example.test"
@@ -231,15 +344,15 @@ class TestAuthentikSignin(UnitTestCase):
             {"email": "unknown@example.test"},
         ):
             with self.subTest(altered=altered):
-                self._assert_existing_user_refused({**claims, **altered})
+                self._assert_callback_refused({**claims, **altered})
         user.write({"oauth_provider_id": self.env.ref("auth_oauth.provider_openerp").id, "oauth_uid": claims["sub"]})
-        self._assert_existing_user_refused(claims)
+        self._assert_callback_refused(claims)
         user.write({"oauth_provider_id": False, "oauth_uid": False})
         other = self.Users.create({"name": "Duplicate", "login": "duplicate", "email": address})
-        self._assert_existing_user_refused(claims)
+        self._assert_callback_refused(claims)
         other.active = False
         self.provider.enabled = False
-        self._assert_existing_user_refused(claims)
+        self._assert_callback_refused(claims)
         self.provider.enabled = True
         self.assertEqual(self._signin(claims), user.login)
 
@@ -253,9 +366,9 @@ class TestAuthentikSignin(UnitTestCase):
                 other.active = False
             else:
                 other.write({"active": True, "group_ids": [Command.set(self.env.ref("base.group_portal").ids)]})
-            self._assert_existing_user_refused({"sub": role, "email": other.login, "email_verified": True})
+            self._assert_callback_refused({"sub": role, "email": other.login, "email_verified": True})
             other.write({"oauth_provider_id": self.provider.id, "oauth_uid": role})
-            self._assert_existing_user_refused({"sub": role, "email": address, "email_verified": True})
+            self._assert_callback_refused({"sub": role, "email": address, "email_verified": True})
             other.write({"oauth_provider_id": False, "oauth_uid": False})
 
     def test_existing_mode_leaves_invitation_and_reset_for_native_flows(self) -> None:
@@ -265,9 +378,9 @@ class TestAuthentikSignin(UnitTestCase):
         for kind in ("signup", "reset"):
             user.partner_id.signup_prepare(kind)
             token = user.partner_id._generate_signup_token()
-            self._assert_existing_user_refused(claims, token)
+            self._assert_callback_refused(claims, token)
             user.write({"oauth_provider_id": self.provider.id, "oauth_uid": claims["sub"]})
-            self._assert_existing_user_refused(claims, token)
+            self._assert_callback_refused(claims, token)
             self.assertEqual(user.partner_id.signup_type, kind)
             login, _ = self.Users.signup({"password": "fixture-only-password"}, token)
             self.assertEqual(login, user.login)
@@ -276,7 +389,7 @@ class TestAuthentikSignin(UnitTestCase):
 
     def test_invalid_stored_callback_mode_refuses_before_writes(self) -> None:
         self.env["ir.config_parameter"].sudo().set_str("authentik_sso.callback_mode", "unknown")
-        self._assert_existing_user_refused({"sub": "new", "email": "new@example.test", "email_verified": True})
+        self._assert_callback_refused({"sub": "new", "email": "new@example.test", "email_verified": True})
 
     def test_validated_callback_links_only_after_provider_accepts(self) -> None:
         self._select_existing_users()

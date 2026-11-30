@@ -223,6 +223,13 @@ class ResUsers(models.Model):
             raise AccessDenied()
         return groups
 
+    def _authentik_exclusive_entry_values(self, groups: "odoo.model.res_groups") -> "odoo.values.res_users":
+        return {
+            "group_ids": [Command.set(groups.ids)],
+            "authentik_exclusive_internal": True,
+            "action_id": self.default_get(["action_id"]).get("action_id", False),
+        }
+
     def _write_authentik_exclusive_internal_role(
         self,
         oauth_user: "odoo.model.res_users",
@@ -239,7 +246,9 @@ class ResUsers(models.Model):
         if not groups:
             groups = self._authentik_internal_target(matching_mappings.filtered(lambda mapping: not mapping.is_fallback).odoo_groups)
         values = dict(signin_values)
-        if groups != user.group_ids or bool(exclusive_groups) != user.authentik_exclusive_internal:
+        if exclusive_groups and not user.authentik_exclusive_internal:
+            values.update(self._authentik_exclusive_entry_values(groups))
+        elif groups != user.group_ids or bool(exclusive_groups) != user.authentik_exclusive_internal:
             values.update(group_ids=[Command.set(groups.ids)], authentik_exclusive_internal=bool(exclusive_groups))
         with self.env.cr.savepoint():
             user.write(values)
@@ -374,12 +383,10 @@ class ResUsers(models.Model):
 
         token = json.loads(params["state"]).get("t")
         values = self._generate_signup_values(provider, normalized_validation, params)
-        mapped_signup_groups = portal_groups or exclusive_groups
-        if mapped_signup_groups:
-            values["group_ids"] = [Command.set(mapped_signup_groups.ids)]
         if exclusive_groups:
-            values["authentik_exclusive_internal"] = True
-            values["action_id"] = False
+            values.update(self._authentik_exclusive_entry_values(exclusive_groups))
+        elif portal_groups:
+            values["group_ids"] = [Command.set(portal_groups.ids)]
         signup_user_type = ("portal" if portal_groups else "internal") if is_authentik_provider else None
         try:
             with self.env.cr.savepoint():

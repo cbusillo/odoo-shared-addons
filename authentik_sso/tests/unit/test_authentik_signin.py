@@ -104,28 +104,42 @@ class TestAuthentikSignin(UnitTestCase):
         template = self.env.ref("authentik_sso.authentik_template_user")
         admin_action = self.env.ref("authentik_sso.action_authentik_group_mapping")
         template.write({"group_ids": [Command.link(self.env.ref("base.group_partner_manager").id)], "action_id": admin_action.id})
+        default_action = self.env["ir.actions.act_window"].create({"name": "Default Home", "res_model": "res.partner"})
+        self.env["ir.default"].set("res.users", "action_id", default_action.id)
         admins = self.env.ref("authentik_sso.authentik_group_mapping_admins")
         address = "restricted@example.test"
         claims = {"uid": "restricted-subject", "preferred_username": address, "groups": ["RESTRICTED", admins.authentik_group]}
         self.assertEqual(self._signin(claims), address)
         user = self.Users.search([("login", "=", address)])
         self._assert_exclusive_backend(user, mapping)
-        self.assertFalse(user.action_id)
+        self.assertEqual(user.action_id.id, default_action.id)
 
         user.group_ids = [Command.link(self.engineering_group.id)]
+        user.action_id = False
         self.assertEqual(self._signin(claims, access_token="repeat"), address)
         self.assertEqual(user.sudo().oauth_access_token, "repeat")
         self._assert_exclusive_backend(user, mapping)
+        self.assertFalse(user.action_id)
 
     def test_exclusive_backend_and_staff_transitions_in_both_callback_modes(self) -> None:
         mapping = self._exclusive_mapping()
         staff_groups = self.engineering_group | self.env.ref("base.group_user")
+        staff_home = self.env.ref("authentik_sso.action_authentik_group_mapping")
+        self.env.ref("authentik_sso.authentik_template_user").action_id = staff_home.id
+        default_home = self.Users.default_get(["action_id"]).get("action_id", False)
         for mode in (PROVISION_MODE, EXISTING_USER_MODE):
             with self.subTest(mode=mode):
                 address = f"{mode}@example.test"
                 if mode == EXISTING_USER_MODE:
                     self._select_existing_users()
-                    self.Users.create({"name": "Local Staff", "login": address, "group_ids": [Command.set(staff_groups.ids)]})
+                    self.Users.create(
+                        {
+                            "name": "Local Staff",
+                            "login": address,
+                            "group_ids": [Command.set(staff_groups.ids)],
+                            "action_id": staff_home.id,
+                        }
+                    )
                 identity = {"sub": mode, "email": address, "email_verified": True}
                 staff = {**identity, "groups": ["Engineering"]}
                 restricted = {**identity, "groups": "Restricted"}
@@ -134,14 +148,18 @@ class TestAuthentikSignin(UnitTestCase):
                 user = self.Users.search([("login", "=", address)])
                 if mode == EXISTING_USER_MODE:
                     self._assert_exclusive_backend(user, mapping)
+                    self.assertEqual(user.action_id.id, default_home)
                 else:
                     self.assertEqual(user.group_ids, staff_groups)
+                    self.assertEqual(user.action_id.id, staff_home.id)
                 for claims in (restricted, staff, restricted):
                     self.assertEqual(self._signin(claims), address)
                     if claims is restricted:
                         self._assert_exclusive_backend(user, mapping)
+                        self.assertEqual(user.action_id.id, default_home)
                     else:
                         self.assertEqual(user.group_ids, staff_groups)
+                        user.action_id = staff_home.id
                 self.assertEqual(self.Users.search([("oauth_uid", "=", mode), ("oauth_provider_id", "=", self.provider.id)]), user)
 
     def test_missing_or_partial_exclusive_mapping_refuses_without_staff_fallback(self) -> None:

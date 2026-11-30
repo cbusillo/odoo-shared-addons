@@ -73,8 +73,8 @@ are in [`.github/github.json`](.github/github.json).
   `exclusive_internal` set to true (Exclusive Backend Role in the mapping form).
   On each Authentik sign-in the account receives exactly those direct groups
   plus `base.group_user`. Odoo still applies their native implications.
-  Exclusive mappings take precedence over ordinary staff mappings. New accounts
-  open the backend without inheriting the template's staff home action. An empty
+  Exclusive mappings take precedence over ordinary staff mappings. Entering the
+  role uses Odoo's configured default home action. An empty
   or conflicting exclusive mapping, or one implying Regular User, Portal, or
   Public, refuses sign-in.
 

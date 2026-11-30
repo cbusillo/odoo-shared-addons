@@ -201,14 +201,17 @@ class TestRouting(TransactionCase):
             self.service._matching_paper(printer, self.paper)
 
     def test_dimensionless_cups_stock_matches_its_report_size(self) -> None:
-        stocks = ((101, 50, ("w288h144", "custom_4x2in_4x2in")), (57, 32, ("w162h90",)))
-        for width, height, names in stocks:
+        stocks = (
+            (101, 50, {"w288h144": [None, None], "custom_4x2in_4x2in": None}),
+            (57, 32, {"w162h90": [None, None]}),
+        )
+        for width, height, paper_sizes in stocks:
             paper = self.env["report.paperformat"].create(
                 {"name": "Thermal stock", "format": "custom", "page_width": width, "page_height": height}
             )
-            for name in names:
+            for name, dimensions in paper_sizes.items():
                 with self.subTest(name=name):
-                    papers = {name: [None, None]}
+                    papers = {name: dimensions}
                     printer = {**self.live_printer, "capabilities": {"papers": papers}}
                     self.assertEqual(self.service._matching_paper(printer, paper), name)
                     with self.assertRaises(UserError):
@@ -216,7 +219,8 @@ class TestRouting(TransactionCase):
                     papers["measured-paper"] = [(height - 1) * 10, (width - 1) * 10]
                     self.assertEqual(self.service._matching_paper(printer, paper), "measured-paper")
 
-            for papers in [{names[0]: [2100, 2970]}, {names[0]: [2100, None]}, {"unknown": [None, None]}]:
+            known_name = next(iter(paper_sizes))
+            for papers in [{known_name: [2100, 2970]}, {known_name: [2100, None]}, {"unknown": [None, None]}]:
                 with self.subTest(papers=papers), self.assertRaises(UserError):
                     self.service._matching_paper({**self.live_printer, "capabilities": {"papers": papers}}, paper)
 

@@ -349,7 +349,7 @@ class ResUsers(models.Model):
                     raise AccessDenied()
                 if mode == EXISTING_USER_MODE:
                     oauth_user = self._find_existing_authentik_user(provider, oauth_uid, validation, portal=bool(portal_groups))
-                    signin_values = {"oauth_access_token": params["access_token"]}
+                    signin_values: "odoo.values.res_users" = {"oauth_access_token": params["access_token"]}
                     if not oauth_user.oauth_uid:
                         signin_values.update(oauth_provider_id=provider, oauth_uid=oauth_uid)
                     if not self._write_authentik_exclusive_internal_role(

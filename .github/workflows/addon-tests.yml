@@ -26,6 +26,7 @@ jobs:
           addons-root: source
           image: ghcr.io/cbusillo/odoo-docker@sha256:3cee97b48b7cf9456d0725efd8094877295e513f25e88d46125be67857b0d07e
           output: ${{ runner.temp }}/addon-tests
+          parallel-workers: '2'
       - name: Upload addon test evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

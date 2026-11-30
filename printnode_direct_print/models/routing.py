@@ -11,8 +11,11 @@ from .printers import physical_size
 
 _logger = logging.getLogger(__name__)
 BATCH_KEY = "printnode_direct_print.batch"
-CUPS_4X2_PAPER_NAMES = {"w288h144", "custom_4x2in_4x2in"}
-CUPS_4X2_SIZE_TENTHS_MM = (508, 1016)
+CUPS_PAPER_SIZE_TENTHS_MM = {
+    "w162h90": (318, 572),
+    "w288h144": (508, 1016),
+    "custom_4x2in_4x2in": (508, 1016),
+}
 
 
 def take_committed_batch(registry: object, jobs: list[PreparedPrint]) -> list[PreparedPrint]:
@@ -164,9 +167,9 @@ class PrintNodeRouting(models.AbstractModel):
         papers = (printer.get("capabilities") or {}).get("papers") or {}
         matches = []
         for name, dimensions in papers.items():
-            inferred = name in CUPS_4X2_PAPER_NAMES and (dimensions is None or dimensions == [None, None])
+            inferred = name in CUPS_PAPER_SIZE_TENTHS_MM and (dimensions is None or dimensions == [None, None])
             if inferred:
-                dimensions = CUPS_4X2_SIZE_TENTHS_MM
+                dimensions = CUPS_PAPER_SIZE_TENTHS_MM[name]
             if not dimensions or len(dimensions) != 2 or not all(dimensions):
                 continue
             difference = max(abs(a - b) for a, b in zip(sorted(dimensions), size, strict=True))

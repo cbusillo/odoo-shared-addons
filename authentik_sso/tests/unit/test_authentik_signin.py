@@ -81,6 +81,92 @@ class TestAuthentikSignin(UnitTestCase):
         self.assertTrue(user.has_group("base.group_user"))
         self.assertIn(user, self.engineering_group.user_ids)
 
+    def _exclusive_mapping(self) -> "odoo.model.authentik_sso_group_mapping":
+        group = self.env["res.groups"].create({"name": "Restricted Backend"})
+        module, name = "authentik_sso", "fixture_restricted_backend"
+        self.env["ir.model.data"].create({"module": module, "name": name, "model": group._name, "res_id": group.id})
+        light_groups = (*group._get_light_group_xmlids(), f"{module}.{name}")
+        self.enterContext(patch.object(type(group), "_get_light_group_xmlids", return_value=light_groups))
+        group._apply_group_regular()
+        return self.AuthentikMapping.create(
+            {"authentik_group": "Restricted", "odoo_groups": [Command.link(group.id)], "exclusive_internal": True}
+        )
+
+    def _assert_exclusive_backend(self, user: "odoo.model.res_users", mapping: "odoo.model.authentik_sso_group_mapping") -> None:
+        direct_groups = mapping.odoo_groups | self.env.ref("base.group_user")
+        self.assertEqual(user.group_ids, direct_groups)
+        self.assertEqual(user.all_group_ids, direct_groups.all_implied_ids)
+        self.assertNotIn(self.env.ref("base.group_user_regular"), user.all_group_ids)
+        self.assertFalse(user.share)
+
+    def test_exclusive_backend_provisions_and_repeats_without_template_or_other_mappings(self) -> None:
+        mapping = self._exclusive_mapping()
+        template = self.env.ref("authentik_sso.authentik_template_user")
+        template.group_ids = [Command.link(self.env.ref("base.group_partner_manager").id)]
+        admins = self.env.ref("authentik_sso.authentik_group_mapping_admins")
+        address = "restricted@example.test"
+        claims = {"uid": "restricted-subject", "preferred_username": address, "groups": ["RESTRICTED", admins.authentik_group]}
+        self.assertEqual(self._signin(claims), address)
+        user = self.Users.search([("login", "=", address)])
+        self._assert_exclusive_backend(user, mapping)
+
+        user.group_ids = [Command.link(self.engineering_group.id)]
+        self.assertEqual(self._signin(claims, access_token="repeat"), address)
+        self.assertEqual(user.sudo().oauth_access_token, "repeat")
+        self._assert_exclusive_backend(user, mapping)
+
+    def test_exclusive_backend_and_staff_transitions_in_both_callback_modes(self) -> None:
+        mapping = self._exclusive_mapping()
+        staff_groups = self.engineering_group | self.env.ref("base.group_user")
+        for mode in (PROVISION_MODE, EXISTING_USER_MODE):
+            with self.subTest(mode=mode):
+                address = f"{mode}@example.test"
+                if mode == EXISTING_USER_MODE:
+                    self._select_existing_users()
+                    self.Users.create({"name": "Local Staff", "login": address, "group_ids": [Command.set(staff_groups.ids)]})
+                identity = {"sub": mode, "email": address, "email_verified": True}
+                staff = {**identity, "groups": ["Engineering"]}
+                restricted = {**identity, "groups": "Restricted"}
+                first_claims = restricted if mode == EXISTING_USER_MODE else staff
+                self.assertEqual(self._signin(first_claims), address)
+                user = self.Users.search([("login", "=", address)])
+                if mode == EXISTING_USER_MODE:
+                    self._assert_exclusive_backend(user, mapping)
+                else:
+                    self.assertEqual(user.group_ids, staff_groups)
+                for claims in (restricted, staff, restricted):
+                    self.assertEqual(self._signin(claims), address)
+                    if claims is restricted:
+                        self._assert_exclusive_backend(user, mapping)
+                    else:
+                        self.assertEqual(user.group_ids, staff_groups)
+                self.assertEqual(self.Users.search([("oauth_uid", "=", mode), ("oauth_provider_id", "=", self.provider.id)]), user)
+
+    def test_missing_or_partial_exclusive_mapping_refuses_without_staff_fallback(self) -> None:
+        mapping = self._exclusive_mapping()
+        fallback = self.env.ref("authentik_sso.authentik_group_mapping_fallback")
+        fallback.odoo_groups = [Command.link(self.engineering_group.id)]
+        address = "restricted-fallback@example.test"
+        claims = {"sub": "role-fallback", "email": address, "groups": ["Restricted"]}
+        self.assertEqual(self._signin(claims), address)
+        user = self.Users.search([("login", "=", address)])
+
+        self._assert_callback_refused({"sub": claims["sub"]})
+        mapping.active = False
+        self._assert_callback_refused(claims)
+        mapping.write({"active": True, "odoo_groups": [Command.clear()]})
+        self._assert_callback_refused(claims)
+        self._assert_callback_refused({**claims, "sub": "new-partial", "email": "partial@example.test"})
+        self.assertTrue(user.sudo().authentik_exclusive_internal)
+        self.assertNotIn(self.engineering_group, user.group_ids)
+
+    def test_exclusive_mapping_refuses_regular_and_mixed_user_types(self) -> None:
+        mapping = self._exclusive_mapping()
+        claims = {"sub": "invalid-role", "email": "invalid-role@example.test", "groups": ["Restricted"]}
+        self._assert_callback_refused({**claims, "groups": ["Restricted", "Clients"]})
+        mapping.odoo_groups = [Command.set(self.engineering_group.ids)]
+        self._assert_callback_refused(claims)
+
     def test_portal_mapping_provisions_and_signs_back_into_the_same_user(self) -> None:
         address = "client@example.test"
         claims = {"id": "client-subject", "preferred_username": address, "groups": ["CLIENTS", "Unmapped"]}

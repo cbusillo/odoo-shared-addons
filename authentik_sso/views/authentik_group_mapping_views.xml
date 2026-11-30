@@ -9,6 +9,7 @@
                 <field name="authentik_group"/>
                 <field name="odoo_groups" widget="many2many_tags"/>
                 <field name="is_fallback"/>
+                <field name="exclusive_internal" optional="hide"/>
                 <field name="active"/>
             </list>
         </field>
@@ -24,6 +25,7 @@
                         <field name="active"/>
                         <field name="sequence"/>
                         <field name="is_fallback"/>
+                        <field name="exclusive_internal" invisible="is_fallback"/>
                         <field name="authentik_group" placeholder="authentik Admins"/>
                         <field name="odoo_groups" widget="many2many_tags"/>
                     </group>

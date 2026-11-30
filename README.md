@@ -50,8 +50,10 @@ are in [`.github/github.json`](.github/github.json).
   after an email change. A portal account requires an existing provider and
   subject link and the explicit portal mapping on every sign-in. Use `provision`
   for automatic creation of new portal accounts. Returning users sign in by
-  provider and subject. This mode preserves groups. Existing-user callbacks and
-  mapped portal provisioning refuse invitation and reset tokens. In an addon that depends on
+  provider and subject. This mode preserves groups for accounts outside the
+  exclusive backend role flow. Existing-user callbacks, mapped portal
+  provisioning, and exclusive backend provisioning refuse invitation and reset
+  tokens. In an addon that depends on
   `authentik_sso`, declare `_authentik_callback_mode = "existing_user"` on
   its `res.users` extension.
   A code declaration takes precedence over the settings block on every lane.
@@ -62,6 +64,24 @@ are in [`.github/github.json`](.github/github.json).
   [Authentik email verification](https://docs.goauthentik.io/add-secure-apps/providers/oauth2/verify-email-address/)
   Other OAuth providers retain native signup, invitation, and portal-template
   behavior.
+
+  For a restricted backend role, declare the product's Odoo group and its
+  custom implied groups as light groups through Odoo's
+  `res.groups._get_light_group_xmlids()`. Declare an active
+  `authentik.sso.group.mapping` with `authentik_group` set to the explicit
+  Authentik group name, `odoo_groups` set to the product role, and
+  `exclusive_internal` set to true (Exclusive Backend Role in the mapping form).
+  On each Authentik sign-in the account receives exactly those direct groups
+  plus `base.group_user`. Odoo still applies their native implications.
+  Exclusive mappings take precedence over ordinary staff mappings. An empty
+  or conflicting exclusive mapping, or one implying Regular User, Portal, or
+  Public, refuses sign-in.
+
+  In `existing_user` mode the account must still already exist as an internal
+  user. After an account takes an exclusive role, return to staff requires an
+  explicit nonempty staff mapping. That mapping supplies the new groups.
+  Missing and unmatched claims cannot return the account to staff defaults.
+  The product owns its menus, model permissions, and record rules for the role.
 
   Set the database Boolean parameter `authentik_sso.staff_login_only` to true
   to send signed-out staff directly to the configured Authentik provider from

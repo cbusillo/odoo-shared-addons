@@ -2,7 +2,7 @@ import html
 import json
 import logging
 
-from odoo import Command, api, models
+from odoo import Command, api, fields, models
 from odoo.addons.auth_signup.models.res_users import SignupError
 from odoo.exceptions import AccessDenied, UserError
 from odoo.tools import single_email_re
@@ -40,6 +40,7 @@ def _split_claims(raw_value: str | None, *, default: tuple[str, ...]) -> tuple[s
 class ResUsers(models.Model):
     _inherit = "res.users"
     _authentik_callback_mode: str | None = None
+    authentik_exclusive_internal = fields.Boolean(copy=False, groups="base.group_system")
 
     def _resolve_authentik_template_user(self) -> "odoo.model.res_users":
         template_user = self.env.ref(
@@ -199,6 +200,60 @@ class ResUsers(models.Model):
             raise AccessDenied()
         return groups
 
+    def _authentik_internal_target(self, groups: "odoo.model.res_groups") -> "odoo.model.res_groups":
+        if not groups:
+            raise AccessDenied()
+        internal_group = self.env.ref("base.group_user")
+        groups |= internal_group
+        if (groups.all_implied_ids & groups._get_user_type_groups()) - internal_group:
+            raise AccessDenied()
+        return groups
+
+    def _authentik_exclusive_internal_groups(
+        self, matching_mappings: "odoo.model.authentik_sso_group_mapping"
+    ) -> "odoo.model.res_groups":
+        exclusive = matching_mappings.filtered("exclusive_internal")
+        if not exclusive:
+            return exclusive.odoo_groups
+        if len(exclusive) != 1:
+            raise AccessDenied()
+        groups = self._authentik_internal_target(exclusive.odoo_groups)
+        regular_group = self.env.ref("base.group_user_regular", raise_if_not_found=False)
+        if regular_group and regular_group in groups.all_implied_ids:
+            raise AccessDenied()
+        return groups
+
+    def _authentik_exclusive_entry_values(self, groups: "odoo.model.res_groups") -> "odoo.values.res_users":
+        return {
+            "group_ids": [Command.set(groups.ids)],
+            "authentik_exclusive_internal": True,
+            "action_id": self.default_get(["action_id"]).get("action_id", False),
+        }
+
+    def _write_authentik_exclusive_internal_role(
+        self,
+        oauth_user: "odoo.model.res_users",
+        matching_mappings: "odoo.model.authentik_sso_group_mapping",
+        exclusive_groups: "odoo.model.res_groups",
+        signin_values: "odoo.values.res_users",
+    ) -> bool:
+        user = oauth_user.sudo()
+        if not exclusive_groups and not user.authentik_exclusive_internal:
+            return False
+        if not user._is_internal():
+            raise AccessDenied()
+        groups = exclusive_groups
+        if not groups:
+            groups = self._authentik_internal_target(matching_mappings.filtered(lambda mapping: not mapping.is_fallback).odoo_groups)
+        values = dict(signin_values)
+        if exclusive_groups and not user.authentik_exclusive_internal:
+            values.update(self._authentik_exclusive_entry_values(groups))
+        elif groups != user.group_ids or bool(exclusive_groups) != user.authentik_exclusive_internal:
+            values.update(group_ids=[Command.set(groups.ids)], authentik_exclusive_internal=bool(exclusive_groups))
+        with self.env.cr.savepoint():
+            user.write(values)
+        return True
+
     def _sync_authentik_groups(
         self,
         oauth_user: "odoo.model.res_users",
@@ -233,17 +288,16 @@ class ResUsers(models.Model):
 
         oauth_user.sudo().write({"group_ids": commands})
 
-    def _signin_existing_authentik_user(
-        self, provider: int, subject: str, validation: dict[str, object], access_token: str, *, portal: bool
-    ) -> str:
+    def _find_existing_authentik_user(
+        self, provider: int, subject: str, validation: dict[str, object], *, portal: bool
+    ) -> "odoo.model.res_users":
         users = self.with_context(active_test=False)
         user_type = self.env.ref("base.group_portal" if portal else "base.group_user")
         linked = users.search([("oauth_provider_id", "=", provider), ("oauth_uid", "=", subject)])
         if linked:
             if not linked.active or user_type not in linked.all_group_ids:
                 raise AccessDenied()
-            linked.write({"oauth_access_token": access_token})
-            return linked.login
+            return linked
         if portal:
             raise AccessDenied()
 
@@ -260,8 +314,7 @@ class ResUsers(models.Model):
         )
         if len(candidates) != 1 or candidates.oauth_uid or candidates.oauth_provider_id:
             raise AccessDenied()
-        candidates.write({"oauth_provider_id": provider, "oauth_uid": subject, "oauth_access_token": access_token})
-        return candidates.login
+        return candidates
 
     @api.model
     def _auth_oauth_signin(
@@ -282,6 +335,8 @@ class ResUsers(models.Model):
             )
             raise AccessDenied()
         portal_groups = self.env["res.groups"]
+        exclusive_groups = self.env["res.groups"]
+        matching_mappings = self.env["authentik.sso.group.mapping"]
         if is_authentik_provider:
             mode = self._authentik_callback_mode
             if mode is None:
@@ -290,7 +345,10 @@ class ResUsers(models.Model):
                 raise AccessDenied()
             _, matching_mappings = self._authentik_group_mappings(normalized_validation)
             portal_groups = self._authentik_portal_groups(matching_mappings)
-            if mode == EXISTING_USER_MODE or portal_groups:
+            exclusive_groups = self._authentik_exclusive_internal_groups(matching_mappings)
+            if portal_groups and exclusive_groups:
+                raise AccessDenied()
+            if mode == EXISTING_USER_MODE or portal_groups or exclusive_groups:
                 if (
                     not provider_record.enabled
                     or json.loads(params["state"]).get("t")
@@ -299,30 +357,45 @@ class ResUsers(models.Model):
                 ):
                     raise AccessDenied()
                 if mode == EXISTING_USER_MODE:
-                    return self._signin_existing_authentik_user(
-                        provider, oauth_uid, validation, params["access_token"], portal=bool(portal_groups)
-                    )
+                    oauth_user = self._find_existing_authentik_user(provider, oauth_uid, validation, portal=bool(portal_groups))
+                    signin_values: "odoo.values.res_users" = {"oauth_access_token": params["access_token"]}
+                    if not oauth_user.oauth_uid:
+                        signin_values.update(oauth_provider_id=provider, oauth_uid=oauth_uid)
+                    if not self._write_authentik_exclusive_internal_role(
+                        oauth_user, matching_mappings, exclusive_groups, signin_values
+                    ):
+                        oauth_user.write(signin_values)
+                    return oauth_user.login
 
         oauth_uid = str(oauth_uid)
         oauth_user = self.search([("oauth_uid", "=", oauth_uid), ("oauth_provider_id", "=", provider)])
         if oauth_user:
             oauth_user.ensure_one()
-            self._sync_authentik_groups(oauth_user, normalized_validation, provider)
-            oauth_user.write({"oauth_access_token": params["access_token"]})
+            signin_values = {"oauth_access_token": params["access_token"]}
+            if not is_authentik_provider or not self._write_authentik_exclusive_internal_role(
+                oauth_user, matching_mappings, exclusive_groups, signin_values
+            ):
+                self._sync_authentik_groups(oauth_user, normalized_validation, provider)
+                oauth_user.write(signin_values)
             return oauth_user.login
         if self.env.context.get("no_user_creation"):
             return None
 
         token = json.loads(params["state"]).get("t")
         values = self._generate_signup_values(provider, normalized_validation, params)
-        if portal_groups:
+        if exclusive_groups:
+            values.update(self._authentik_exclusive_entry_values(exclusive_groups))
+        elif portal_groups:
             values["group_ids"] = [Command.set(portal_groups.ids)]
         signup_user_type = ("portal" if portal_groups else "internal") if is_authentik_provider else None
         try:
             with self.env.cr.savepoint():
                 login, _ = self.with_context(authentik_signup_user_type=signup_user_type).signup(values, token)
                 created_user = self.search([("login", "=", login)], limit=1)
-                if created_user:
+                if exclusive_groups:
+                    if not created_user or created_user.group_ids != exclusive_groups:
+                        raise AccessDenied()
+                elif created_user:
                     self._sync_authentik_groups(created_user, normalized_validation, provider)
                 return login
         except (SignupError, UserError) as error:

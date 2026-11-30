@@ -24,6 +24,10 @@ class AuthentikSsoGroupMapping(models.Model):
         string="Odoo Groups",
     )
     is_fallback = fields.Boolean(string="Fallback (no Authentik group)", default=False)
+    exclusive_internal = fields.Boolean(
+        string="Exclusive Backend Role",
+        help="Replace the user's groups with this mapping and Internal User, even when other Authentik groups match.",
+    )
 
     @api.constrains("is_fallback")
     def _check_single_fallback(self) -> None:
@@ -34,12 +38,14 @@ class AuthentikSsoGroupMapping(models.Model):
             if fallback_count > 1:
                 raise ValidationError(self.env._("Only one fallback mapping is allowed."))
 
-    @api.constrains("authentik_group", "is_fallback")
+    @api.constrains("authentik_group", "is_fallback", "exclusive_internal")
     def _check_authentik_group(self) -> None:
         for record in self:
             if record.is_fallback:
                 if record.authentik_group:
                     raise ValidationError(self.env._("Fallback mapping must not set an Authentik group."))
+                if record.exclusive_internal:
+                    raise ValidationError(self.env._("An exclusive backend role requires an explicit Authentik group."))
                 continue
             if not record.authentik_group:
                 raise ValidationError(self.env._("Authentik group is required unless this is a fallback."))

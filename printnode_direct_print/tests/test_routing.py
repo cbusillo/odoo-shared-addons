@@ -200,23 +200,25 @@ class TestRouting(TransactionCase):
         with self.assertRaises(UserError):
             self.service._matching_paper(printer, self.paper)
 
-    def test_dimensionless_cups_4x2_paper_matches_motor_label(self) -> None:
-        paper = self.env["report.paperformat"].create(
-            {"name": "Motor label", "format": "custom", "page_width": 101, "page_height": 50}
-        )
-        for name, dimensions in [("w288h144", [None, None]), ("custom_4x2in_4x2in", None)]:
-            with self.subTest(name=name):
-                papers = {name: dimensions}
-                printer = {**self.live_printer, "capabilities": {"papers": papers}}
-                self.assertEqual(self.service._matching_paper(printer, paper), name)
-                with self.assertRaises(UserError):
-                    self.service._matching_paper(printer, self.letter)
-                papers["measured-paper"] = [490, 1000]
-                self.assertEqual(self.service._matching_paper(printer, paper), "measured-paper")
+    def test_dimensionless_cups_stock_matches_its_report_size(self) -> None:
+        stocks = ((101, 50, ("w288h144", "custom_4x2in_4x2in")), (57, 32, ("w162h90",)))
+        for width, height, names in stocks:
+            paper = self.env["report.paperformat"].create(
+                {"name": "Thermal stock", "format": "custom", "page_width": width, "page_height": height}
+            )
+            for name in names:
+                with self.subTest(name=name):
+                    papers = {name: [None, None]}
+                    printer = {**self.live_printer, "capabilities": {"papers": papers}}
+                    self.assertEqual(self.service._matching_paper(printer, paper), name)
+                    with self.assertRaises(UserError):
+                        self.service._matching_paper(printer, self.letter)
+                    papers["measured-paper"] = [(height - 1) * 10, (width - 1) * 10]
+                    self.assertEqual(self.service._matching_paper(printer, paper), "measured-paper")
 
-        for papers in [{"w288h144": [2100, 2970]}, {"w288h144": [2100, None]}, {"unknown": [None, None]}]:
-            with self.subTest(papers=papers), self.assertRaises(UserError):
-                self.service._matching_paper({**self.live_printer, "capabilities": {"papers": papers}}, paper)
+            for papers in [{names[0]: [2100, 2970]}, {names[0]: [2100, None]}, {"unknown": [None, None]}]:
+                with self.subTest(papers=papers), self.assertRaises(UserError):
+                    self.service._matching_paper({**self.live_printer, "capabilities": {"papers": papers}}, paper)
 
     def test_raw_without_paper_capabilities_preserves_payload_and_own_quantities(self) -> None:
         self.client.printer.return_value = {**self.live_printer, "capabilities": None}

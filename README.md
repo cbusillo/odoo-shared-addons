@@ -167,9 +167,7 @@ without forcing database-only binary storage. Shared tours rely on Odoo to close
 each tour's own Chromium process and remove its temporary profile.
 
 The Addon tests lane runs the complete owned-addon suite on every PR head,
-main push and train branch. It installs the addons once, then runs post-install
-classes on two separate database and filestore copies. The evidence records
-the seed and worker results and the combined test inventory. See the
+main push and train branch, with two post-install workers. See the
 [shared addon-CI guide](https://github.com/cbusillo/odoo-devkit/blob/main/docs/tooling/addon-ci.md)
 for the runner contract. The focused local and complete CI commands in
 [`.github/github.json`](.github/github.json) reuse the `addonOdoo` declaration

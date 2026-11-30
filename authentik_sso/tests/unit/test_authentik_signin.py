@@ -99,16 +99,18 @@ class TestAuthentikSignin(UnitTestCase):
         self.assertNotIn(self.env.ref("base.group_user_regular"), user.all_group_ids)
         self.assertFalse(user.share)
 
-    def test_exclusive_backend_provisions_and_repeats_without_template_or_other_mappings(self) -> None:
+    def test_exclusive_backend_ignores_template_groups_and_home_action_and_other_mappings(self) -> None:
         mapping = self._exclusive_mapping()
         template = self.env.ref("authentik_sso.authentik_template_user")
-        template.group_ids = [Command.link(self.env.ref("base.group_partner_manager").id)]
+        admin_action = self.env.ref("authentik_sso.action_authentik_group_mapping")
+        template.write({"group_ids": [Command.link(self.env.ref("base.group_partner_manager").id)], "action_id": admin_action.id})
         admins = self.env.ref("authentik_sso.authentik_group_mapping_admins")
         address = "restricted@example.test"
         claims = {"uid": "restricted-subject", "preferred_username": address, "groups": ["RESTRICTED", admins.authentik_group]}
         self.assertEqual(self._signin(claims), address)
         user = self.Users.search([("login", "=", address)])
         self._assert_exclusive_backend(user, mapping)
+        self.assertFalse(user.action_id)
 
         user.group_ids = [Command.link(self.engineering_group.id)]
         self.assertEqual(self._signin(claims, access_token="repeat"), address)

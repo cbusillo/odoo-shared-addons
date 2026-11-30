@@ -200,22 +200,26 @@ class ResUsers(models.Model):
             raise AccessDenied()
         return groups
 
+    def _authentik_internal_target(self, groups: "odoo.model.res_groups") -> "odoo.model.res_groups":
+        if not groups:
+            raise AccessDenied()
+        internal_group = self.env.ref("base.group_user")
+        groups |= internal_group
+        if (groups.all_implied_ids & groups._get_user_type_groups()) - internal_group:
+            raise AccessDenied()
+        return groups
+
     def _authentik_exclusive_internal_groups(
         self, matching_mappings: "odoo.model.authentik_sso_group_mapping"
     ) -> "odoo.model.res_groups":
         exclusive = matching_mappings.filtered("exclusive_internal")
-        groups = exclusive.odoo_groups
         if not exclusive:
-            return groups
-        if len(exclusive) != 1 or not groups:
+            return exclusive.odoo_groups
+        if len(exclusive) != 1:
             raise AccessDenied()
-        internal_group = self.env.ref("base.group_user")
-        groups |= internal_group
-        effective_groups = groups.all_implied_ids
+        groups = self._authentik_internal_target(exclusive.odoo_groups)
         regular_group = self.env.ref("base.group_user_regular", raise_if_not_found=False)
-        if (effective_groups & groups._get_user_type_groups()) - internal_group or (
-            regular_group and regular_group in effective_groups
-        ):
+        if regular_group and regular_group in groups.all_implied_ids:
             raise AccessDenied()
         return groups
 
@@ -229,15 +233,11 @@ class ResUsers(models.Model):
         user = oauth_user.sudo()
         if not exclusive_groups and not user.authentik_exclusive_internal:
             return False
-        internal_group = self.env.ref("base.group_user")
-        if internal_group not in user.all_group_ids:
+        if not user._is_internal():
             raise AccessDenied()
         groups = exclusive_groups
         if not groups:
-            groups = matching_mappings.filtered(lambda mapping: not mapping.is_fallback).odoo_groups
-            if not groups or (groups.all_implied_ids & groups._get_user_type_groups()) - internal_group:
-                raise AccessDenied()
-            groups |= internal_group
+            groups = self._authentik_internal_target(matching_mappings.filtered(lambda mapping: not mapping.is_fallback).odoo_groups)
         values = dict(signin_values)
         if groups != user.group_ids or bool(exclusive_groups) != user.authentik_exclusive_internal:
             values.update(group_ids=[Command.set(groups.ids)], authentik_exclusive_internal=bool(exclusive_groups))
@@ -379,6 +379,7 @@ class ResUsers(models.Model):
             values["group_ids"] = [Command.set(mapped_signup_groups.ids)]
         if exclusive_groups:
             values["authentik_exclusive_internal"] = True
+            values["action_id"] = False
         signup_user_type = ("portal" if portal_groups else "internal") if is_authentik_provider else None
         try:
             with self.env.cr.savepoint():

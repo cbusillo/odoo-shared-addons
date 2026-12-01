@@ -33,6 +33,7 @@
             "house_standard/static/src/search/*",
             "house_standard/static/src/scss/house_standard.scss",
         ],
+        "web.assets_unit_tests": ["house_standard/static/tests/color_scheme.test.js"],
         "web.assets_web_dark": [
             ("remove", "house_standard/static/src/scss/colors.scss"),
             ("remove", "house_standard/static/src/scss/primary_variables.scss"),

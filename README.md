@@ -133,7 +133,7 @@ are in [`.github/github.json`](.github/github.json).
   standard from the base image (MuK's Community backend theme and OCA's
   `document_page` wiki) and its
   defaults: contacts as cards, message panel below forms, an app-grid home and
-  a lighter look.
+  a choice of Light, Dark, or Follow the device.
 - [`house_standard_hr`](house_standard/README.md#employee-hierarchy): styles the
   native employee hierarchy when Employees and House Standard are installed.
 - [`launchplane_settings`](launchplane_settings/README.md): adapter for applying

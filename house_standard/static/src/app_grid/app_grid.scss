@@ -2,7 +2,11 @@ $house-app-tile-size: 70px;
 $house-app-column-width: 136px;
 
 .o_house_app_grid {
-    background: linear-gradient(135deg, #ece9f3 0%, #f4f3f8 55%, #e9e7f1 100%);
+    @if $o-webclient-color-scheme == dark {
+        background-color: $o-webclient-background-color;
+    } @else {
+        background: linear-gradient(135deg, #ece9f3 0%, #f4f3f8 55%, #e9e7f1 100%);
+    }
 }
 
 .o_house_app_grid_apps {

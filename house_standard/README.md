@@ -23,17 +23,17 @@ shared Odoo 20 base image provides: MuK's LGPL-3 Community backend theme,
   The desktop apps button and the mobile menu's All Apps button open this same
   grid. On a phone, the top-left menu lists apps from Home and app sections
   when an app is open. App lists show the apps available to the signed-in user.
-- A lighter look from this addon's stylesheet: a white top bar and app
-  sidebar and Odoo's plum accent. They override MuK's colors, so MuK's color
-  settings do not change them. Writing them as MuK settings would store them
-  as asset attachments, which Odoo's own JavaScript test suite cannot read.
+- In My Preferences, Appearance offers Light, Dark, and Follow the device.
+  Light keeps the white top bar and sidebar and Odoo's plum accent. Dark uses
+  MuK's palette. Follow the device reloads the backend when the browser's
+  color scheme changes.
 - The search box shows Odoo's own dropdown arrow, which Odoo 20 otherwise shows
   only on touch screens.
 
-The theme and wiki modules ship in the base image (cbusillo/odoo-docker), not
-here. A product adopts the standard by pinning an image pair that carries them and
-installing `house_standard`. Add a default here when every product should get
-it; keep product-specific choices in the product.
+The theme, wiki, and OCA's AGPL-3 `web_dark_mode` ship in the base image
+(cbusillo/odoo-docker). A product adopts the standard by pinning an image pair
+that carries them and installing `house_standard`. Add a default here when
+every product should get it. Keep product-specific choices in the product.
 
 Installing or upgrading `house_standard` also installs the shared
 [`environment_banner`](../environment_banner/README.md).

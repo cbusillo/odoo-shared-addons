@@ -39,6 +39,17 @@ every product should get it. Keep product-specific choices in the product.
 Installing or upgrading `house_standard` also installs the shared
 [`environment_banner`](../environment_banner/README.md).
 
+## House Assistant
+
+Each database gets a **House Assistant** with a robot avatar. The shared name
+makes the same role recognizable across products and lanes. Its archived user
+has no assigned groups, password, email address, or sign-in credentials.
+
+Trusted server code with access to a Discuss chat or record uses Odoo's
+`message_post` with the `house_standard.partner_house_assistant` contact as the
+author. In Discuss, the assistant is a member of the chat so staff can reply
+in the same conversation. Messages follow the database's normal mail settings.
+
 ## Employee hierarchy
 
 `house_standard_hr` styles Odoo's employee hierarchy for HR officers and

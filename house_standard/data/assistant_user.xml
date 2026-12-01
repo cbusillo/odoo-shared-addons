@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo noupdate="1">
+    <record id="partner_house_assistant" model="res.partner">
+        <field name="name">House Assistant</field>
+        <field name="image_1920" type="bytes" file="mail_bot/static/description/icon.png"/>
+        <field name="active" eval="False"/>
+    </record>
+    <record id="user_house_assistant" model="res.users">
+        <field name="login">__house_assistant__</field>
+        <field name="partner_id" ref="partner_house_assistant"/>
+        <field name="active" eval="False"/>
+        <field name="group_ids" eval="[Command.set([])]"/>
+    </record>
+</odoo>

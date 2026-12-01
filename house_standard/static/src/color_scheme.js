@@ -5,33 +5,34 @@ import { user } from "@web/core/user";
 import { useBus } from "@web/core/utils/hooks";
 import { patch } from "@web/core/utils/patch";
 import { useEnv } from "@web/owl2/utils";
-import { FormController } from "@web/views/form/form_controller";
+import { FormRenderer } from "@web/views/form/form_renderer";
+import { useStatusIndicator } from "@web/views/form/form_status_indicator/form_status_indicator";
 import { ListController } from "@web/views/list/list_controller";
 
-const CHECK_UNSAVED_EDITS = "HOUSE_STANDARD:CHECK_UNSAVED_EDITS";
+const COLLECT_RELOAD_GUARDS = "HOUSE_STANDARD:COLLECT_RELOAD_GUARDS";
 
-function protectUnsavedEdits(hasUnsavedEdits) {
-    useBus(useEnv().bus, CHECK_UNSAVED_EDITS, ({ detail }) => {
-        if (hasUnsavedEdits()) {
-            detail.keepPage = true;
-        }
+function useReloadGuard(isDirty, checkPendingEdits) {
+    useBus(useEnv().bus, COLLECT_RELOAD_GUARDS, ({ detail: guards }) => {
+        guards.push({ isDirty, checkPendingEdits });
     });
 }
 
-patch(FormController.prototype, {
+patch(FormRenderer.prototype, {
     setup() {
         super.setup(...arguments);
-        protectUnsavedEdits(() => {
-            const { isDirty, isNew } = this.statusIndicator.props();
-            return isDirty || isNew;
-        });
+        const { model } = this.props.record;
+        const status = useStatusIndicator(model);
+        useReloadGuard(
+            () => status.props().isDirty || this.props.record.dirty,
+            () => this.props.record.isDirty(),
+        );
     },
 });
 
 patch(ListController.prototype, {
     setup() {
         super.setup(...arguments);
-        protectUnsavedEdits(() => Boolean(this.model.root.editedRecord));
+        useReloadGuard(() => Boolean(this.model.root.editedRecord));
     },
 });
 
@@ -41,15 +42,34 @@ registry.category("services").add("house_device_color_scheme", {
         if (!user.settings.dark_mode_device_dependent) {
             return;
         }
-        window
-            .matchMedia("(prefers-color-scheme: dark)")
-            .addEventListener("change", ({ matches }) => {
-                cookie.set("color_scheme", matches ? "dark" : "light");
-                const change = { keepPage: false };
-                bus.trigger(CHECK_UNSAVED_EDITS, change);
-                if (!change.keepPage) {
-                    location.reload();
-                }
-            });
+        function getGuards() {
+            const guards = [];
+            bus.trigger(COLLECT_RELOAD_GUARDS, guards);
+            return guards;
+        }
+        function hasUnsavedEdits(guards) {
+            return guards.some(({ isDirty }) => isDirty());
+        }
+
+        const scheme = window.matchMedia("(prefers-color-scheme: dark)");
+        let latestChange = 0;
+        scheme.addEventListener("change", async ({ matches }) => {
+            const change = ++latestChange;
+            cookie.set("color_scheme", matches ? "dark" : "light");
+            const guards = getGuards();
+            if (hasUnsavedEdits(guards)) {
+                return;
+            }
+            const pendingEdits = await Promise.all(
+                guards.map(({ checkPendingEdits }) => checkPendingEdits?.()),
+            );
+            if (
+                change === latestChange &&
+                !pendingEdits.some(Boolean) &&
+                !hasUnsavedEdits(getGuards())
+            ) {
+                location.reload();
+            }
+        });
     },
 });

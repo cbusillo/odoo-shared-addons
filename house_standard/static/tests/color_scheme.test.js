@@ -1,9 +1,10 @@
-import { click, edit, expect, mockMatchMedia, test } from "@odoo/hoot";
-import { animationFrame } from "@odoo/hoot-mock";
+import { defineMailModels } from "@mail/../tests/mail_test_helpers";
+import { animationFrame, beforeEach, click, edit, expect, mockMatchMedia, test } from "@odoo/hoot";
 import "@house_standard/color_scheme";
 import {
     defineModels,
     fields,
+    mockService,
     models,
     mountView,
     patchWithCleanup,
@@ -18,8 +19,10 @@ class Contact extends models.Model {
     _records = [{ id: 1, name: "Contact", email: "original@example.test" }];
 }
 defineModels([Contact]);
+defineMailModels();
 
-test("device appearance keeps an invalid draft and reloads a clean form", async () => {
+beforeEach(() => {
+    mockService("color_scheme", () => ({}));
     patchWithCleanup(user, _makeUser({ user_settings: { dark_mode_device_dependent: true } }));
     patchWithCleanup(location, {
         reload() {
@@ -27,6 +30,9 @@ test("device appearance keeps an invalid draft and reloads a clean form", async 
         },
     });
     cookie.set("color_scheme", "light");
+});
+
+test("device appearance keeps an invalid draft and reloads a clean form", async () => {
     await mountView({
         type: "form",
         resModel: "contact",
@@ -38,6 +44,7 @@ test("device appearance keeps an invalid draft and reloads a clean form", async 
     await click(email);
     await edit("draft@example.test");
     mockMatchMedia({ "prefers-color-scheme": "dark" });
+    await animationFrame();
     expect.verifySteps([]);
     expect(email).toHaveValue("draft@example.test");
 
@@ -48,6 +55,7 @@ test("device appearance keeps an invalid draft and reloads a clean form", async 
     expect("[name=name]").toHaveClass("o_field_invalid");
 
     mockMatchMedia({ "prefers-color-scheme": "light" });
+    await animationFrame();
     expect.verifySteps([]);
     expect(cookie.get("color_scheme")).toBe("light");
     expect("[name=name] input").toHaveValue("");
@@ -56,6 +64,21 @@ test("device appearance keeps an invalid draft and reloads a clean form", async 
     await click(".o_form_button_cancel");
     await animationFrame();
     mockMatchMedia({ "prefers-color-scheme": "dark" });
+    await animationFrame();
     expect.verifySteps(["reload"]);
     expect(cookie.get("color_scheme")).toBe("dark");
+});
+
+test("device appearance keeps an inline edit", async () => {
+    await mountView({
+        type: "list",
+        resModel: "contact",
+        arch: `<list editable="bottom"><field name="name"/></list>`,
+    });
+    await click(".o_data_cell");
+    await edit("Draft name");
+    mockMatchMedia({ "prefers-color-scheme": "dark" });
+    await animationFrame();
+    expect.verifySteps([]);
+    expect(".o_data_cell input").toHaveValue("Draft name");
 });

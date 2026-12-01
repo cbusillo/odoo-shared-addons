@@ -2,6 +2,7 @@ import { defineMailModels } from "@mail/../tests/mail_test_helpers";
 import { animationFrame, beforeEach, click, edit, expect, mockMatchMedia, test } from "@odoo/hoot";
 import "@house_standard/color_scheme";
 import {
+    contains,
     defineModels,
     fields,
     mockService,
@@ -75,8 +76,8 @@ test("device appearance keeps an inline edit", async () => {
         resModel: "contact",
         arch: `<list editable="bottom"><field name="name"/></list>`,
     });
-    await click(".o_data_cell");
-    await edit("Draft name");
+    await contains(".o_data_cell").click();
+    await contains(".o_data_cell input").edit("Draft name", { confirm: false });
     mockMatchMedia({ "prefers-color-scheme": "dark" });
     await animationFrame();
     expect.verifySteps([]);

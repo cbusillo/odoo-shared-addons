@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<odoo>
+    <record id="project_task_view_todo_form_autosave" model="ir.ui.view">
+        <field name="name">project.task.view.todo.form.autosave</field>
+        <field name="model">project.task</field>
+        <field name="inherit_id" ref="project_todo.project_task_view_todo_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//form" position="attributes">
+                <attribute name="js_class">todo_autosave_form</attribute>
+            </xpath>
+            <field name="description" position="attributes">
+                <attribute name="widget">todo_autosave_html</attribute>
+            </field>
+        </field>
+    </record>
+</odoo>

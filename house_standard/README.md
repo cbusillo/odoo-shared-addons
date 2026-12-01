@@ -25,8 +25,9 @@ shared Odoo 20 base image provides: MuK's LGPL-3 Community backend theme,
   when an app is open. App lists show the apps available to the signed-in user.
 - In My Preferences, Appearance offers Light, Dark, and Follow the device.
   Light keeps the white top bar and sidebar and Odoo's plum accent. Dark uses
-  MuK's palette. Follow the device reloads the backend when the browser's
-  color scheme changes.
+  MuK's palette. Follow the device reloads a clean page when the browser's
+  color scheme changes. While you have unsaved form changes or are editing a
+  list row, the new appearance takes effect the next time the page loads.
 - The search box shows Odoo's own dropdown arrow, which Odoo 20 otherwise shows
   only on touch screens.
 

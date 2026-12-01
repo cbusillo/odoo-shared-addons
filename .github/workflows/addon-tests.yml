@@ -24,7 +24,7 @@ jobs:
         with:
           command-metadata: source/.github/github.json
           addons-root: source
-          image: ghcr.io/cbusillo/odoo-docker@sha256:3cee97b48b7cf9456d0725efd8094877295e513f25e88d46125be67857b0d07e
+          image: ghcr.io/cbusillo/odoo-docker@sha256:83824bb1639961f7469539e6a08edc7f6f7fe8e4df28788a5f27ac45353181ac
           output: ${{ runner.temp }}/addon-tests
           parallel-workers: '2'
       - name: Upload addon test evidence

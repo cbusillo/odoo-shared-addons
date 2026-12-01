@@ -5,7 +5,7 @@
     "category": "Productivity/To-Do",
     "author": "Chris Busillo (Shiny Computers)",
     "license": "LGPL-3",
-    "depends": ["project_todo"],
+    "depends": ["html_editor", "project_todo"],
     "auto_install": True,
     "data": ["views/project_task_views.xml"],
     "assets": {

@@ -29,24 +29,42 @@ class TestDescriptionAutosave(HttpCase):
 
 
 class TestDescriptionRevision(TransactionCase):
-    def test_rejects_stale_description_after_agent_reuses_editor_commit(self) -> None:
-        staff = new_test_user(self.env, login="todo-description-staff")
-        agent = new_test_user(self.env, login="todo-description-agent")
-        original = '<p data-last-history-commits="123">Checklist</p>'
-        task = self.env["project.task"].create(
-            {"name": "Concurrent To-Do", "description": original, "user_ids": [Command.set((staff | agent).ids)]}
+    @classmethod
+    def setUpClass(cls) -> None:
+        super().setUpClass()
+        cls.staff = new_test_user(cls.env, login="todo-description-staff")
+        cls.agent = new_test_user(cls.env, login="todo-description-agent")
+        cls.task = cls.env["project.task"].create(
+            {
+                "name": "Concurrent To-Do",
+                "description": '<p data-last-history-commits="123">Checklist</p>',
+                "user_ids": [Command.set((cls.staff | cls.agent).ids)],
+            }
         )
-        stored_revisions = (task.html_field_history_metadata or {}).get("description", [])
-        original_revision = stored_revisions[0]["revision_id"] if stored_revisions else 0
-        peer_description = '<p data-last-history-commits="123,456">Peer finding</p>'
-        task.with_user(agent).with_context(todo_description_revision=original_revision).write({"description": peer_description})
+        revisions = (cls.task.html_field_history_metadata or {}).get("description", [])
+        cls.original_revision = revisions[0]["revision_id"] if revisions else 0
 
-        agent_description = f"{task.description}<p>Agent's finding</p>"
-        task.with_user(agent).write({"description": agent_description})
+    def _save_peer_step(self) -> None:
+        self.task.with_user(self.agent).with_context(todo_description_revision=self.original_revision).write(
+            {"description": '<p data-last-history-commits="123,456">Peer finding</p>'}
+        )
 
-        staff_description = '<p data-last-history-commits="123,456,789">Staff finding</p>'
-        stale_task = task.with_user(staff).with_context(todo_description_revision=original_revision)
+    def test_rejects_stale_description_after_agent_reuses_editor_commit(self) -> None:
+        self._save_peer_step()
+        agent_description = f"{self.task.description}<p>Agent's finding</p>"
+        self.task.with_user(self.agent).write({"description": agent_description})
+
+        staff_description = '<p data-last-history-commits="123,456,789">Peer and staff findings</p>'
+        stale_task = self.task.with_user(self.staff).with_context(todo_description_revision=self.original_revision)
         with self.assertRaises(UserError):
             stale_task.write({"description": staff_description})
 
-        self.assertEqual(task.description, agent_description)
+        self.assertEqual(self.task.description, agent_description)
+
+    def test_native_peer_history_can_save_after_another_editor_saved(self) -> None:
+        self._save_peer_step()
+        combined_text = "Peer and staff findings"
+        staff_description = f'<p data-last-history-commits="123,456,789">{combined_text}</p>'
+        staff_task = self.task.with_user(self.staff).with_context(todo_description_revision=self.original_revision)
+        staff_task.write({"description": staff_description})
+        self.assertIn(combined_text, self.task.description)

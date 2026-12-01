@@ -38,11 +38,14 @@ class TestDescriptionRevision(TransactionCase):
         )
         stored_revisions = (task.html_field_history_metadata or {}).get("description", [])
         original_revision = stored_revisions[0]["revision_id"] if stored_revisions else 0
-        agent_description = f"{original}<p>Agent's finding</p>"
+        peer_description = '<p data-last-history-commits="123,456">Peer finding</p>'
+        task.with_user(agent).with_context(todo_description_revision=original_revision).write({"description": peer_description})
+
+        agent_description = f"{task.description}<p>Agent's finding</p>"
         task.with_user(agent).write({"description": agent_description})
 
-        staff_description = '<p data-last-history-commits="123,456">Staff finding</p>'
-        stale_task = task.with_user(staff).with_context(todo_description_revision=original_revision, todo_description_commit="123")
+        staff_description = '<p data-last-history-commits="123,456,789">Staff finding</p>'
+        stale_task = task.with_user(staff).with_context(todo_description_revision=original_revision)
         with self.assertRaises(UserError):
             stale_task.write({"description": staff_description})
 

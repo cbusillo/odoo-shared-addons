@@ -1,12 +1,13 @@
 import { onWillDestroy } from "@odoo/owl";
-import { getHtmlFieldMetadata, htmlField } from "@html_editor/fields/html_field";
+import { htmlField } from "@html_editor/fields/html_field";
 import { todoFormView } from "@project_todo/views/todo_form/todo_form_view";
 import { browser } from "@web/core/browser/browser";
 import { _t } from "@web/core/l10n/translation";
 import { registry } from "@web/core/registry";
 import { useBus, useService } from "@web/core/utils/hooks";
 
-const AUTOSAVE_INTERVAL = 650;
+const AUTOSAVE_IDLE_DELAY = 1000;
+const AUTOSAVE_MAX_DELAY = 5000;
 const DESCRIPTION_CHANGED = "TODO_DESCRIPTION_CHANGED";
 const DESCRIPTION_UPDATED = "todo_description_updated";
 
@@ -30,20 +31,22 @@ class TodoRecord extends todoFormView.Model.Record {
         return "description" in this._changes;
     }
 
+    get context() {
+        return this.descriptionSaveContext ?? super.context;
+    }
+
     async _save(options) {
         if (!this.isSavedPersonalTodo || !this.hasDescriptionChange) {
             return super._save(options);
         }
-        const context = this.context;
-        context.todo_description_revision = this.descriptionRevision;
-        context.todo_description_commit =
-            getHtmlFieldMetadata(this._values.description || "")["data-last-history-commits"] ||
-            false;
+        this.descriptionSaveContext = {
+            ...super.context,
+            todo_description_revision: this.descriptionRevision,
+        };
         try {
             return await super._save(options);
         } finally {
-            delete context.todo_description_revision;
-            delete context.todo_description_commit;
+            this.descriptionSaveContext = undefined;
         }
     }
 }
@@ -70,6 +73,7 @@ class TodoAutosaveController extends todoFormView.Controller {
         onWillDestroy(() => {
             busService.unsubscribe(DESCRIPTION_UPDATED, onDescriptionUpdated);
             browser.clearTimeout(this.descriptionSaveTimer);
+            this.descriptionField = undefined;
             this.closeExternalUpdate?.();
             this.closeSaveWarning?.();
         });
@@ -85,27 +89,26 @@ class TodoAutosaveController extends todoFormView.Controller {
     }
 
     scheduleDescriptionSave() {
-        if (this.hasPendingDescription && !this.descriptionSaveTimer && !this.savingDescription) {
-            this.descriptionSaveTimer = browser.setTimeout(
-                () => this.saveDescription(),
-                AUTOSAVE_INTERVAL
-            );
+        const record = this.model.root;
+        if (!this.hasPendingDescription || this.savingDescription || record === this.failedSaveRecord) {
+            return;
         }
+        this.descriptionSaveDeadline ??= Date.now() + AUTOSAVE_MAX_DELAY;
+        browser.clearTimeout(this.descriptionSaveTimer);
+        const delay = Math.min(AUTOSAVE_IDLE_DELAY, this.descriptionSaveDeadline - Date.now());
+        this.descriptionSaveTimer = browser.setTimeout(() => this.saveDescription(), delay);
     }
 
     async saveDescription() {
-        this.descriptionSaveTimer = undefined;
+        this.descriptionSaveDeadline = undefined;
         if (!this.hasPendingDescription) {
             return;
         }
-        if (this.offlinePlugin.isOffline()) {
-            this.warnDescriptionUnsaved(_t("Reconnect to save your To-Do edits."));
-            return;
-        }
+        const record = this.model.root;
         this.savingDescription = true;
         let saved;
         try {
-            saved = await this.model.root.save({
+            saved = await record.save({
                 onError: (error) => {
                     this.warnDescriptionUnsaved(error.data.message);
                     return false;
@@ -115,9 +118,25 @@ class TodoAutosaveController extends todoFormView.Controller {
             this.savingDescription = false;
         }
         if (saved) {
-            this.closeSaveWarning?.();
             this.scheduleDescriptionSave();
+        } else {
+            this.failedSaveRecord = record;
         }
+    }
+
+    async onRecordSaved(record, changes) {
+        await super.onRecordSaved(record, changes);
+        this.resetDescriptionSaveWarning();
+    }
+
+    async discard() {
+        await super.discard();
+        this.resetDescriptionSaveWarning();
+    }
+
+    resetDescriptionSaveWarning() {
+        this.failedSaveRecord = undefined;
+        this.closeSaveWarning?.();
     }
 
     notifyExternalDescriptionUpdate() {

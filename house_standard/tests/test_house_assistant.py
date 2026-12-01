@@ -1,5 +1,3 @@
-from typing import cast
-
 from odoo import Command
 from odoo.exceptions import AccessDenied, UserError
 from odoo.tests import TransactionCase, tagged
@@ -50,7 +48,8 @@ class TestHouseAssistant(TransactionCase):
         self.assertTrue(partner.image_128)
 
         channels = self.env["discuss.channel"].with_user(self.assistant).sudo()
-        chat = cast("odoo.model.discuss_channel", channels._get_or_create_chat(self.staff.partner_id.ids))
+        channels._get_or_create_chat(self.staff.partner_id.ids)
+        chat = channels.search([("channel_type", "=", "chat"), ("channel_member_ids.partner_id", "=", partner.id)])
         self.assertEqual(chat.channel_member_ids.partner_id, partner | self.staff.partner_id)
         contact = self.env["res.partner"].with_user(self.staff).create({"name": "House Assistant fixture contact"})
         for thread, subtype in ((chat, "mail.mt_comment"), (contact, "mail.mt_note")):

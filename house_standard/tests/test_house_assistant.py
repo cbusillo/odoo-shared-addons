@@ -1,3 +1,5 @@
+from typing import cast
+
 from odoo import Command
 from odoo.exceptions import AccessDenied, UserError
 from odoo.tests import TransactionCase, tagged
@@ -47,18 +49,20 @@ class TestHouseAssistant(TransactionCase):
         self.assertEqual(partner, self.env.ref("house_standard.partner_house_assistant"))
         self.assertTrue(partner.image_128)
 
-        chat = self.env["discuss.channel"].with_user(self.staff)._get_or_create_chat(partner.ids)
+        channels = self.env["discuss.channel"].with_user(self.assistant).sudo()
+        chat = cast("odoo.model.discuss_channel", channels._get_or_create_chat(self.staff.partner_id.ids))
+        self.assertEqual(chat.channel_member_ids.partner_id, partner | self.staff.partner_id)
         contact = self.env["res.partner"].with_user(self.staff).create({"name": "House Assistant fixture contact"})
-        for thread in (chat, contact):
+        for thread, subtype in ((chat, "mail.mt_comment"), (contact, "mail.mt_note")):
             with self.subTest(model=thread._name):
                 message = thread.sudo().message_post(
                     author_id=partner.id,
                     body="Please check this.",
                     message_type="comment",
-                    subtype_xmlid="mail.mt_comment",
+                    subtype_xmlid=subtype,
                 )
                 self.assertEqual(message.with_user(self.staff).author_id, partner)
-                reply = thread.message_post(
+                reply = thread.with_user(self.staff).message_post(
                     body="Checked.",
                     parent_id=message.id,
                     message_type="comment",

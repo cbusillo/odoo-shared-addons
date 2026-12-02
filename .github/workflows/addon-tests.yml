@@ -15,6 +15,12 @@ jobs:
   addon-tests:
     runs-on: ubuntu-latest
     timeout-minutes: 35
+    services:
+      database:
+        image: postgres:17
+        env:
+          POSTGRES_USER: odoo
+          POSTGRES_HOST_AUTH_METHOD: trust
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -24,9 +30,17 @@ jobs:
         with:
           command-metadata: source/.github/github.json
           addons-root: source
-          image: ghcr.io/cbusillo/odoo-docker@sha256:83824bb1639961f7469539e6a08edc7f6f7fe8e4df28788a5f27ac45353181ac
+          image: &house-test-image ghcr.io/cbusillo/odoo-docker@sha256:83824bb1639961f7469539e6a08edc7f6f7fe8e4df28788a5f27ac45353181ac
           output: ${{ runner.temp }}/addon-tests
           parallel-workers: '2'
+      - name: Check signup after a late Website Sale install
+        env:
+          ODOO_TEST_IMAGE: *house-test-image
+          SIGNUP_TEST_NETWORK: ${{ job.services.database.network }}
+        run: |
+          docker run --rm --network "$SIGNUP_TEST_NETWORK" \
+            --mount "type=bind,source=$GITHUB_WORKSPACE/source,target=/source,readonly" \
+            --entrypoint bash "$ODOO_TEST_IMAGE" /source/.github/scripts/check-website-sale-signup.sh
       - name: Upload addon test evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

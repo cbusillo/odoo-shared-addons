@@ -1,5 +1,5 @@
 if (typeof Intl.DurationFormat !== "function") {
-    Intl.DurationFormat = class OdooDurationFormat {
+    Intl.DurationFormat = class OdooDurationFormatFallback {
         constructor(locale, { style, hoursDisplay, minutesDisplay, secondsDisplay }) {
             const units = [
                 ["hour", hoursDisplay],

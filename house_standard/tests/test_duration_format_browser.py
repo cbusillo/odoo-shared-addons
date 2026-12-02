@@ -16,20 +16,21 @@ class TestDurationFormatBrowser(HttpCase):
                 "arch": '<form><field name="partner_latitude" widget="float_time"/></form>',
             }
         )
+        duration = 1.75
         action = self.env["ir.actions.act_window"].create(
             {
                 "name": "Synthetic duration form",
                 "res_model": "res.partner",
                 "view_mode": "form",
                 "view_id": view.id,
-                "context": "{'default_partner_latitude': 1.75}",
+                "context": repr({"default_partner_latitude": duration}),
             }
         )
         for has_native_formatter in (False, True):
             with self.subTest(has_native_formatter=has_native_formatter):
-                self._check_duration_form(action.id, staff.login, has_native_formatter)
+                self._check_duration_form(action.id, staff.login, duration, has_native_formatter)
 
-    def _check_duration_form(self, action_id: int, login: str, has_native_formatter: bool) -> None:
+    def _check_duration_form(self, action_id: int, login: str, duration: float, has_native_formatter: bool) -> None:
         navigate_to = ChromeBrowser.navigate_to
         init_script = "window.nativeDurationFormat = Intl.DurationFormat;"
         if not has_native_formatter:
@@ -47,12 +48,25 @@ class TestDurationFormatBrowser(HttpCase):
                 f"/odoo/action-{action_id}/new",
                 f"""(() => {{
                     const input = document.querySelector('[name="partner_latitude"] input');
-                    if (input.value !== "1h 45m") {{
-                        throw new Error(`Expected 1h 45m, got ${{input.value}}`);
-                    }}
-                    const usingNative = Intl.DurationFormat === window.nativeDurationFormat;
+                    const formatter = Intl.DurationFormat;
+                    const usingNative = formatter === window.nativeDurationFormat;
                     if (usingNative !== {json.dumps(has_native_formatter)}) {{
                         throw new Error("Unexpected duration formatter on the staff form");
+                    }}
+                    const {{ formatFloatTime }} = odoo.loader.modules.get("@web/views/fields/formatters");
+                    let expected;
+                    try {{
+                        Intl.DurationFormat = window.nativeDurationFormat;
+                        expected = formatFloatTime({duration});
+                    }} finally {{
+                        Intl.DurationFormat = formatter;
+                    }}
+                    if (input.value !== expected) {{
+                        throw new Error(`Expected ${{expected}}, got ${{input.value}}`);
+                    }}
+                    const {{ parseFloatTime }} = odoo.loader.modules.get("@web/views/fields/parsers");
+                    if (parseFloatTime(input.value, "hours") !== {duration}) {{
+                        throw new Error("The displayed duration cannot be entered again");
                     }}
                     console.log({json.dumps(DEFAULT_SUCCESS_SIGNAL)});
                 }})()""",

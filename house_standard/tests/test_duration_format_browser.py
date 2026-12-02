@@ -1,7 +1,7 @@
 import json
 from unittest.mock import patch
 
-from odoo.tests import HttpCase, tagged
+from odoo.tests import HttpCase, common, tagged
 from odoo.tests.common import DEFAULT_SUCCESS_SIGNAL, ChromeBrowser, new_test_user
 
 
@@ -31,22 +31,25 @@ class TestDurationFormatBrowser(HttpCase):
                 self._check_duration_form(action.id, staff.login, duration, has_native_formatter)
 
     def _check_duration_form(self, action_id: int, login: str, duration: float, has_native_formatter: bool) -> None:
-        navigate_to = ChromeBrowser.navigate_to
         init_script = "window.nativeDurationFormat = Intl.DurationFormat;"
         if not has_native_formatter:
             init_script += "delete Intl.DurationFormat;"
 
-        def navigate(browser: ChromeBrowser, url: str, wait_stop: bool = False) -> None:
-            browser._websocket_request(
-                "Page.addScriptToEvaluateOnNewDocument",
-                params={"source": init_script},
-            )
-            navigate_to(browser, url, wait_stop=wait_stop)
+        class DurationFormatBrowser(ChromeBrowser):
+            def navigate_to(self, url: str, wait_stop: bool = False) -> None:
+                self._websocket_request(
+                    "Page.addScriptToEvaluateOnNewDocument",
+                    params={"source": init_script},
+                )
+                super().navigate_to(url, wait_stop=wait_stop)
 
-        with patch.object(ChromeBrowser, "navigate_to", navigate):
+        with patch.object(common, "ChromeBrowser", DurationFormatBrowser):
             self.browser_js(
                 f"/odoo/action-{action_id}/new",
                 f"""(() => {{
+                    if (typeof window.nativeDurationFormat !== "function") {{
+                        throw new Error("This regression test needs a browser with native Intl.DurationFormat");
+                    }}
                     const input = document.querySelector('[name="partner_latitude"] input');
                     const formatter = Intl.DurationFormat;
                     const usingNative = formatter === window.nativeDurationFormat;

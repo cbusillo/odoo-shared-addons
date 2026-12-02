@@ -1,10 +1,12 @@
+from typing import Literal
+
 from odoo import models
 
 
 class Website(models.Model):
     _inherit = "website"
 
-    def write(self, vals: "odoo.values.website") -> bool:
+    def write(self, vals: "odoo.values.website") -> Literal[True]:
         if vals == {"auth_signup_uninvited": "b2c"} and self._installing_website_sale():
             return True
         return super().write(vals)

@@ -32,19 +32,23 @@ class TodoRecord extends todoFormView.Model.Record {
     }
 
     get context() {
-        return this.descriptionSaveContext ?? super.context;
+        return this.descriptionSave?.context ?? super.context;
     }
 
     async _save(options) {
         if (!this.isSavedPersonalTodo || !this.hasDescriptionChange) {
             return super._save(options);
         }
-        const saveContext = {
-            ...super.context,
-            todo_description_revision: this.descriptionRevision,
-            todo_description_editor: true,
+        const save = {
+            context: {
+                ...super.context,
+                todo_description_revision: this.descriptionRevision,
+                todo_description_editor: true,
+            },
+            resId: this.resId,
         };
-        this.descriptionSaveContext ??= saveContext;
+        const activeSave = this.descriptionSave;
+        this.descriptionSave ??= save;
         const urgentDraft = this.model._urgentSave && this.dirty ? this._changes : undefined;
         const draftData = this.data;
         try {
@@ -57,11 +61,18 @@ class TodoRecord extends todoFormView.Model.Record {
             ) {
                 this._changes = urgentDraft;
                 this.dirty = true;
+                if (activeSave) {
+                    activeSave.urgentDraft = urgentDraft;
+                }
             }
             return await saved;
         } finally {
-            if (this.descriptionSaveContext === saveContext) {
-                this.descriptionSaveContext = undefined;
+            if (this.descriptionSave === save) {
+                this.descriptionSave = undefined;
+                if (save.urgentDraft && this.resId === save.resId && !this.hasDescriptionChange) {
+                    this._applyChanges(save.urgentDraft);
+                    this.dirty = true;
+                }
             }
         }
     }

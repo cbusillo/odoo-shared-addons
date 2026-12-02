@@ -34,6 +34,11 @@ async (taskId, editorSelector, scenario) => {
         return task.description;
     }
 
+    async function readRevision() {
+        const [task] = await rpc("read", [[taskId], ["html_field_history_metadata"]]);
+        return task.html_field_history_metadata?.description?.[0]?.revision_id ?? 0;
+    }
+
     function typeNote(note) {
         const paragraph = document.querySelector(editorSelector + " p");
         window.getSelection().collapse(paragraph, paragraph.childNodes.length);
@@ -41,9 +46,7 @@ async (taskId, editorSelector, scenario) => {
     }
 
     function findSaveWarning() {
-        return Array.from(document.querySelectorAll(".o_notification")).find((notification) =>
-            notification.textContent.includes("To-Do edits are unsaved")
-        );
+        return document.querySelector(".o_notification:has(.o_notification_bar.bg-warning)");
     }
 
     function hasDraft() {
@@ -91,6 +94,29 @@ async (taskId, editorSelector, scenario) => {
         }
     }
 
+    function deferFirstAutosaveResponse() {
+        const addEventListener = XMLHttpRequest.prototype.addEventListener;
+        return new Promise((resolve) => {
+            XMLHttpRequest.prototype.addEventListener = function (type, listener, options) {
+                if (type !== "load") {
+                    return addEventListener.call(this, type, listener, options);
+                }
+                return addEventListener.call(
+                    this,
+                    type,
+                    function (event) {
+                        if (!this.responseURL.includes("/project.task/web_save")) {
+                            return listener.call(this, event);
+                        }
+                        XMLHttpRequest.prototype.addEventListener = addEventListener;
+                        resolve(() => listener.call(this, event));
+                    },
+                    options
+                );
+            };
+        });
+    }
+
     const replacement = "<p>Agent updated the description.</p>";
     if (scenario === "rejected") {
         await rpc("write", [[taskId], { description: replacement }]);
@@ -107,11 +133,28 @@ async (taskId, editorSelector, scenario) => {
             throw new Error("The rejected draft disappeared from the editor");
         }
         await discardDraft();
+    } else if (scenario === "urgent_overlap") {
+        const expectedRevision = await readRevision();
+        const response = deferFirstAutosaveResponse();
+        typeNote(" Earlier autosave.");
+        const release = await response;
+        await rpc("write", [[taskId], { description: replacement }]);
+        const draft = " New edit before closing.";
+        typeNote(draft);
+        await new Promise(requestAnimationFrame);
+        await saveOnUnload(draft, expectedRevision);
+        release();
+        await waitFor(findSaveWarning, "The restored draft did not warn after the earlier save settled");
+        if (
+            (await savedDescription()) !== replacement ||
+            !document.querySelector(editorSelector).textContent.includes(draft)
+        ) {
+            throw new Error("The earlier response cleared the newer draft");
+        }
+        await discardDraft();
     } else if (scenario === "urgent" || scenario === "urgent_stale") {
         const note = " Leaving before autosave.";
-        const [task] = await rpc("read", [[taskId], ["html_field_history_metadata"]]);
-        const expectedRevision =
-            task.html_field_history_metadata?.description?.[0]?.revision_id ?? 0;
+        const expectedRevision = await readRevision();
         const draftTitle = "Staff's unsaved title";
         if (scenario === "urgent_stale") {
             await rpc("write", [[taskId], { description: replacement }]);

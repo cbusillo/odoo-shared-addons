@@ -20,6 +20,9 @@ class TestDescriptionAutosave(HttpCase):
     def test_stale_urgent_save_keeps_the_draft_pending_if_the_tab_stays_open(self) -> None:
         self._check_description_in_browser("urgent_stale")
 
+    def test_earlier_autosave_response_keeps_the_newer_draft_after_staying(self) -> None:
+        self._check_description_in_browser("urgent_overlap")
+
     def _check_description_in_browser(self, scenario: str) -> None:
         staff = new_test_user(self.env, login="todo-autosave-staff")
         task = self.env["project.task"].create(

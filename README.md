@@ -170,7 +170,7 @@ each tour's own Chromium process and remove its temporary profile.
 The Addon tests lane runs the complete owned-addon suite on every PR head,
 main push and train branch, with two post-install workers. A separate disposable
 database installs House Standard and then Website Sale and checks that public
-signup stays closed. Both checks use the same pinned devtools image. See the
+signup stays closed. See the
 [shared addon-CI guide](https://github.com/cbusillo/odoo-devkit/blob/main/docs/tooling/addon-ci.md)
 for the runner contract. The focused local and complete CI commands in
 [`.github/github.json`](.github/github.json) reuse the `addonOdoo` declaration

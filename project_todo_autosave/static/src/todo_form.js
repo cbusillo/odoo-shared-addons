@@ -39,14 +39,18 @@ class TodoRecord extends todoFormView.Model.Record {
         if (!this.isSavedPersonalTodo || !this.hasDescriptionChange) {
             return super._save(options);
         }
-        this.descriptionSaveContext = {
+        const saveContext = {
             ...super.context,
             todo_description_revision: this.descriptionRevision,
+            todo_description_editor: true,
         };
+        this.descriptionSaveContext ??= saveContext;
         try {
             return await super._save(options);
         } finally {
-            this.descriptionSaveContext = undefined;
+            if (this.descriptionSaveContext === saveContext) {
+                this.descriptionSaveContext = undefined;
+            }
         }
     }
 }
@@ -90,7 +94,11 @@ class TodoAutosaveController extends todoFormView.Controller {
 
     scheduleDescriptionSave() {
         const record = this.model.root;
-        if (!this.hasPendingDescription || this.savingDescription || record === this.failedSaveRecord) {
+        if (!this.hasPendingDescription || this.savingDescription) {
+            return;
+        }
+        if (this.failedDescriptionSave?.record === record) {
+            this.warnDescriptionUnsaved(this.failedDescriptionSave.message);
             return;
         }
         this.descriptionSaveDeadline ??= Date.now() + AUTOSAVE_MAX_DELAY;
@@ -107,10 +115,11 @@ class TodoAutosaveController extends todoFormView.Controller {
         const record = this.model.root;
         this.savingDescription = true;
         let saved;
+        let message = _t("Check any highlighted fields, then click Save to retry.");
         try {
             saved = await record.save({
                 onError: (error) => {
-                    this.warnDescriptionUnsaved(error.data.message);
+                    message = error.data.message;
                     return false;
                 },
             });
@@ -120,7 +129,8 @@ class TodoAutosaveController extends todoFormView.Controller {
         if (saved) {
             this.scheduleDescriptionSave();
         } else {
-            this.failedSaveRecord = record;
+            this.failedDescriptionSave = { record, message };
+            this.warnDescriptionUnsaved(message);
         }
     }
 
@@ -135,7 +145,7 @@ class TodoAutosaveController extends todoFormView.Controller {
     }
 
     resetDescriptionSaveWarning() {
-        this.failedSaveRecord = undefined;
+        this.failedDescriptionSave = undefined;
         this.closeSaveWarning?.();
     }
 
@@ -162,7 +172,6 @@ class TodoAutosaveController extends todoFormView.Controller {
         if (this.hasPendingDescription || this.savingDescription) {
             event.preventDefault();
             event.returnValue = "Unsaved changes";
-            return;
         }
         return super.beforeUnload(event);
     }

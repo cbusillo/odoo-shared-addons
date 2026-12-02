@@ -13,4 +13,4 @@ class Website(models.Model):
         if self.env.registry.ready or not self.env.su:
             return False
         website_sale = self.env.ref("base.module_website_sale", raise_if_not_found=False)
-        return bool(website_sale and website_sale.state == "to install")
+        return bool(website_sale and website_sale.state == "to install" and website_sale.name in self.env.registry._init_modules)

@@ -7,9 +7,10 @@ shared Odoo 20 base image provides: MuK's LGPL-3 Community backend theme,
 
 - Contacts open as cards first.
 - Customer signup defaults to invitation-only at the database level and on
-  installed websites. The first upgrade that applies each default logs any
-  change from public signup. The Odoo.com Accounts button is hidden by default.
-  If the first upgrade finds users linked to that provider, it preserves the
+  installed websites, including when Website Sale is installed later. The first
+  upgrade that applies each default logs any change from public signup. The
+  Odoo.com Accounts button is hidden by default. If the first upgrade finds
+  users linked to that provider, it preserves the
   provider setting and logs the number of linked users. Authentik, other
   configured providers and passkeys keep their existing behavior. Products
   can opt in to public signup or the Odoo.com button, and later upgrades

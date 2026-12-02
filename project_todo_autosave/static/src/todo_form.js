@@ -1,4 +1,4 @@
-import { onWillDestroy } from "@odoo/owl";
+import { markRaw, onWillDestroy } from "@odoo/owl";
 import { htmlField } from "@html_editor/fields/html_field";
 import { todoFormView } from "@project_todo/views/todo_form/todo_form_view";
 import { browser } from "@web/core/browser/browser";
@@ -36,20 +36,23 @@ class TodoRecord extends todoFormView.Model.Record {
     }
 
     async _save(options) {
-        if (!this.isSavedPersonalTodo || !this.hasDescriptionChange) {
+        if (!this.isSavedPersonalTodo) {
             return super._save(options);
         }
-        const save = {
-            context: {
+        const activeSave = this.descriptionSave;
+        const save = activeSave ?? markRaw({ resId: this.resId });
+        this.descriptionSave = save;
+        if (this.hasDescriptionChange) {
+            save.context ??= {
                 ...super.context,
                 todo_description_revision: this.descriptionRevision,
                 todo_description_editor: true,
-            },
-            resId: this.resId,
-        };
-        const activeSave = this.descriptionSave;
-        this.descriptionSave ??= save;
-        const urgentDraft = this.model._urgentSave && this.dirty ? this._changes : undefined;
+            };
+        }
+        const urgentDraft =
+            this.model._urgentSave && this.hasDescriptionChange && this.dirty
+                ? this._changes
+                : undefined;
         const draftData = this.data;
         try {
             const saved = super._save(options);
@@ -62,12 +65,12 @@ class TodoRecord extends todoFormView.Model.Record {
                 this._changes = urgentDraft;
                 this.dirty = true;
                 if (activeSave) {
-                    activeSave.urgentDraft = urgentDraft;
+                    save.urgentDraft = urgentDraft;
                 }
             }
             return await saved;
         } finally {
-            if (this.descriptionSave === save) {
+            if (!activeSave) {
                 this.descriptionSave = undefined;
                 if (save.urgentDraft && this.resId === save.resId && !this.hasDescriptionChange) {
                     this._applyChanges(save.urgentDraft);

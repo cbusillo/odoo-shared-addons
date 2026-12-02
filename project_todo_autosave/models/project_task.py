@@ -16,10 +16,14 @@ class ProjectTask(models.Model):
             return super().write(vals)
 
         expected_revision = self.env.context.get("todo_description_revision")
-        editor_write = expected_revision is not None and bool(re.search(diverging_history_regex, vals["description"] or ""))
+        has_editor_history = (
+            self.env.context.get("todo_description_editor") is True
+            and expected_revision is not None
+            and bool(re.search(diverging_history_regex, vals["description"] or ""))
+        )
         if expected_revision is not None:
-            self._check_todo_description_revision(expected_revision, editor_write)
-        if editor_write:
+            self._check_todo_description_revision(expected_revision, has_editor_history)
+        if has_editor_history:
             return super().write(vals)
 
         todos = self.filtered(lambda task: not task.project_id)
@@ -43,7 +47,7 @@ class ProjectTask(models.Model):
             {"id": self.id, "revision": revision},
         )
 
-    def _check_todo_description_revision(self: "odoo.model.project_task", expected_revision: int, editor_write: bool) -> None:
+    def _check_todo_description_revision(self: "odoo.model.project_task", expected_revision: int, has_editor_history: bool) -> None:
         self.ensure_one()
         self.check_access("write")
         if not self.try_lock_for_update(allow_referencing=True):
@@ -52,7 +56,7 @@ class ProjectTask(models.Model):
         revision = self._get_description_revision()
         if expected_revision == revision:
             return
-        if editor_write and self.todo_external_description_revision <= expected_revision < revision:
+        if has_editor_history and self.todo_external_description_revision <= expected_revision < revision:
             return
         raise UserError(
             self.env._("This To-Do changed elsewhere. Your edits are still in this tab. Copy them before reloading the card.")

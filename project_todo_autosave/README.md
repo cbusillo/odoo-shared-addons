@@ -12,12 +12,20 @@ already been shared can keep saving. Changes to other fields on the same
 form are included.
 
 If a newer edit to the Description conflicts with your edits, Odoo leaves
-your draft in the open tab and warns you to copy it before reloading. A
-direct update to the Description alerts anyone with that card open. The
-card’s Version History holds earlier saves up to Odoo’s usual retention limit.
-If a save is still pending when you close the tab, the browser asks whether
-to leave. Stay in the tab to let Odoo finish saving or to copy your edits.
-Choosing to leave can discard the unconfirmed changes on the form.
+your draft in the open tab and warns you again on later edits until you
+reload. Copy your draft before reloading. A direct update to the Description
+alerts anyone with that card open. The card’s Version History holds earlier
+saves up to Odoo’s usual retention limit.
+When you close a tab with a pending edit, Odoo attempts an urgent save
+and the browser asks whether to leave. If you stay, the form confirms the
+save or warns you to copy your draft before reloading.
 
 If Odoo highlights a field that needs attention, correct it and use Save to
 resume autosave.
+
+An automated read-modify-write should read `description` and
+`html_field_history_metadata` together, then send the latest Description
+`revision_id` as `todo_description_revision` in the write context. Use `0`
+when there is no Description history. If the revision has changed, read
+the card again before applying the update. Keep the editor context flag
+reserved for the To-Do form.

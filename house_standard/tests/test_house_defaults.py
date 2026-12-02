@@ -55,7 +55,7 @@ class TestHouseDefaults(TransactionCase):
         parameters.set_str("auth_signup.invitation_scope", "b2c")
         website = self.env.ref("base.default_website")
         if site_scope := website._fields.get("auth_signup_uninvited"):
-            website[site_scope.name] = False
+            website[site_scope.name] = "b2c"
         provider = self.env.ref("auth_oauth.provider_openerp")
         provider.enabled = True
 
@@ -64,6 +64,7 @@ class TestHouseDefaults(TransactionCase):
         users = self.env["res.users"].with_context(host_id=website.id)
         user = users._signup_create_user({"name": "Chosen Signup", "login": "chosen-signup@example.test"})
         self.assertTrue(user.share)
+        self.assertEqual(parameters.get_str("auth_signup.invitation_scope"), "b2c")
         self.assertTrue(provider.enabled)
 
     def _upgrade_login_defaults(self, installed_version: str) -> None:

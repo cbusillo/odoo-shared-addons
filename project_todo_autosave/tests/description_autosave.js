@@ -61,6 +61,10 @@ async (taskId, editorSelector, scenario) => {
         if (!document.querySelector(editorSelector).textContent.includes("Second blocked edit.")) {
             throw new Error("The rejected draft disappeared from the editor");
         }
+        const discard = ".o_form_status_indicator .o_form_button_cancel";
+        await waitFor(() => document.querySelector(discard), "The draft has no discard action");
+        document.querySelector(discard).click();
+        await waitFor(() => !document.querySelector(discard), "The test draft stayed dirty after discard");
     } else if (scenario === "urgent") {
         const note = " Leaving before autosave.";
         let beaconSent = false;

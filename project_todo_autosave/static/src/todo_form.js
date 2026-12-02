@@ -77,6 +77,7 @@ class TodoAutosaveController extends todoFormView.Controller {
         onWillDestroy(() => {
             busService.unsubscribe(DESCRIPTION_UPDATED, onDescriptionUpdated);
             browser.clearTimeout(this.descriptionSaveTimer);
+            browser.clearTimeout(this.resumeDescriptionSaveTimer);
             this.descriptionField = undefined;
             this.closeExternalUpdate?.();
             this.closeSaveWarning?.();
@@ -140,6 +141,7 @@ class TodoAutosaveController extends todoFormView.Controller {
     }
 
     async discard() {
+        browser.clearTimeout(this.resumeDescriptionSaveTimer);
         await super.discard();
         this.resetDescriptionSaveWarning();
     }
@@ -169,19 +171,19 @@ class TodoAutosaveController extends todoFormView.Controller {
     }
 
     beforeUnload(event) {
-        if (!this.hasPendingDescription && !this.savingDescription) {
-            return super.beforeUnload(event);
+        if (this.hasPendingDescription || this.savingDescription) {
+            event.preventDefault();
+            event.returnValue = "Unsaved changes";
+            this.resumeDescriptionSaveIfStaying();
         }
-        event.preventDefault();
-        event.returnValue = "Unsaved changes";
-        this.resumeDescriptionSaveIfStaying();
         return super.beforeUnload(event);
     }
 
     resumeDescriptionSaveIfStaying() {
         const field = this.descriptionField;
         const record = this.model.root;
-        browser.setTimeout(() => {
+        browser.clearTimeout(this.resumeDescriptionSaveTimer);
+        this.resumeDescriptionSaveTimer = browser.setTimeout(() => {
             if (
                 field === this.descriptionField &&
                 field?.props.record === record &&

@@ -107,26 +107,33 @@ async (taskId, editorSelector, scenario) => {
     } else if (scenario === "urgent" || scenario === "urgent_stale") {
         const note = " Leaving before autosave.";
         const [task] = await rpc("read", [[taskId], ["html_field_history_metadata"]]);
-        const expectedRevision = task.html_field_history_metadata?.description?.[0]?.revision_id ?? 0;
+        const expectedRevision =
+            task.html_field_history_metadata?.description?.[0]?.revision_id ?? 0;
         if (scenario === "urgent_stale") {
             await rpc("write", [[taskId], { description: replacement }]);
         }
         await saveOnUnload(note, expectedRevision);
         if (scenario === "urgent_stale") {
             await waitFor(findSaveWarning, "Staying after a stale urgent save did not warn");
-            if ((await savedDescription()) !== replacement ||
-                !document.querySelector(editorSelector).textContent.includes(note)) {
-                throw new Error("Staying after the stale urgent save lost the newer value or the draft");
+            if (
+                (await savedDescription()) !== replacement ||
+                !document.querySelector(editorSelector).textContent.includes(note)
+            ) {
+                throw new Error("The stale urgent save lost the newer value or the draft");
             }
             const closingAgain = new Event("beforeunload", { cancelable: true });
             window.dispatchEvent(closingAgain);
             if (!closingAgain.defaultPrevented) {
                 throw new Error("The unsaved draft did not protect a second close");
             }
+            await new Promise((resolve) => setTimeout(resolve, 0));
             await waitFor(hasDraft, "The stale draft was cleared");
             await discardDraft();
         } else {
-            await waitFor(async () => (await savedDescription()).includes(note), "The urgent edit was lost");
+            await waitFor(
+                async () => (await savedDescription()).includes(note),
+                "The urgent edit was lost"
+            );
             await waitFor(
                 () => !hasDraft(),
                 "The urgent save stayed dirty after confirmation"

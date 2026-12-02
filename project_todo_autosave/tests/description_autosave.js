@@ -69,9 +69,11 @@ async (taskId, editorSelector, scenario) => {
             return queued;
         };
         try {
-            typeNote(note);
-            await new Promise(requestAnimationFrame);
-            window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+            const closing = new Event("beforeunload", { cancelable: true });
+            window.dispatchEvent(closing);
+            if (!closing.defaultPrevented) {
+                throw new Error("The unsaved draft did not protect the tab from closing");
+            }
             if (!beacon) {
                 throw new Error("Closing with an unsaved edit did not queue Odoo's save beacon");
             }
@@ -83,6 +85,7 @@ async (taskId, editorSelector, scenario) => {
             ) {
                 throw new Error("The urgent save omitted the edit or its editor revision");
             }
+            return params.args[1];
         } finally {
             navigator.sendBeacon = sendBeacon;
         }
@@ -109,10 +112,18 @@ async (taskId, editorSelector, scenario) => {
         const [task] = await rpc("read", [[taskId], ["html_field_history_metadata"]]);
         const expectedRevision =
             task.html_field_history_metadata?.description?.[0]?.revision_id ?? 0;
+        const draftTitle = "Staff's unsaved title";
         if (scenario === "urgent_stale") {
             await rpc("write", [[taskId], { description: replacement }]);
+            const title = document.querySelector('.o_field_widget[name="name"] textarea');
+            title.focus();
+            title.select();
+            document.execCommand("insertText", false, draftTitle);
+            title.blur();
         }
-        await saveOnUnload(note, expectedRevision);
+        typeNote(note);
+        await new Promise(requestAnimationFrame);
+        const urgentChanges = await saveOnUnload(note, expectedRevision);
         if (scenario === "urgent_stale") {
             await waitFor(findSaveWarning, "Staying after a stale urgent save did not warn");
             if (
@@ -121,13 +132,13 @@ async (taskId, editorSelector, scenario) => {
             ) {
                 throw new Error("The stale urgent save lost the newer value or the draft");
             }
-            const closingAgain = new Event("beforeunload", { cancelable: true });
-            window.dispatchEvent(closingAgain);
-            if (!closingAgain.defaultPrevented) {
-                throw new Error("The unsaved draft did not protect a second close");
+            const pendingChanges = await saveOnUnload(note, expectedRevision);
+            if (urgentChanges.name !== draftTitle || pendingChanges.name !== draftTitle) {
+                throw new Error("Choosing to stay lost the pending title change");
             }
-            await new Promise((resolve) => setTimeout(resolve, 0));
-            await waitFor(hasDraft, "The stale draft was cleared");
+            if (!hasDraft()) {
+                throw new Error("The stale draft was cleared");
+            }
             await discardDraft();
         } else {
             await waitFor(

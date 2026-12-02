@@ -17,8 +17,8 @@ reload. Copy your draft before reloading. A direct update to the Description
 alerts anyone with that card open. The card’s Version History holds earlier
 saves up to Odoo’s usual retention limit.
 When you close a tab with a pending edit, Odoo attempts an urgent save
-and the browser asks whether to leave. Stay to verify the save or copy
-your edits. The urgent save cannot confirm that the server accepted them.
+and the browser asks whether to leave. If you stay, the form confirms the
+save or warns you to copy your draft before reloading.
 
 If Odoo highlights a field that needs attention, correct it and use Save to
 resume autosave.

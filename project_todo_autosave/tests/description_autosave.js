@@ -46,8 +46,50 @@ async (taskId, editorSelector, scenario) => {
         );
     }
 
+    function hasDraft() {
+        return document.querySelector(".o_form_status_indicator_buttons:not(.invisible)");
+    }
+
+    async function discardDraft() {
+        document.querySelector(".o_form_status_indicator .o_form_button_cancel").click();
+        await waitFor(
+            () => !hasDraft(),
+            "The test draft stayed dirty after discard"
+        );
+    }
+
+    async function saveOnUnload(note, expectedRevision) {
+        let beacon;
+        const sendBeacon = navigator.sendBeacon;
+        navigator.sendBeacon = function (url, body) {
+            const queued = sendBeacon.call(this, url, body);
+            if (queued && url.endsWith("/project.task/web_save")) {
+                beacon = body.text().then(JSON.parse);
+            }
+            return queued;
+        };
+        try {
+            typeNote(note);
+            await new Promise(requestAnimationFrame);
+            window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+            if (!beacon) {
+                throw new Error("Closing with an unsaved edit did not queue Odoo's save beacon");
+            }
+            const { params } = await beacon;
+            if (
+                !params.args[1].description.includes(note) ||
+                params.kwargs.context.todo_description_revision !== expectedRevision ||
+                params.kwargs.context.todo_description_editor !== true
+            ) {
+                throw new Error("The urgent save omitted the edit or its editor revision");
+            }
+        } finally {
+            navigator.sendBeacon = sendBeacon;
+        }
+    }
+
+    const replacement = "<p>Agent updated the description.</p>";
     if (scenario === "rejected") {
-        const replacement = "<p>Agent updated the description.</p>";
         await rpc("write", [[taskId], { description: replacement }]);
         typeNote(" First blocked edit.");
         await waitFor(findSaveWarning, "The first rejected save did not warn");
@@ -61,33 +103,35 @@ async (taskId, editorSelector, scenario) => {
         if (!document.querySelector(editorSelector).textContent.includes("Second blocked edit.")) {
             throw new Error("The rejected draft disappeared from the editor");
         }
-        const discard = ".o_form_status_indicator .o_form_button_cancel";
-        await waitFor(() => document.querySelector(discard), "The draft has no discard action");
-        document.querySelector(discard).click();
-        await waitFor(
-            () => !document.querySelector(".o_form_dirty"),
-            "The test draft stayed dirty after discard"
-        );
-    } else if (scenario === "urgent") {
+        await discardDraft();
+    } else if (scenario === "urgent" || scenario === "urgent_stale") {
         const note = " Leaving before autosave.";
-        let beaconSent = false;
-        const sendBeacon = navigator.sendBeacon;
-        navigator.sendBeacon = function (url, body) {
-            const queued = sendBeacon.call(this, url, body);
-            beaconSent ||= queued && url.endsWith("/project.task/web_save");
-            return queued;
-        };
-        try {
-            typeNote(note);
-            await new Promise(requestAnimationFrame);
-            window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
-            if (!beaconSent) {
-                throw new Error("Closing with an unsaved edit did not queue Odoo's save beacon");
-            }
-        } finally {
-            navigator.sendBeacon = sendBeacon;
+        const [task] = await rpc("read", [[taskId], ["html_field_history_metadata"]]);
+        const expectedRevision = task.html_field_history_metadata?.description?.[0]?.revision_id ?? 0;
+        if (scenario === "urgent_stale") {
+            await rpc("write", [[taskId], { description: replacement }]);
         }
-        await waitFor(async () => (await savedDescription()).includes(note), "The urgent edit was lost");
+        await saveOnUnload(note, expectedRevision);
+        if (scenario === "urgent_stale") {
+            await waitFor(findSaveWarning, "Staying after a stale urgent save did not warn");
+            if ((await savedDescription()) !== replacement ||
+                !document.querySelector(editorSelector).textContent.includes(note)) {
+                throw new Error("Staying after the stale urgent save lost the newer value or the draft");
+            }
+            const closingAgain = new Event("beforeunload", { cancelable: true });
+            window.dispatchEvent(closingAgain);
+            if (!closingAgain.defaultPrevented) {
+                throw new Error("The unsaved draft did not protect a second close");
+            }
+            await waitFor(hasDraft, "The stale draft was cleared");
+            await discardDraft();
+        } else {
+            await waitFor(async () => (await savedDescription()).includes(note), "The urgent edit was lost");
+            await waitFor(
+                () => !hasDraft(),
+                "The urgent save stayed dirty after confirmation"
+            );
+        }
     } else {
         async function waitForSavedDescription(predicate, failure) {
             await waitFor(async () => predicate(await savedDescription()), failure);

@@ -169,11 +169,27 @@ class TodoAutosaveController extends todoFormView.Controller {
     }
 
     beforeUnload(event) {
-        if (this.hasPendingDescription || this.savingDescription) {
-            event.preventDefault();
-            event.returnValue = "Unsaved changes";
+        if (!this.hasPendingDescription && !this.savingDescription) {
+            return super.beforeUnload(event);
         }
+        event.preventDefault();
+        event.returnValue = "Unsaved changes";
+        this.resumeDescriptionSaveIfStaying();
         return super.beforeUnload(event);
+    }
+
+    resumeDescriptionSaveIfStaying() {
+        const field = this.descriptionField;
+        const record = this.model.root;
+        browser.setTimeout(() => {
+            if (
+                field === this.descriptionField &&
+                field?.props.record === record &&
+                record === this.model.root
+            ) {
+                field.onChange();
+            }
+        });
     }
 }
 

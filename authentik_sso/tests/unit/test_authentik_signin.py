@@ -435,6 +435,7 @@ class TestAuthentikSignin(UnitTestCase):
         *,
         session: dict[str, str] | None = None,
         access_token: str = "callback-token",
+        provider: "odoo.model.auth_oauth_provider | None" = None,
     ) -> tuple[str, str, str]:
         """Run the Authentik callback for a browser session that started sign-in with nonce "session-nonce"."""
         browser = SimpleNamespace(session={AUTHENTIK_NONCE_SESSION_KEY: "session-nonce"} if session is None else session)
@@ -443,9 +444,9 @@ class TestAuthentikSignin(UnitTestCase):
             patch.object(res_users_module, "request", browser, create=True),
             patch.object(type(self.Users), "_auth_oauth_rpc", return_value=dict(userinfo)),
         ):
-            return self.Users.with_user(SUPERUSER_ID).auth_oauth(self.provider.id, params)
+            return self.Users.with_user(SUPERUSER_ID).auth_oauth((provider or self.provider).id, params)
 
-    def test_other_application_token_is_refused_for_linked_user(self) -> None:
+    def test_token_from_another_sign_in_is_refused_for_linked_user(self) -> None:
         user = self.Users.create(
             {
                 "name": "Linked Staff",
@@ -455,14 +456,14 @@ class TestAuthentikSignin(UnitTestCase):
             }
         )
         with TestCase.assertRaises(self, AccessDenied):
-            self._callback({"sub": "linked", "email": user.login, "groups": ["Engineering"], "nonce": "other-application-nonce"})
+            self._callback({"sub": "linked", "email": user.login, "groups": ["Engineering"], "nonce": "other-sign-in-nonce"})
         self.assertFalse(user.sudo().oauth_access_token)
 
-    def test_other_application_token_is_refused_before_verified_email_link(self) -> None:
+    def test_token_from_another_sign_in_is_refused_before_verified_email_link(self) -> None:
         self._select_existing_users()
         user = self.Users.create({"name": "Unlinked Staff", "login": "unlinked.staff@example.test"})
         before = self._user_auth_state()
-        claims = {"sub": "unlinked", "email": user.login, "email_verified": True, "nonce": "other-application-nonce"}
+        claims = {"sub": "unlinked", "email": user.login, "email_verified": True, "nonce": "other-sign-in-nonce"}
         with TestCase.assertRaises(self, AccessDenied):
             self._callback(claims)
         self.env.invalidate_all()
@@ -482,12 +483,30 @@ class TestAuthentikSignin(UnitTestCase):
         self.assertFalse(user.sudo().oauth_access_token)
 
         session = {AUTHENTIK_NONCE_SESSION_KEY: "session-nonce"}
+        with TestCase.assertRaises(self, AccessDenied):
+            self._callback({**claims, "nonce": "other-sign-in-nonce"}, session=session, access_token="stray-token")
         _, login, token = self._callback({**claims, "nonce": "session-nonce"}, session=session)
         self.assertEqual((login, token, user.sudo().oauth_access_token), (user.login, "callback-token", "callback-token"))
-        self.assertNotIn(AUTHENTIK_NONCE_SESSION_KEY, session)
         with TestCase.assertRaises(self, AccessDenied):
             self._callback({**claims, "nonce": "session-nonce"}, session=session, access_token="replayed-token")
         self.assertEqual(user.sudo().oauth_access_token, "callback-token")
+
+    def test_disabled_provider_callback_is_refused(self) -> None:
+        retired = self.env["auth.oauth.provider"].create(
+            {
+                "name": "Retired SSO",
+                "auth_endpoint": "https://auth.example.test/authorize",
+                "validation_endpoint": "https://auth.example.test/userinfo",
+                "body": "Retired sign-in",
+                "enabled": False,
+            }
+        )
+        user = self.Users.create(
+            {"name": "Retired Staff", "login": "retired.staff@example.test", "oauth_provider_id": retired.id, "oauth_uid": "retired"}
+        )
+        with TestCase.assertRaises(self, AccessDenied):
+            self._callback({"sub": "retired", "email": user.login, "nonce": "session-nonce"}, provider=retired)
+        self.assertFalse(user.sudo().oauth_access_token)
 
     def test_product_callback_mode_survives_provider_settings_apply(self) -> None:
         user = self.Users.create({"name": "Product Staff", "login": "product-staff@example.test"})

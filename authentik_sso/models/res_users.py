@@ -355,13 +355,17 @@ class ResUsers(models.Model):
     @api.model
     def _auth_oauth_validate(self, provider: int, access_token: str) -> dict[str, object]:
         provider_record = self.env["auth.oauth.provider"].sudo().browse(provider)
-        if not provider_record.exists() or provider_record.name != self._authentik_provider_name():
-            return super()._auth_oauth_validate(provider, access_token)
-        # Authentik's userinfo returns the nonce of the sign-in that issued the token. A token from
-        # another application's or another session's sign-in carries a different nonce or none.
-        # noinspection PyUnresolvedReferences
-        expected_nonce = request.session.pop(AUTHENTIK_NONCE_SESSION_KEY, None) if request else None
+        # Odoo's callback takes the provider from its state parameter; a disabled provider is retired.
+        if not provider_record.exists() or not provider_record.enabled:
+            raise AccessDenied()
         validation = super()._auth_oauth_validate(provider, access_token)
+        if provider_record.name != self._authentik_provider_name():
+            return validation
+        # Authentik's userinfo returns the nonce of the sign-in that issued the token, so a token copied
+        # from another browser's or site's sign-in is refused. The nonce does not identify the application.
+        # noinspection PyUnresolvedReferences
+        session = request.session if request else {}
+        expected_nonce = session.get(AUTHENTIK_NONCE_SESSION_KEY)
         returned_nonce = validation.get("nonce")
         if not (
             isinstance(expected_nonce, str)
@@ -370,6 +374,7 @@ class ResUsers(models.Model):
             and hmac.compare_digest(expected_nonce, returned_nonce)
         ):
             raise AccessDenied()
+        del session[AUTHENTIK_NONCE_SESSION_KEY]
         return validation
 
     @api.model

@@ -32,8 +32,10 @@ def _build_authentik_auth_link(
     redirect_url: str,
 ) -> str:
     # The callback accepts only a token whose sign-in carried this session's nonce.
-    nonce = request.session.get(AUTHENTIK_NONCE_SESSION_KEY) or secrets.token_urlsafe(16)
-    request.session[AUTHENTIK_NONCE_SESSION_KEY] = nonce
+    # noinspection PyUnresolvedReferences
+    session = request.session
+    nonce = session.get(AUTHENTIK_NONCE_SESSION_KEY) or secrets.token_urlsafe(16)
+    session[AUTHENTIK_NONCE_SESSION_KEY] = nonce
     params = {
         "response_type": "id_token token",
         "client_id": provider["client_id"],

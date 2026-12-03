@@ -359,6 +359,7 @@ class ResUsers(models.Model):
             return super()._auth_oauth_validate(provider, access_token)
         # Authentik's userinfo returns the nonce of the sign-in that issued the token. A token from
         # another application's or another session's sign-in carries a different nonce or none.
+        # noinspection PyUnresolvedReferences
         expected_nonce = request.session.pop(AUTHENTIK_NONCE_SESSION_KEY, None) if request else None
         validation = super()._auth_oauth_validate(provider, access_token)
         returned_nonce = validation.get("nonce")

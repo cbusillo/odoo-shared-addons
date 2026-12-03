@@ -1,6 +1,8 @@
 import html
 import json
 import logging
+from typing import Literal
+from uuid import uuid4
 
 from odoo import Command, api, fields, models
 from odoo.addons.auth_signup.models.res_users import SignupError
@@ -41,6 +43,32 @@ class ResUsers(models.Model):
     _inherit = "res.users"
     _authentik_callback_mode: str | None = None
     authentik_exclusive_internal = fields.Boolean(copy=False, groups="base.group_system")
+    authentik_session_key = fields.Char(readonly=True, copy=False, groups=fields.NO_ACCESS)
+
+    def write(self, vals: "odoo.values.res_users") -> Literal[True]:
+        result = super().write(vals)
+        oauth_identity_fields = {"oauth_access_token", "oauth_provider_id", "oauth_uid"}
+        if not oauth_identity_fields.isdisjoint(vals) and "authentik_session_key" not in vals:
+            linked_users = self.sudo().filtered("authentik_session_key")
+            if linked_users:
+                linked_users.authentik_session_key = False
+        return result
+
+    @api.model
+    def _get_invalidation_fields(self) -> set[str]:
+        return super()._get_invalidation_fields() | {"authentik_session_key"}
+
+    def _session_token_get_values(self) -> tuple[tuple[str, object], ...] | Literal[False]:
+        values = super()._session_token_get_values()
+        if not values:
+            return values
+        session_key = self.sudo().authentik_session_key
+        if not session_key:
+            return values
+        return tuple((name, session_key if name == "oauth_access_token" and value else value) for name, value in values)
+
+    def _authentik_signin_values(self, access_token: str) -> "odoo.values.res_users":
+        return {"oauth_access_token": access_token, "authentik_session_key": self.sudo().authentik_session_key or uuid4().hex}
 
     def _resolve_authentik_template_user(self) -> "odoo.model.res_users":
         template_user = self.env.ref(
@@ -250,6 +278,8 @@ class ResUsers(models.Model):
             values.update(self._authentik_exclusive_entry_values(groups))
         elif groups != user.group_ids or bool(exclusive_groups) != user.authentik_exclusive_internal:
             values.update(group_ids=[Command.set(groups.ids)], authentik_exclusive_internal=bool(exclusive_groups))
+        if "group_ids" in values and groups.all_implied_ids != user.all_group_ids:
+            values["authentik_session_key"] = uuid4().hex
         with self.env.cr.savepoint():
             user.write(values)
         return True
@@ -259,26 +289,26 @@ class ResUsers(models.Model):
         oauth_user: "odoo.model.res_users",
         validation: dict[str, object],
         provider_id: int,
-    ) -> None:
+    ) -> bool:
         provider = self.env["auth.oauth.provider"].sudo().browse(provider_id)
         if not provider or not provider.exists():
-            return
+            return False
         if provider.name != self._authentik_provider_name():
-            return
+            return False
         mappings, matching_mappings = self._authentik_group_mappings(validation)
         portal_groups = self._authentik_portal_groups(matching_mappings)
         if oauth_user._is_portal() != bool(portal_groups):
             raise AccessDenied()
         if not mappings:
             _logger.warning("Authentik group mapping skipped; no mappings configured.")
-            return
+            return False
 
         target_group_ids = set(matching_mappings.odoo_groups.ids)
         if not portal_groups:
             base_user_group = self.env.ref("base.group_user", raise_if_not_found=False)
             if not base_user_group or not base_user_group.exists():
                 _logger.warning("Authentik group mapping skipped; base user group not found.")
-                return
+                return False
             target_group_ids.add(base_user_group.id)
 
         managed_group_ids = set(mappings.odoo_groups.ids)
@@ -286,7 +316,10 @@ class ResUsers(models.Model):
         for group_id in managed_group_ids - target_group_ids:
             commands.append(Command.unlink(group_id))
 
-        oauth_user.sudo().write({"group_ids": commands})
+        user = oauth_user.sudo()
+        previous_groups = user.all_group_ids
+        user.write({"group_ids": commands})
+        return user.all_group_ids != previous_groups
 
     def _find_existing_authentik_user(
         self, provider: int, subject: str, validation: dict[str, object], *, portal: bool
@@ -358,7 +391,7 @@ class ResUsers(models.Model):
                     raise AccessDenied()
                 if mode == EXISTING_USER_MODE:
                     oauth_user = self._find_existing_authentik_user(provider, oauth_uid, validation, portal=bool(portal_groups))
-                    signin_values: "odoo.values.res_users" = {"oauth_access_token": params["access_token"]}
+                    signin_values = oauth_user._authentik_signin_values(params["access_token"])
                     if not oauth_user.oauth_uid:
                         signin_values.update(oauth_provider_id=provider, oauth_uid=oauth_uid)
                     if not self._write_authentik_exclusive_internal_role(
@@ -372,10 +405,13 @@ class ResUsers(models.Model):
         if oauth_user:
             oauth_user.ensure_one()
             signin_values = {"oauth_access_token": params["access_token"]}
+            if is_authentik_provider:
+                signin_values = oauth_user._authentik_signin_values(params["access_token"])
             if not is_authentik_provider or not self._write_authentik_exclusive_internal_role(
                 oauth_user, matching_mappings, exclusive_groups, signin_values
             ):
-                self._sync_authentik_groups(oauth_user, normalized_validation, provider)
+                if self._sync_authentik_groups(oauth_user, normalized_validation, provider):
+                    signin_values["authentik_session_key"] = uuid4().hex
                 oauth_user.write(signin_values)
             return oauth_user.login
         if self.env.context.get("no_user_creation"):
@@ -383,6 +419,8 @@ class ResUsers(models.Model):
 
         token = json.loads(params["state"]).get("t")
         values = self._generate_signup_values(provider, normalized_validation, params)
+        if is_authentik_provider:
+            values["authentik_session_key"] = uuid4().hex
         if exclusive_groups:
             values.update(self._authentik_exclusive_entry_values(exclusive_groups))
         elif portal_groups:

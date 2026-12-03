@@ -24,6 +24,7 @@ from .authentik_config import (
     EXISTING_USER_MODE,
     PROVISION_MODE,
 )
+from .authentik_id_token import verify_authentik_id_token
 
 _logger = logging.getLogger(__name__)
 
@@ -348,6 +349,35 @@ class ResUsers(models.Model):
         if len(candidates) != 1 or candidates.oauth_uid or candidates.oauth_provider_id:
             raise AccessDenied()
         return candidates
+
+    @api.model
+    def auth_oauth(self, provider: int, params: dict[str, str]) -> tuple[str, str, str]:
+        provider_record = self.env["auth.oauth.provider"].sudo().browse(provider)
+        if not provider_record.exists() or provider_record.name != self._authentik_provider_name():
+            return super().auth_oauth(provider, params)
+        state = json.loads(params.get("state") or "{}")
+        users = self.with_context(authentik_id_token=params.get("id_token"), authentik_nonce=state.get("n"))
+        return super(ResUsers, users).auth_oauth(provider, params)
+
+    @api.model
+    def _auth_oauth_validate(self, provider: int, access_token: str) -> dict[str, object]:
+        validation = super()._auth_oauth_validate(provider, access_token)
+        provider_record = self.env["auth.oauth.provider"].sudo().browse(provider)
+        if not provider_record.exists() or provider_record.name != self._authentik_provider_name():
+            return validation
+        try:
+            identity = verify_authentik_id_token(
+                self.env.context.get("authentik_id_token"),
+                access_token=access_token,
+                client_id=provider_record.client_id,
+                nonce=self.env.context.get("authentik_nonce"),
+                validation_endpoint=provider_record.validation_endpoint,
+            )
+        except ValueError as error:
+            raise AccessDenied() from error
+        if identity["sub"] != validation.get("user_id"):
+            raise AccessDenied()
+        return validation
 
     @api.model
     def _auth_oauth_signin(

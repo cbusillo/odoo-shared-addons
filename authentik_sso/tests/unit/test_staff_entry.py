@@ -35,6 +35,7 @@ class TestStaffEntry(HttpCase):
                 query = parse_qs(provider.query)
                 self.assertEqual(query["client_id"], ["staff"])
                 state = json.loads(query["state"][0])
+                self.assertEqual(state["n"], query["nonce"][0])
                 self.assertEqual(unquote_plus(state["r"]).rstrip("?"), self.base_url() + route)
 
         for destination in ("/odoo", "/scoped_app/calendar"):
@@ -46,6 +47,8 @@ class TestStaffEntry(HttpCase):
                 self.assertFalse(signed_out.xpath("//input[@name='password']"))
                 (retry_link,) = signed_out.xpath("//a[contains(@href, 'id.example.invalid')]/@href")
                 retry_state = json.loads(parse_qs(urlsplit(retry_link).query)["state"][0])
+                retry_query = parse_qs(urlsplit(retry_link).query)
+                self.assertEqual(retry_state["n"], retry_query["nonce"][0])
                 self.assertEqual(unquote_plus(retry_state["r"]), self.base_url() + destination)
 
         error_page = html.fromstring(self.url_open("/web/login?redirect=/odoo&oauth_error=2").content)

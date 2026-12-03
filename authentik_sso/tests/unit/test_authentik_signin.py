@@ -1,7 +1,13 @@
+import base64
+import hashlib
 import json
+import time
 from unittest import TestCase
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
+import requests
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric import padding, rsa
 from odoo import SUPERUSER_ID, Command, api
 from odoo.exceptions import AccessDenied
 
@@ -19,6 +25,7 @@ class TestAuthentikSignin(UnitTestCase):
             {
                 "name": "Authentik",
                 "auth_endpoint": "https://auth.example.test/authorize",
+                "client_id": "site-client",
                 "validation_endpoint": "https://auth.example.test/userinfo",
                 "body": "Login with Authentik",
                 "enabled": True,
@@ -38,6 +45,138 @@ class TestAuthentikSignin(UnitTestCase):
         self.AuthentikMapping.create({"authentik_group": "Clients", "odoo_groups": [Command.link(self.portal_group.id)]})
         # Uninvited signup stays closed; Authentik users must still be created.
         self.env["ir.config_parameter"].sudo().set_str("auth_signup.invitation_scope", "b2b")
+
+    @staticmethod
+    def _encode_token_part(value: dict[str, object]) -> str:
+        encoded = base64.urlsafe_b64encode(json.dumps(value, separators=(",", ":")).encode())
+        return encoded.rstrip(b"=").decode()
+
+    def _id_token(
+        self,
+        private_key: rsa.RSAPrivateKey,
+        *,
+        subject: str,
+        audience: str,
+        access_token: str,
+        nonce: str,
+    ) -> str:
+        issued_at = int(time.time())
+        header = {"alg": "RS256", "kid": "fixture-signing-key", "typ": "JWT"}
+        access_token_hash = hashlib.sha256(access_token.encode()).digest()[:16]
+        claims = {
+            "iss": "https://auth.example.test/application/o/site/",
+            "sub": subject,
+            "aud": audience,
+            "exp": issued_at + 300,
+            "iat": issued_at,
+            "nonce": nonce,
+            "at_hash": base64.urlsafe_b64encode(access_token_hash).rstrip(b"=").decode(),
+        }
+        signing_input = f"{self._encode_token_part(header)}.{self._encode_token_part(claims)}"
+        signature = private_key.sign(signing_input.encode(), padding.PKCS1v15(), hashes.SHA256())
+        return f"{signing_input}.{base64.urlsafe_b64encode(signature).rstrip(b'=').decode()}"
+
+    @staticmethod
+    def _jwks_response(private_key: rsa.RSAPrivateKey) -> Mock:
+        numbers = private_key.public_key().public_numbers()
+        modulus = base64.urlsafe_b64encode(numbers.n.to_bytes((numbers.n.bit_length() + 7) // 8, "big"))
+        exponent = base64.urlsafe_b64encode(numbers.e.to_bytes((numbers.e.bit_length() + 7) // 8, "big"))
+        response = Mock()
+        response.json.return_value = {
+            "keys": [
+                {
+                    "alg": "RS256",
+                    "e": exponent.rstrip(b"=").decode(),
+                    "kid": "fixture-signing-key",
+                    "kty": "RSA",
+                    "n": modulus.rstrip(b"=").decode(),
+                    "use": "sig",
+                }
+            ]
+        }
+        return response
+
+    def _oauth_callback(
+        self,
+        userinfo: dict[str, object],
+        *,
+        audience: str,
+        access_token: str = "callback-access-token",
+        nonce: str = "callback-nonce",
+    ) -> tuple[str, str, str]:
+        private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        params = {
+            "access_token": access_token,
+            "id_token": self._id_token(
+                private_key,
+                subject=str(userinfo["sub"]),
+                audience=audience,
+                access_token=access_token,
+                nonce=nonce,
+            ),
+            "state": json.dumps({"n": nonce}),
+        }
+        with (
+            patch.object(type(self.Users), "_auth_oauth_rpc", return_value=userinfo),
+            patch.object(requests, "get", return_value=self._jwks_response(private_key)),
+        ):
+            return self.Users.with_user(SUPERUSER_ID).auth_oauth(self.provider.id, params)
+
+    def test_other_application_token_is_refused_for_linked_user(self) -> None:
+        user = self.Users.create(
+            {
+                "name": "Linked Staff",
+                "login": "linked.staff@example.test",
+                "oauth_provider_id": self.provider.id,
+                "oauth_uid": "linked-subject",
+            }
+        )
+
+        with self.assertRaises(AccessDenied):
+            self._oauth_callback(
+                {"sub": "linked-subject", "email": user.login, "groups": ["Engineering"]},
+                audience="other-client",
+            )
+
+        self.assertFalse(user.sudo().oauth_access_token)
+
+    def test_other_application_token_is_refused_before_verified_email_link(self) -> None:
+        self._select_existing_users()
+        user = self.Users.create({"name": "Unlinked Staff", "login": "unlinked.staff@example.test"})
+
+        with self.assertRaises(AccessDenied):
+            self._oauth_callback(
+                {
+                    "sub": "unlinked-subject",
+                    "email": user.login,
+                    "email_verified": True,
+                    "groups": ["Engineering"],
+                },
+                audience="other-client",
+            )
+
+        self.assertFalse(user.oauth_provider_id)
+        self.assertFalse(user.oauth_uid)
+
+    def test_signed_token_for_this_application_keeps_normal_signin(self) -> None:
+        user = self.Users.create(
+            {
+                "name": "Normal Staff",
+                "login": "normal.staff@example.test",
+                "oauth_provider_id": self.provider.id,
+                "oauth_uid": "normal-subject",
+            }
+        )
+
+        database, login, access_token = self._oauth_callback(
+            {"sub": "normal-subject", "email": user.login, "groups": ["Engineering"]},
+            audience=self.provider.client_id,
+        )
+
+        self.assertEqual(database, self.env.cr.dbname)
+        self.assertEqual(login, user.login)
+        self.assertEqual(access_token, "callback-access-token")
+        self.assertEqual(user.sudo().oauth_access_token, access_token)
 
     def _signin(self, validation: dict[str, object], *, access_token: str = "token-1", token: str | None = None) -> str | None:
         params = {"access_token": access_token, "state": json.dumps({"t": token})}
@@ -549,8 +688,11 @@ class TestAuthentikSignin(UnitTestCase):
         self.env.invalidate_all()
         self.assertEqual(self._user_auth_state(), before)
         claims = {"sub": "validated", "email": user.login, "email_verified": True}
-        with patch.object(type(self.Users), "_auth_oauth_rpc", return_value=claims):
-            _, login, token = self.Users.with_user(SUPERUSER_ID).auth_oauth(self.provider.id, params)
+        _, login, token = self._oauth_callback(
+            claims,
+            audience=self.provider.client_id,
+            access_token=params["access_token"],
+        )
         self.assertEqual((login, token, user.oauth_uid), (user.login, params["access_token"], "validated"))
 
     def test_invited_signup_remains_available_to_provisioning_and_other_providers(self) -> None:

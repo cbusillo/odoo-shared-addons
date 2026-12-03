@@ -33,12 +33,13 @@ def _build_authentik_auth_link(
 ) -> str:
     nonce_bytes = base64.urlsafe_b64encode(os.urandom(16))
     nonce = nonce_bytes.decode().rstrip("=")
+    callback_state = dict(state, n=nonce)
     params = {
         "response_type": "id_token token",
         "client_id": provider["client_id"],
         "redirect_uri": redirect_url,
         "scope": provider["scope"],
-        "state": json.dumps(state),
+        "state": json.dumps(callback_state),
         "nonce": nonce,
     }
     return f"{provider['auth_endpoint']}?{werkzeug.urls.url_encode(params)}"

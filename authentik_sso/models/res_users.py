@@ -1,3 +1,4 @@
+import hmac
 import html
 import json
 import logging
@@ -7,6 +8,7 @@ from uuid import uuid4
 from odoo import Command, api, fields, models
 from odoo.addons.auth_signup.models.res_users import SignupError
 from odoo.exceptions import AccessDenied, UserError
+from odoo.http import request
 from odoo.tools import single_email_re
 
 from .authentik_config import (
@@ -14,6 +16,7 @@ from .authentik_config import (
     AUTHENTIK_GROUP_CLAIM_PARAM,
     AUTHENTIK_LOGIN_CLAIMS_PARAM,
     AUTHENTIK_NAME_CLAIMS_PARAM,
+    AUTHENTIK_NONCE_SESSION_KEY,
     AUTHENTIK_PROVIDER_NAME_PARAM,
     AUTHENTIK_USER_ID_CLAIMS_PARAM,
     DEFAULT_GROUP_CLAIM,
@@ -24,7 +27,6 @@ from .authentik_config import (
     EXISTING_USER_MODE,
     PROVISION_MODE,
 )
-from .authentik_id_token import verify_authentik_id_token
 
 _logger = logging.getLogger(__name__)
 
@@ -351,31 +353,21 @@ class ResUsers(models.Model):
         return candidates
 
     @api.model
-    def auth_oauth(self, provider: int, params: dict[str, str]) -> tuple[str, str, str]:
-        provider_record = self.env["auth.oauth.provider"].sudo().browse(provider)
-        if not provider_record.exists() or provider_record.name != self._authentik_provider_name():
-            return super().auth_oauth(provider, params)
-        state = json.loads(params.get("state") or "{}")
-        users = self.with_context(authentik_id_token=params.get("id_token"), authentik_nonce=state.get("n"))
-        return super(ResUsers, users).auth_oauth(provider, params)
-
-    @api.model
     def _auth_oauth_validate(self, provider: int, access_token: str) -> dict[str, object]:
-        validation = super()._auth_oauth_validate(provider, access_token)
         provider_record = self.env["auth.oauth.provider"].sudo().browse(provider)
         if not provider_record.exists() or provider_record.name != self._authentik_provider_name():
-            return validation
-        try:
-            identity = verify_authentik_id_token(
-                self.env.context.get("authentik_id_token"),
-                access_token=access_token,
-                client_id=provider_record.client_id,
-                nonce=self.env.context.get("authentik_nonce"),
-                validation_endpoint=provider_record.validation_endpoint,
-            )
-        except ValueError as error:
-            raise AccessDenied() from error
-        if identity["sub"] != validation.get("user_id"):
+            return super()._auth_oauth_validate(provider, access_token)
+        # Authentik's userinfo returns the nonce of the sign-in that issued the token. A token from
+        # another application's or another session's sign-in carries a different nonce or none.
+        expected_nonce = request.session.pop(AUTHENTIK_NONCE_SESSION_KEY, None) if request else None
+        validation = super()._auth_oauth_validate(provider, access_token)
+        returned_nonce = validation.get("nonce")
+        if not (
+            isinstance(expected_nonce, str)
+            and isinstance(returned_nonce, str)
+            and expected_nonce
+            and hmac.compare_digest(expected_nonce, returned_nonce)
+        ):
             raise AccessDenied()
         return validation
 

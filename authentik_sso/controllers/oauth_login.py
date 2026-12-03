@@ -1,13 +1,13 @@
-import base64
 import json
 import logging
-import os
+import secrets
 
 import werkzeug.urls
 import werkzeug.utils
 from odoo import _, http
 from odoo.addons.auth_oauth.controllers.main import OAuthLogin as BaseOAuthLogin
 from odoo.addons.authentik_sso.models.authentik_config import (
+    AUTHENTIK_NONCE_SESSION_KEY,
     AUTHENTIK_PROVIDER_NAME_PARAM,
     DEFAULT_PROVIDER_NAME,
 )
@@ -31,15 +31,15 @@ def _build_authentik_auth_link(
     state: dict[str, object],
     redirect_url: str,
 ) -> str:
-    nonce_bytes = base64.urlsafe_b64encode(os.urandom(16))
-    nonce = nonce_bytes.decode().rstrip("=")
-    callback_state = dict(state, n=nonce)
+    # The callback accepts only a token whose sign-in carried this session's nonce.
+    nonce = request.session.get(AUTHENTIK_NONCE_SESSION_KEY) or secrets.token_urlsafe(16)
+    request.session[AUTHENTIK_NONCE_SESSION_KEY] = nonce
     params = {
         "response_type": "id_token token",
         "client_id": provider["client_id"],
         "redirect_uri": redirect_url,
         "scope": provider["scope"],
-        "state": json.dumps(callback_state),
+        "state": json.dumps(state),
         "nonce": nonce,
     }
     return f"{provider['auth_endpoint']}?{werkzeug.urls.url_encode(params)}"

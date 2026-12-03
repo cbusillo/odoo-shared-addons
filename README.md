@@ -42,6 +42,10 @@ are in [`.github/github.json`](.github/github.json).
   checks its own session state and access rules on subsequent requests. The
   first Authentik sign-in after this upgrade can end sessions created before
   the upgrade.
+  An Authentik sign-in completes only in the browser session that started it.
+  Odoo keeps a one-time nonce in that session and accepts the callback only
+  when Authentik's userinfo for the token returns the same nonce. A sign-in
+  page left open across this upgrade needs one retry.
   On an Authentik settings apply, `callback_mode` defaults to `provision` for
   signup and group mapping. Portal requires an explicit group claim mapping
   whose only direct or implied user type is Portal. These accounts use Odoo's

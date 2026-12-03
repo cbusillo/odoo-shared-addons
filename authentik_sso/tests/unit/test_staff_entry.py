@@ -1,5 +1,6 @@
 import json
-from urllib.parse import parse_qs, unquote_plus, urlsplit
+from unittest.mock import patch
+from urllib.parse import parse_qs, unquote_plus, urlencode, urlsplit
 
 from lxml import html
 from odoo.tests import HttpCase, tagged
@@ -63,3 +64,35 @@ class TestStaffEntry(HttpCase):
         staff = html.fromstring(self.url_open("/odoo").content)
         self.assertTrue(staff.xpath("//*[@role='alert' and normalize-space()]"))
         self.assertFalse(staff.xpath("//input[@name='password'] | //a[contains(@href, 'other.example.invalid')]"))
+
+    def test_signin_completes_only_in_the_browser_that_started_it(self) -> None:
+        self.env["authentik.sso.config"].apply_from_values(
+            {"provider_name": "Staff SSO", "client_id": "staff", "base_url": "https://id.example.invalid"}
+        )
+        provider = self.env["auth.oauth.provider"].search([("name", "=", "Staff SSO")])
+        user = self.env["res.users"].create(
+            {"name": "Browser Staff", "login": "browser.staff@example.test", "oauth_provider_id": provider.id, "oauth_uid": "staff"}
+        )
+        start = urlsplit(self.url_open("/authentik/login", allow_redirects=False).headers["Location"])
+        query = parse_qs(start.query)
+        self.assertEqual(start.hostname, "id.example.invalid")
+        callback = "/auth_oauth/signin?" + urlencode({"access_token": "browser-token", "state": query["state"][0]})
+        userinfo = {"sub": "staff", "email": user.login, "nonce": query["nonce"][0]}
+
+        with patch.object(type(self.env["res.users"]), "_auth_oauth_rpc", side_effect=lambda *_args: dict(userinfo)):
+            starting_browser = self.opener.cookies.copy()
+            self.opener.cookies.clear()
+            replayed = self.url_open(callback, allow_redirects=False)
+            self.assertIn("oauth_error=3", replayed.headers["Location"])
+            self.env.invalidate_all()
+            self.assertFalse(user.sudo().oauth_access_token)
+
+            self.opener.cookies.clear()
+            self.opener.cookies.update(starting_browser)
+            signed_in = self.url_open(callback, allow_redirects=False)
+        self.assertEqual(signed_in.status_code, 303)
+        self.assertNotIn("oauth_error", signed_in.headers["Location"])
+        self.env.invalidate_all()
+        self.assertEqual(user.sudo().oauth_access_token, "browser-token")
+        session_info = self.make_jsonrpc_request("/web/session/get_session_info")
+        self.assertEqual(session_info["uid"], user.id)

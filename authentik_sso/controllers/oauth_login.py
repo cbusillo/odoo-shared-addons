@@ -1,13 +1,13 @@
-import base64
 import json
 import logging
-import os
+import secrets
 
 import werkzeug.urls
 import werkzeug.utils
 from odoo import _, http
 from odoo.addons.auth_oauth.controllers.main import OAuthLogin as BaseOAuthLogin
 from odoo.addons.authentik_sso.models.authentik_config import (
+    AUTHENTIK_NONCE_SESSION_KEY,
     AUTHENTIK_PROVIDER_NAME_PARAM,
     DEFAULT_PROVIDER_NAME,
 )
@@ -26,13 +26,20 @@ def _authentik_provider_name(env: Environment) -> str:
     return cleaned or DEFAULT_PROVIDER_NAME
 
 
+def _pending_sign_in_nonce() -> str:
+    # noinspection PyUnresolvedReferences
+    session = request.session
+    nonce = session.get(AUTHENTIK_NONCE_SESSION_KEY) or secrets.token_urlsafe(16)
+    session[AUTHENTIK_NONCE_SESSION_KEY] = nonce
+    return nonce
+
+
 def _build_authentik_auth_link(
     provider: dict[str, object],
     state: dict[str, object],
     redirect_url: str,
 ) -> str:
-    nonce_bytes = base64.urlsafe_b64encode(os.urandom(16))
-    nonce = nonce_bytes.decode().rstrip("=")
+    nonce = _pending_sign_in_nonce()
     params = {
         "response_type": "id_token token",
         "client_id": provider["client_id"],

@@ -1,3 +1,4 @@
+import hmac
 import html
 import json
 import logging
@@ -7,6 +8,7 @@ from uuid import uuid4
 from odoo import Command, api, fields, models
 from odoo.addons.auth_signup.models.res_users import SignupError
 from odoo.exceptions import AccessDenied, UserError
+from odoo.http import request
 from odoo.tools import single_email_re
 
 from .authentik_config import (
@@ -14,6 +16,7 @@ from .authentik_config import (
     AUTHENTIK_GROUP_CLAIM_PARAM,
     AUTHENTIK_LOGIN_CLAIMS_PARAM,
     AUTHENTIK_NAME_CLAIMS_PARAM,
+    AUTHENTIK_NONCE_SESSION_KEY,
     AUTHENTIK_PROVIDER_NAME_PARAM,
     AUTHENTIK_USER_ID_CLAIMS_PARAM,
     DEFAULT_GROUP_CLAIM,
@@ -348,6 +351,27 @@ class ResUsers(models.Model):
         if len(candidates) != 1 or candidates.oauth_uid or candidates.oauth_provider_id:
             raise AccessDenied()
         return candidates
+
+    @api.model
+    def _auth_oauth_validate(self, provider: int, access_token: str) -> dict[str, object]:
+        provider_record = self.env["auth.oauth.provider"].sudo().browse(provider)
+        if not provider_record.exists() or provider_record.name != self._authentik_provider_name():
+            return super()._auth_oauth_validate(provider, access_token)
+        # noinspection PyUnresolvedReferences
+        session = request.session if request else {}
+        expected_nonce = session.get(AUTHENTIK_NONCE_SESSION_KEY)
+        if not isinstance(expected_nonce, str) or not expected_nonce:
+            raise AccessDenied()
+        validation = super()._auth_oauth_validate(provider, access_token)
+        if not self._token_came_from_this_sign_in(validation, expected_nonce):
+            raise AccessDenied()
+        del session[AUTHENTIK_NONCE_SESSION_KEY]
+        return validation
+
+    @staticmethod
+    def _token_came_from_this_sign_in(validation: dict[str, object], expected_nonce: str) -> bool:
+        returned_nonce = validation.get("nonce")
+        return isinstance(returned_nonce, str) and hmac.compare_digest(expected_nonce.encode(), returned_nonce.encode())
 
     @api.model
     def _auth_oauth_signin(

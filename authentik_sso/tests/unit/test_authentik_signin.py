@@ -1,11 +1,18 @@
 import json
+from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import patch
 
 from odoo import SUPERUSER_ID, Command, api
 from odoo.exceptions import AccessDenied
 
-from ...models.authentik_config import AUTHENTIK_CALLBACK_MODE_PARAM, EXISTING_USER_MODE, PROVISION_MODE
+from ...models import res_users as res_users_module
+from ...models.authentik_config import (
+    AUTHENTIK_CALLBACK_MODE_PARAM,
+    AUTHENTIK_NONCE_SESSION_KEY,
+    EXISTING_USER_MODE,
+    PROVISION_MODE,
+)
 from ..common_imports import common
 from ..fixtures.base import UnitTestCase
 
@@ -422,6 +429,67 @@ class TestAuthentikSignin(UnitTestCase):
         self.env.invalidate_all()
         self.assertEqual(self._user_auth_state(), before)
 
+    def _callback(
+        self,
+        userinfo: dict[str, object],
+        *,
+        session: dict[str, str] | None = None,
+        access_token: str = "callback-token",
+    ) -> tuple[str, str, str]:
+        browser = SimpleNamespace(session={AUTHENTIK_NONCE_SESSION_KEY: "session-nonce"} if session is None else session)
+        params = {"access_token": access_token, "state": "{}"}
+        with (
+            patch.object(res_users_module, "request", browser, create=True),
+            patch.object(type(self.Users), "_auth_oauth_rpc", return_value=dict(userinfo)),
+        ):
+            return self.Users.with_user(SUPERUSER_ID).auth_oauth(self.provider.id, params)
+
+    def test_token_from_another_sign_in_is_refused_for_linked_user(self) -> None:
+        user = self.Users.create(
+            {
+                "name": "Linked Staff",
+                "login": "linked.staff@example.test",
+                "oauth_provider_id": self.provider.id,
+                "oauth_uid": "linked",
+            }
+        )
+        with TestCase.assertRaises(self, AccessDenied):
+            self._callback({"sub": "linked", "email": user.login, "groups": ["Engineering"], "nonce": "other-sign-in-nonce"})
+        self.assertFalse(user.sudo().oauth_access_token)
+
+    def test_token_from_another_sign_in_is_refused_before_verified_email_link(self) -> None:
+        self._select_existing_users()
+        user = self.Users.create({"name": "Unlinked Staff", "login": "unlinked.staff@example.test"})
+        before = self._user_auth_state()
+        claims = {"sub": "unlinked", "email": user.login, "email_verified": True, "nonce": "other-sign-in-nonce"}
+        with TestCase.assertRaises(self, AccessDenied):
+            self._callback(claims)
+        self.env.invalidate_all()
+        self.assertEqual(self._user_auth_state(), before)
+
+    def test_callback_needs_the_nonce_this_session_started_with(self) -> None:
+        user = self.Users.create(
+            {"name": "Nonce Staff", "login": "nonce.staff@example.test", "oauth_provider_id": self.provider.id, "oauth_uid": "nonce"}
+        )
+        claims = {"sub": "nonce", "email": user.login, "groups": ["Engineering"]}
+        for label, userinfo, session in (
+            ("token without nonce", claims, None),
+            ("session never started sign-in", {**claims, "nonce": "session-nonce"}, {}),
+            ("non-ASCII nonce", {**claims, "nonce": "session-nonc\u00e9"}, None),
+        ):
+            with self.subTest(label), TestCase.assertRaises(self, AccessDenied):
+                self._callback(userinfo, session=session)
+        self.assertFalse(user.sudo().oauth_access_token)
+
+        session = {AUTHENTIK_NONCE_SESSION_KEY: "session-nonce"}
+        with TestCase.assertRaises(self, AccessDenied):
+            self._callback({**claims, "nonce": "other-sign-in-nonce"}, session=session, access_token="stray-token")
+        _, login, token = self._callback({**claims, "nonce": "session-nonce"}, session=session)
+        self.assertEqual((login, token, user.sudo().oauth_access_token), (user.login, "callback-token", "callback-token"))
+        with TestCase.assertRaises(self, AccessDenied):
+            self._callback({**claims, "nonce": "session-nonce"}, session=session, access_token="replayed-token")
+        self.assertEqual(user.sudo().oauth_access_token, "callback-token")
+
     def test_product_callback_mode_survives_provider_settings_apply(self) -> None:
         user = self.Users.create({"name": "Product Staff", "login": "product-staff@example.test"})
         groups = (user.group_ids, user.all_group_ids)
@@ -542,16 +610,14 @@ class TestAuthentikSignin(UnitTestCase):
     def test_validated_callback_links_only_after_provider_accepts(self) -> None:
         self._select_existing_users()
         user = self.Users.create({"name": "Valid subject", "login": "validated@example.test"})
-        params = {"access_token": "fixture-token", "state": "{}"}
         before = self._user_auth_state()
-        with patch.object(type(self.Users), "_auth_oauth_rpc", return_value={}), TestCase.assertRaises(self, AccessDenied):
-            self.Users.with_user(SUPERUSER_ID).auth_oauth(self.provider.id, params)
+        with TestCase.assertRaises(self, AccessDenied):
+            self._callback({"nonce": "session-nonce"})
         self.env.invalidate_all()
         self.assertEqual(self._user_auth_state(), before)
-        claims = {"sub": "validated", "email": user.login, "email_verified": True}
-        with patch.object(type(self.Users), "_auth_oauth_rpc", return_value=claims):
-            _, login, token = self.Users.with_user(SUPERUSER_ID).auth_oauth(self.provider.id, params)
-        self.assertEqual((login, token, user.oauth_uid), (user.login, params["access_token"], "validated"))
+        claims = {"sub": "validated", "email": user.login, "email_verified": True, "nonce": "session-nonce"}
+        _, login, token = self._callback(claims)
+        self.assertEqual((login, token, user.oauth_uid), (user.login, "callback-token", "validated"))
 
     def test_invited_signup_remains_available_to_provisioning_and_other_providers(self) -> None:
         users = self.Users.with_user(SUPERUSER_ID).with_context(host_id=self.env.ref("base.default_website").id)

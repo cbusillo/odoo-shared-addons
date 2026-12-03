@@ -440,7 +440,7 @@ class TestAuthentikSignin(UnitTestCase):
         browser = SimpleNamespace(session={AUTHENTIK_NONCE_SESSION_KEY: "session-nonce"} if session is None else session)
         params = {"access_token": access_token, "state": "{}"}
         with (
-            patch.object(res_users_module, "request", browser),
+            patch.object(res_users_module, "request", browser, create=True),
             patch.object(type(self.Users), "_auth_oauth_rpc", return_value=dict(userinfo)),
         ):
             return self.Users.with_user(SUPERUSER_ID).auth_oauth(self.provider.id, params)

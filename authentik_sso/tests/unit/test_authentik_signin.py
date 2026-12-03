@@ -68,6 +68,48 @@ class TestAuthentikSignin(UnitTestCase):
         self.assertEqual(user.sudo().oauth_access_token, "token-existing")
         self.assertIn(user, self.engineering_group.user_ids)
 
+    def test_repeat_signin_keeps_the_first_session_without_keeping_the_old_oauth_credential(self) -> None:
+        claims = {"sub": "second-device", "email": "second-device@example.test", "groups": ["Engineering"]}
+        login = self._signin(claims)
+        user = self.Users.search([("login", "=", login)])
+        first_session = user._compute_session_token("first-browser")
+
+        self.assertEqual(self._signin(claims, access_token="token-2"), login)
+
+        self.assertEqual(user._compute_session_token("first-browser"), first_session)
+        credential = {"type": "oauth_token", "login": user.login, "token": "token-1"}
+        with self.assertRaises(AccessDenied):
+            self.Users.authenticate(credential, {"interactive": True})
+        auth_info = self.Users.authenticate({**credential, "token": "token-2"}, {"interactive": True})
+        self.assertEqual(auth_info["uid"], user.id)
+
+    def test_clearing_oauth_token_keeps_old_sessions_revoked_after_signin(self) -> None:
+        claims = {"sub": "revoked", "email": "revoked@example.test"}
+        login = self._signin(claims)
+        user = self.Users.search([("login", "=", login)])
+        session_token = user._compute_session_token("revoked-browser")
+
+        user.with_user(user).remove_oauth_access_token()
+        self.env.flush_all()
+        self.assertNotEqual(user._compute_session_token("revoked-browser"), session_token)
+
+        self.assertEqual(self._signin(claims, access_token="token-2"), login)
+        self.assertNotEqual(user._compute_session_token("revoked-browser"), session_token)
+
+    def test_authentik_group_changes_keep_old_sessions_revoked_after_access_is_restored(self) -> None:
+        claims = {"sub": "changed-access", "email": "changed-access@example.test", "groups": ["Engineering"]}
+        login = self._signin(claims)
+        user = self.Users.search([("login", "=", login)])
+        first_session = user._compute_session_token("first-browser")
+
+        self.assertEqual(self._signin({**claims, "groups": []}, access_token="token-2"), login)
+        self.assertNotIn(user, self.engineering_group.user_ids)
+        self.assertNotEqual(user._compute_session_token("first-browser"), first_session)
+
+        self.assertEqual(self._signin(claims, access_token="token-3"), login)
+        self.assertIn(user, self.engineering_group.user_ids)
+        self.assertNotEqual(user._compute_session_token("first-browser"), first_session)
+
     def test_anonymous_transaction_creates_internal_oauth_user(self) -> None:
         login = self._signin({"sub": "sub-new", "email": "new.staff@example.test", "name": "New Staff", "groups": ["Engineering"]})
 

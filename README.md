@@ -36,6 +36,12 @@ are in [`.github/github.json`](.github/github.json).
 - `authentik_sso_login` supplies the staff login view. Odoo installs this dependency when adding or upgrading Authentik, including on databases with Website already installed.
 - `authentik_sso`: Authentik OAuth2/OpenID Connect provider setup and group
   mapping helpers. Configuration methods are reserved for trusted callers.
+  A repeat Authentik sign-in keeps other Odoo sessions open. Applying changed
+  Authentik group access at sign-in or clearing the OAuth token in Odoo
+  revokes those sessions. Authentik validates the token at sign-in, and Odoo
+  checks its own session state and access rules on subsequent requests. The
+  first Authentik sign-in after this upgrade can end sessions created before
+  the upgrade.
   On an Authentik settings apply, `callback_mode` defaults to `provision` for
   signup and group mapping. Portal requires an explicit group claim mapping
   whose only direct or implied user type is Portal. These accounts use Odoo's

@@ -26,16 +26,20 @@ def _authentik_provider_name(env: Environment) -> str:
     return cleaned or DEFAULT_PROVIDER_NAME
 
 
+def _pending_sign_in_nonce() -> str:
+    # noinspection PyUnresolvedReferences
+    session = request.session
+    nonce = session.get(AUTHENTIK_NONCE_SESSION_KEY) or secrets.token_urlsafe(16)
+    session[AUTHENTIK_NONCE_SESSION_KEY] = nonce
+    return nonce
+
+
 def _build_authentik_auth_link(
     provider: dict[str, object],
     state: dict[str, object],
     redirect_url: str,
 ) -> str:
-    # The callback accepts only a token whose sign-in carried this session's nonce.
-    # noinspection PyUnresolvedReferences
-    session = request.session
-    nonce = session.get(AUTHENTIK_NONCE_SESSION_KEY) or secrets.token_urlsafe(16)
-    session[AUTHENTIK_NONCE_SESSION_KEY] = nonce
+    nonce = _pending_sign_in_nonce()
     params = {
         "response_type": "id_token token",
         "client_id": provider["client_id"],

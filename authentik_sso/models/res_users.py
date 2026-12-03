@@ -357,19 +357,21 @@ class ResUsers(models.Model):
         provider_record = self.env["auth.oauth.provider"].sudo().browse(provider)
         if not provider_record.exists() or provider_record.name != self._authentik_provider_name():
             return super()._auth_oauth_validate(provider, access_token)
-        # Authentik's userinfo returns the nonce of the sign-in that issued the token, so a token copied
-        # from another browser's or site's sign-in is refused. The nonce does not identify the application.
         # noinspection PyUnresolvedReferences
         session = request.session if request else {}
         expected_nonce = session.get(AUTHENTIK_NONCE_SESSION_KEY)
         if not isinstance(expected_nonce, str) or not expected_nonce:
             raise AccessDenied()
         validation = super()._auth_oauth_validate(provider, access_token)
-        returned_nonce = validation.get("nonce")
-        if not isinstance(returned_nonce, str) or not hmac.compare_digest(expected_nonce.encode(), returned_nonce.encode()):
+        if not self._token_came_from_this_sign_in(validation, expected_nonce):
             raise AccessDenied()
         del session[AUTHENTIK_NONCE_SESSION_KEY]
         return validation
+
+    @staticmethod
+    def _token_came_from_this_sign_in(validation: dict[str, object], expected_nonce: str) -> bool:
+        returned_nonce = validation.get("nonce")
+        return isinstance(returned_nonce, str) and hmac.compare_digest(expected_nonce.encode(), returned_nonce.encode())
 
     @api.model
     def _auth_oauth_signin(

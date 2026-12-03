@@ -436,7 +436,6 @@ class TestAuthentikSignin(UnitTestCase):
         session: dict[str, str] | None = None,
         access_token: str = "callback-token",
     ) -> tuple[str, str, str]:
-        """Run the Authentik callback for a browser session that started sign-in with nonce "session-nonce"."""
         browser = SimpleNamespace(session={AUTHENTIK_NONCE_SESSION_KEY: "session-nonce"} if session is None else session)
         params = {"access_token": access_token, "state": "{}"}
         with (

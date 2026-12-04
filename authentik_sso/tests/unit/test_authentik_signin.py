@@ -1,4 +1,5 @@
 import json
+import re
 from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import patch
@@ -20,6 +21,7 @@ from ..fixtures.id_tokens import AuthentikSigner, application_claims
 AUTHENTIK_APPLICATIONS = "https://auth.example.test/application/o/"
 SITE_ISSUER = f"{AUTHENTIK_APPLICATIONS}this-site/"
 SITE_CLIENT_ID = "this-site-client"
+APPLICATION_KEYS_ADDRESS = re.compile(r"https://[^/]+/application/o/[A-Za-z0-9_-]+/jwks/")
 
 
 @common.tagged(*common.UNIT_TAGS)
@@ -453,7 +455,7 @@ class TestAuthentikSignin(UnitTestCase):
         browser = SimpleNamespace(session={AUTHENTIK_NONCE_SESSION_KEY: "session-nonce"} if session is None else session)
         if id_token is None:
             id_token = self.site_signer.id_token(application_claims(SITE_ISSUER, SITE_CLIENT_ID, access_token))
-        params = {"access_token": access_token, "id_token": id_token, "state": "{}"}
+        params = {"access_token": access_token, "state": "{}", **({"id_token": id_token} if id_token else {})}
         with (
             patch.object(res_users_module, "request", browser, create=True),
             patch.object(type(self.Users), "_auth_oauth_rpc", return_value=dict(userinfo)),
@@ -512,7 +514,7 @@ class TestAuthentikSignin(UnitTestCase):
         self.assertEqual(user.sudo().oauth_access_token, "callback-token")
 
     def _keys_published_at(self, url: str) -> dict[str, object]:
-        return self.site_signer.published_keys() if url == f"{SITE_ISSUER}jwks/" else {"keys": []}
+        return self.site_signer.published_keys() if APPLICATION_KEYS_ADDRESS.fullmatch(url) else {"keys": []}
 
     def _assert_id_token_refused(self, label: str, id_token: str, userinfo: dict[str, object]) -> None:
         before = self._user_auth_state()
@@ -578,6 +580,8 @@ class TestAuthentikSignin(UnitTestCase):
             {"name": "Keyless Staff", "login": "keyless@example.test", "oauth_provider_id": self.provider.id, "oauth_uid": "keyless"}
         )
         userinfo = {"sub": "keyless", "email": user.login, "groups": ["Engineering"], "nonce": "session-nonce"}
+        claims = application_claims(SITE_ISSUER, SITE_CLIENT_ID, "callback-token")
+        secret_signed_token = self.site_signer.id_token(claims, header={"alg": "HS256", "typ": "JWT"})
         for label, published in (
             ("no keys", {"keys": []}),
             ("only a non-RSA key", {"keys": [{**self.site_signer.published_keys()["keys"][0], "kty": "EC"}]}),
@@ -587,7 +591,7 @@ class TestAuthentikSignin(UnitTestCase):
                 self.assertLogs(res_users_module.__name__, "ERROR") as logs,
                 TestCase.assertRaises(self, AccessDenied),
             ):
-                self._callback(userinfo, published_keys=published)
+                self._callback(userinfo, id_token=secret_signed_token, published_keys=published)
             self.assertIn(f"application {SITE_ISSUER} publishes no RSA signing key", logs.output[0])
         self.assertFalse(user.sudo().oauth_access_token)
 

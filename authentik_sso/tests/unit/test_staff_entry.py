@@ -78,6 +78,7 @@ class TestStaffEntry(HttpCase):
         start = urlsplit(self.url_open("/authentik/login", allow_redirects=False).headers["Location"])
         query = parse_qs(start.query)
         self.assertEqual(start.hostname, "id.example.invalid")
+        self.assertEqual(query["response_type"], ["id_token token"])
         signer = AuthentikSigner("staff-key")
         claims = application_claims("https://id.example.invalid/application/o/staff-app/", "staff", "browser-token")
         callback_values = {"access_token": "browser-token", "id_token": signer.id_token(claims), "state": query["state"][0]}

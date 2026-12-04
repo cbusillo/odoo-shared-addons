@@ -1,12 +1,11 @@
 import json
 import time
 from base64 import urlsafe_b64encode
+from hashlib import sha256
 
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.hazmat.primitives.asymmetric.padding import PKCS1v15
 from cryptography.hazmat.primitives.hashes import SHA256
-
-from ...models.id_token import access_token_hash
 
 TOKEN_LIFETIME_SECONDS = 300
 
@@ -21,6 +20,10 @@ def _encode_number(value: int) -> str:
 
 def _encode_json(value: dict[str, object]) -> str:
     return _encode(json.dumps(value).encode())
+
+
+def oidc_access_token_hash(access_token: str) -> str:
+    return _encode(sha256(access_token.encode("ascii")).digest()[:16])
 
 
 class AuthentikSigner:
@@ -54,6 +57,6 @@ def application_claims(issuer: str, client_id: str, access_token: str, **changes
         "sub": "subject",
         "iat": now,
         "exp": now + TOKEN_LIFETIME_SECONDS,
-        "at_hash": access_token_hash(access_token),
+        "at_hash": oidc_access_token_hash(access_token),
     }
     return {**claims, **changes}

@@ -1,4 +1,5 @@
 import json
+import math
 import re
 import time
 from base64 import urlsafe_b64decode, urlsafe_b64encode
@@ -53,7 +54,7 @@ def verified_id_token_claims(
     return claims
 
 
-def access_token_hash(access_token: str) -> str:
+def _access_token_hash(access_token: str) -> str:
     digest = sha256(access_token.encode("ascii")).digest()
     return urlsafe_b64encode(digest[: len(digest) // 2]).rstrip(b"=").decode("ascii")
 
@@ -139,7 +140,12 @@ def _require_this_audience(claims: dict[str, object], client_id: str) -> None:
 
 def _require_unexpired(claims: dict[str, object], now: float) -> None:
     expires = claims.get("exp")
-    if isinstance(expires, bool) or not isinstance(expires, (int, float)) or expires + CLOCK_SKEW_SECONDS < now:
+    if (
+        isinstance(expires, bool)
+        or not isinstance(expires, (int, float))
+        or not math.isfinite(expires)
+        or expires + CLOCK_SKEW_SECONDS < now
+    ):
         raise IdTokenRefused("the ID token has expired")
 
 
@@ -150,6 +156,6 @@ def _require_access_token_binding(claims: dict[str, object], access_token: objec
         or not access_token
         or not access_token.isascii()
         or not isinstance(claimed_hash, str)
-        or not compare_digest(claimed_hash.encode(), access_token_hash(access_token).encode())
+        or not compare_digest(claimed_hash.encode(), _access_token_hash(access_token).encode())
     ):
         raise IdTokenRefused("the ID token does not belong to this access token")

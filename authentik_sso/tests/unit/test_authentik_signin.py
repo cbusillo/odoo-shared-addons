@@ -460,7 +460,7 @@ class TestAuthentikSignin(UnitTestCase):
             patch.object(
                 type(self.Users),
                 "_authentik_published_keys",
-                return_value=self.site_signer.published_keys() if published_keys is None else published_keys,
+                side_effect=lambda url: published_keys or self._keys_published_at(url),
             ),
         ):
             return self.Users.with_user(SUPERUSER_ID).auth_oauth(self.provider.id, params)
@@ -511,6 +511,9 @@ class TestAuthentikSignin(UnitTestCase):
             self._callback({**claims, "nonce": "session-nonce"}, session=session, access_token="replayed-token")
         self.assertEqual(user.sudo().oauth_access_token, "callback-token")
 
+    def _keys_published_at(self, url: str) -> dict[str, object]:
+        return self.site_signer.published_keys() if url == f"{SITE_ISSUER}jwks/" else {"keys": []}
+
     def _assert_id_token_refused(self, label: str, id_token: str, userinfo: dict[str, object]) -> None:
         before = self._user_auth_state()
         session = {AUTHENTIK_NONCE_SESSION_KEY: "session-nonce"}
@@ -547,7 +550,7 @@ class TestAuthentikSignin(UnitTestCase):
         claims = application_claims(SITE_ISSUER, SITE_CLIENT_ID, "callback-token")
         site_token = self.site_signer.id_token(claims)
         header, payload, _ = site_token.split(".")
-        forged_payload = self.site_signer.id_token({**claims, "aud": "another-client"}).split(".")[1]
+        forged_payload = self.site_signer.id_token({**claims, "sub": "someone-else"}).split(".")[1]
         for label, id_token in (
             ("no ID token", ""),
             ("unsigned token", f"{header}.{payload}."),
@@ -559,6 +562,7 @@ class TestAuthentikSignin(UnitTestCase):
             ("HMAC signature", self.site_signer.id_token(claims, header={"alg": "HS256", "kid": "this-site-key"})),
             ("issued for another access token", self.site_signer.id_token({**claims, "at_hash": "AAAAAAAAAAAAAAAAAAAAAA"})),
             ("no access-token hash", self.site_signer.id_token({k: v for k, v in claims.items() if k != "at_hash"})),
+            ("issued to another client", self.site_signer.id_token({**claims, "aud": "another-client"})),
             ("authorized for another client", self.site_signer.id_token({**claims, "azp": "another-client"})),
             (
                 "issued by another Authentik",
@@ -574,14 +578,17 @@ class TestAuthentikSignin(UnitTestCase):
             {"name": "Keyless Staff", "login": "keyless@example.test", "oauth_provider_id": self.provider.id, "oauth_uid": "keyless"}
         )
         userinfo = {"sub": "keyless", "email": user.login, "groups": ["Engineering"], "nonce": "session-nonce"}
-        for label, published in (("no keys", {"keys": []}), ("only a non-RSA key", {"keys": [{"kty": "EC", "kid": "ec"}]})):
+        for label, published in (
+            ("no keys", {"keys": []}),
+            ("only a non-RSA key", {"keys": [{**self.site_signer.published_keys()["keys"][0], "kty": "EC"}]}),
+        ):
             with (
                 self.subTest(label),
                 self.assertLogs(res_users_module.__name__, "ERROR") as logs,
                 TestCase.assertRaises(self, AccessDenied),
             ):
                 self._callback(userinfo, published_keys=published)
-            self.assertIn("publishes no RSA signing key", logs.output[0])
+            self.assertIn(f"application {SITE_ISSUER} publishes no RSA signing key", logs.output[0])
         self.assertFalse(user.sudo().oauth_access_token)
 
     def test_product_callback_mode_survives_provider_settings_apply(self) -> None:

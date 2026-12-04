@@ -5,6 +5,8 @@ from urllib.parse import parse_qs, unquote_plus, urlencode, urlsplit
 from lxml import html
 from odoo.tests import HttpCase, tagged
 
+from ..fixtures.id_tokens import AuthentikSigner, application_claims
+
 
 @tagged("post_install", "-at_install")
 class TestStaffEntry(HttpCase):
@@ -76,10 +78,17 @@ class TestStaffEntry(HttpCase):
         start = urlsplit(self.url_open("/authentik/login", allow_redirects=False).headers["Location"])
         query = parse_qs(start.query)
         self.assertEqual(start.hostname, "id.example.invalid")
-        callback = "/auth_oauth/signin?" + urlencode({"access_token": "browser-token", "state": query["state"][0]})
+        signer = AuthentikSigner("staff-key")
+        claims = application_claims("https://id.example.invalid/application/o/staff-app/", "staff", "browser-token")
+        callback_values = {"access_token": "browser-token", "id_token": signer.id_token(claims), "state": query["state"][0]}
+        callback = "/auth_oauth/signin?" + urlencode(callback_values)
         userinfo = {"sub": "staff", "email": user.login, "nonce": query["nonce"][0]}
+        users = type(self.env["res.users"])
 
-        with patch.object(type(self.env["res.users"]), "_auth_oauth_rpc", side_effect=lambda *_args: dict(userinfo)):
+        with (
+            patch.object(users, "_auth_oauth_rpc", side_effect=lambda *_args: dict(userinfo)),
+            patch.object(users, "_authentik_published_keys", return_value=signer.published_keys()),
+        ):
             starting_browser = self.opener.cookies.copy()
             self.opener.cookies.clear()
             replayed = self.url_open(callback, allow_redirects=False)

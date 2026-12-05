@@ -31,7 +31,7 @@ jobs:
         run: |
           image=$(jq -er '.qualityGate.test.addonImage | strings | select(test("^[a-zA-Z0-9./:_-]+@sha256:[a-f0-9]{64}$"))' source/.github/github.json)
           printf 'image=%s\n' "$image" >> "$GITHUB_OUTPUT"
-      - uses: cbusillo/odoo-devkit/.github/actions/addon-tests@b7f9106d674f26bdfc58b264a648cc29b478b326
+      - uses: cbusillo/odoo-devkit/.github/actions/addon-tests@88765d1078236cae07af73ae10f28ccd87d910b1
         with:
           command-metadata: source/.github/github.json
           addons-root: source

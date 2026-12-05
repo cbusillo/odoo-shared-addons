@@ -24,6 +24,14 @@ are in [`.github/github.json`](.github/github.json).
 - Keep tenant-specific addons in tenant repos. Promote code here only when it
   is genuinely reusable across clients.
 
+## IDE preparation
+
+Run the `qualityGate.inspection.prepare` command in
+[`.github/github.json`](.github/github.json) from a private checkout before
+opening it in PyCharm. It uses the addon-test workflow's Devkit revision and
+the same pinned Odoo image as CI. Docker Buildx exports the dependency source
+files without starting Odoo.
+
 ## Addon Inventory
 
 - [`website_consent_analytics`](website_consent_analytics/README.md) loads GA4 after native optional-cookie consent on selected websites.
@@ -191,7 +199,12 @@ step, rather than executing the action or its separate new-comment style check. 
 separate devkit checkout at the action revision in the workflow.
 
 Export absolute `ODOO_DEVKIT_REPO`, `ADDON_TEST_OUTPUT` and `ADDON_TEST_ROOT`
-paths. Export `ADDON_TEST_IMAGE` using the community image from the workflow.
+paths. Read the community image from the same metadata used by CI.
+
+```sh
+export ADDON_TEST_IMAGE="$(jq -er '.qualityGate.test.addonImage' .github/github.json)"
+```
+
 Leave `ODOO_SHARED_ADDONS_REPO` unset, or export it as this task worktree's
 `$PWD`, so dependencies come from the source under test.
 

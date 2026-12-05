@@ -26,16 +26,21 @@ jobs:
         with:
           path: source
           persist-credentials: false
-      - uses: cbusillo/odoo-devkit/.github/actions/addon-tests@ffdeb6459bd121ead959b162f665c2cf43665217
+      - name: Read pinned addon test image
+        id: inputs
+        run: |
+          image=$(jq -er '.qualityGate.test.addonImage | strings | select(test("^[a-zA-Z0-9./:_-]+@sha256:[a-f0-9]{64}$"))' source/.github/github.json)
+          printf 'image=%s\n' "$image" >> "$GITHUB_OUTPUT"
+      - uses: cbusillo/odoo-devkit/.github/actions/addon-tests@b7f9106d674f26bdfc58b264a648cc29b478b326
         with:
           command-metadata: source/.github/github.json
           addons-root: source
-          image: &house-test-image ghcr.io/cbusillo/odoo-docker@sha256:83824bb1639961f7469539e6a08edc7f6f7fe8e4df28788a5f27ac45353181ac
+          image: ${{ steps.inputs.outputs.image }}
           output: ${{ runner.temp }}/addon-tests
           parallel-workers: '2'
       - name: Check signup after a late Website Sale install
         env:
-          ODOO_TEST_IMAGE: *house-test-image
+          ODOO_TEST_IMAGE: ${{ steps.inputs.outputs.image }}
           SIGNUP_TEST_NETWORK: ${{ job.services.database.network }}
         run: |
           docker run --rm --network "$SIGNUP_TEST_NETWORK" \

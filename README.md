@@ -24,6 +24,14 @@ are in [`.github/github.json`](.github/github.json).
 - Keep tenant-specific addons in tenant repos. Promote code here only when it
   is genuinely reusable across clients.
 
+## IDE preparation
+
+Run the `qualityGate.inspection.prepare` command in
+[`.github/github.json`](.github/github.json) from a private checkout before
+opening it in PyCharm. It uses the addon-test workflow's Devkit revision and
+the same pinned Odoo image as CI. Docker Buildx exports the dependency source
+files without starting Odoo.
+
 ## Addon Inventory
 
 - [`website_consent_analytics`](website_consent_analytics/README.md) loads GA4 after native optional-cookie consent on selected websites.

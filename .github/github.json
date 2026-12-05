@@ -44,7 +44,8 @@
     "test": {
       "local": "addon_test_command=$(jq -er '.qualityGate.test.addonOdoo | strings | select(test(\"\\\\S\"))' .github/github.json) && ADDON_TEST_ROOT=\"${ADDON_TEST_ROOT:?Set ADDON_TEST_ROOT to an absolute prepared directory containing selected owned addon directories}\" bash -euo pipefail -c \"$addon_test_command\"",
       "ci": "addon_test_command=$(jq -er '.qualityGate.test.addonOdoo | strings | select(test(\"\\\\S\"))' .github/github.json) && ADDON_TEST_ROOT=\"$PWD\" bash -euo pipefail -c \"$addon_test_command\"",
-      "addonOdoo": "uv --directory \"${ODOO_DEVKIT_REPO:-../odoo-devkit}\" run --locked python -m odoo_devkit.addon_ci --image \"${ADDON_TEST_IMAGE:?Set ADDON_TEST_IMAGE to the community devtools image used by CI}\" --addons-root \"${ADDON_TEST_ROOT:-$PWD}\" --support-root \"${ODOO_SHARED_ADDONS_REPO:-$PWD}\" --output \"${ADDON_TEST_OUTPUT:?Set ADDON_TEST_OUTPUT to an absolute task-evidence directory}\""
+      "addonOdoo": "uv --directory \"${ODOO_DEVKIT_REPO:-../odoo-devkit}\" run --locked python -m odoo_devkit.addon_ci --image \"${ADDON_TEST_IMAGE:?Set ADDON_TEST_IMAGE to the community devtools image used by CI}\" --addons-root \"${ADDON_TEST_ROOT:-$PWD}\" --support-root \"${ODOO_SHARED_ADDONS_REPO:-$PWD}\" --output \"${ADDON_TEST_OUTPUT:?Set ADDON_TEST_OUTPUT to an absolute task-evidence directory}\"",
+      "addonImage": "ghcr.io/cbusillo/odoo-docker@sha256:83824bb1639961f7469539e6a08edc7f6f7fe8e4df28788a5f27ac45353181ac"
     },
     "inspection": {
       "ide": "PyCharm",
@@ -53,7 +54,8 @@
         "directory",
         "whole_project"
       ],
-      "profile": "../odoo-devkit/.idea/inspectionProfiles/Project_Default.xml"
+      "profile": "../odoo-devkit/.idea/inspectionProfiles/Project_Default.xml",
+      "prepare": "devkit_ref=$(sed -n 's|^[[:space:]]*- uses: cbusillo/odoo-devkit/\\.github/actions/addon-tests@\\([0-9a-f]\\{40\\}\\)[[:space:]]*$|\\1|p' .github/workflows/addon-tests.yml) && test -n \"$devkit_ref\" && uvx --python 3.13 --from \"git+https://github.com/cbusillo/odoo-devkit.git@$devkit_ref\" platform workspace prepare-ide"
     },
     "docsRequiredWhen": [
       "behavior changes",

@@ -199,7 +199,12 @@ step, rather than executing the action or its separate new-comment style check. 
 separate devkit checkout at the action revision in the workflow.
 
 Export absolute `ODOO_DEVKIT_REPO`, `ADDON_TEST_OUTPUT` and `ADDON_TEST_ROOT`
-paths. Export `ADDON_TEST_IMAGE` using the community image from the workflow.
+paths. Read the community image from the same metadata used by CI.
+
+```sh
+export ADDON_TEST_IMAGE="$(jq -er '.qualityGate.test.addonImage' .github/github.json)"
+```
+
 Leave `ODOO_SHARED_ADDONS_REPO` unset, or export it as this task worktree's
 `$PWD`, so dependencies come from the source under test.
 

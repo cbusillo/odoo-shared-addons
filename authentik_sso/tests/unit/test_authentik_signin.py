@@ -1,4 +1,5 @@
 import json
+import re
 from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import patch
@@ -15,10 +16,22 @@ from ...models.authentik_config import (
 )
 from ..common_imports import common
 from ..fixtures.base import UnitTestCase
+from ..fixtures.id_tokens import AuthentikSigner, application_claims
+
+AUTHENTIK_APPLICATIONS = "https://auth.example.test/application/o/"
+SITE_ISSUER = f"{AUTHENTIK_APPLICATIONS}this-site/"
+SITE_CLIENT_ID = "this-site-client"
+APPLICATION_KEYS_ADDRESS = re.compile(r"https://[^/]+/application/o/[A-Za-z0-9_-]+/jwks/")
 
 
 @common.tagged(*common.UNIT_TAGS)
 class TestAuthentikSignin(UnitTestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        super().setUpClass()
+        cls.site_signer = AuthentikSigner("this-site-key")
+        cls.other_signer = AuthentikSigner("other-key")
+
     def setUp(self) -> None:
         super().setUp()
         provider_model = self.env["auth.oauth.provider"]
@@ -43,6 +56,7 @@ class TestAuthentikSignin(UnitTestCase):
             {"name": "Client Portal", "implied_ids": [Command.link(self.env.ref("base.group_portal").id)]}
         )
         self.AuthentikMapping.create({"authentik_group": "Clients", "odoo_groups": [Command.link(self.portal_group.id)]})
+        self.provider.write({"client_id": SITE_CLIENT_ID, "auth_endpoint": f"{AUTHENTIK_APPLICATIONS}authorize/"})
         # Uninvited signup stays closed; Authentik users must still be created.
         self.env["ir.config_parameter"].sudo().set_str("auth_signup.invitation_scope", "b2b")
 
@@ -435,12 +449,21 @@ class TestAuthentikSignin(UnitTestCase):
         *,
         session: dict[str, str] | None = None,
         access_token: str = "callback-token",
+        id_token: str | None = None,
+        published_keys: dict[str, object] | None = None,
     ) -> tuple[str, str, str]:
         browser = SimpleNamespace(session={AUTHENTIK_NONCE_SESSION_KEY: "session-nonce"} if session is None else session)
-        params = {"access_token": access_token, "state": "{}"}
+        if id_token is None:
+            id_token = self.site_signer.id_token(application_claims(SITE_ISSUER, SITE_CLIENT_ID, access_token))
+        params = {"access_token": access_token, "state": "{}", **({"id_token": id_token} if id_token else {})}
         with (
             patch.object(res_users_module, "request", browser, create=True),
             patch.object(type(self.Users), "_auth_oauth_rpc", return_value=dict(userinfo)),
+            patch.object(
+                type(self.Users),
+                "_authentik_published_keys",
+                side_effect=lambda url: published_keys or self._keys_published_at(url),
+            ),
         ):
             return self.Users.with_user(SUPERUSER_ID).auth_oauth(self.provider.id, params)
 
@@ -489,6 +512,88 @@ class TestAuthentikSignin(UnitTestCase):
         with TestCase.assertRaises(self, AccessDenied):
             self._callback({**claims, "nonce": "session-nonce"}, session=session, access_token="replayed-token")
         self.assertEqual(user.sudo().oauth_access_token, "callback-token")
+
+    def _keys_published_at(self, url: str) -> dict[str, object]:
+        return self.site_signer.published_keys() if APPLICATION_KEYS_ADDRESS.fullmatch(url) else {"keys": []}
+
+    def _assert_id_token_refused(self, label: str, id_token: str, userinfo: dict[str, object]) -> None:
+        before = self._user_auth_state()
+        session = {AUTHENTIK_NONCE_SESSION_KEY: "session-nonce"}
+        with self.subTest(label), TestCase.assertRaises(self, AccessDenied):
+            self._callback(userinfo, session=session, id_token=id_token)
+        self.env.invalidate_all()
+        self.assertEqual(self._user_auth_state(), before)
+        self.assertEqual(session, {AUTHENTIK_NONCE_SESSION_KEY: "session-nonce"})
+
+    def test_token_issued_to_another_application_is_refused_for_linked_and_verified_email_users(self) -> None:
+        linked = self.Users.create(
+            {"name": "App Staff", "login": "app.staff@example.test", "oauth_provider_id": self.provider.id, "oauth_uid": "app"}
+        )
+        unlinked = self.Users.create({"name": "App Email", "login": "app.email@example.test"})
+        other_application = application_claims(f"{AUTHENTIK_APPLICATIONS}another-app/", "another-client", "callback-token")
+        for mode, user in ((PROVISION_MODE, linked), (EXISTING_USER_MODE, linked), (EXISTING_USER_MODE, unlinked)):
+            self.env["ir.config_parameter"].sudo().set_str(AUTHENTIK_CALLBACK_MODE_PARAM, mode)
+            userinfo = {
+                "sub": user.oauth_uid or "app-email",
+                "email": user.login,
+                "email_verified": True,
+                "groups": ["Engineering"],
+                "nonce": "session-nonce",
+            }
+            self._assert_id_token_refused(f"{mode} {user.login}", self.site_signer.id_token(other_application), userinfo)
+            _, login, _ = self._callback(userinfo)
+            self.assertEqual(login, user.login)
+
+    def test_id_token_must_be_signed_for_this_site_and_this_access_token(self) -> None:
+        user = self.Users.create(
+            {"name": "Token Staff", "login": "token.staff@example.test", "oauth_provider_id": self.provider.id, "oauth_uid": "tok"}
+        )
+        userinfo = {"sub": "tok", "email": user.login, "groups": ["Engineering"], "nonce": "session-nonce"}
+        claims = application_claims(SITE_ISSUER, SITE_CLIENT_ID, "callback-token")
+        site_token = self.site_signer.id_token(claims)
+        header, payload, _ = site_token.split(".")
+        forged_payload = self.site_signer.id_token({**claims, "sub": "someone-else"}).split(".")[1]
+        for label, id_token in (
+            ("no ID token", ""),
+            ("unsigned token", f"{header}.{payload}."),
+            (
+                "signed by a key Authentik does not publish",
+                self.other_signer.id_token(claims, header={"alg": "RS256", "kid": "this-site-key"}),
+            ),
+            ("claims changed after signing", f"{header}.{forged_payload}.{site_token.split('.')[2]}"),
+            ("HMAC signature", self.site_signer.id_token(claims, header={"alg": "HS256", "kid": "this-site-key"})),
+            ("issued for another access token", self.site_signer.id_token({**claims, "at_hash": "AAAAAAAAAAAAAAAAAAAAAA"})),
+            ("no access-token hash", self.site_signer.id_token({k: v for k, v in claims.items() if k != "at_hash"})),
+            ("issued to another client", self.site_signer.id_token({**claims, "aud": "another-client"})),
+            ("authorized for another client", self.site_signer.id_token({**claims, "azp": "another-client"})),
+            (
+                "issued by another Authentik",
+                self.site_signer.id_token({**claims, "iss": "https://other.example.test/application/o/this-site/"}),
+            ),
+            ("expired", self.site_signer.id_token({**claims, "exp": int(claims["exp"]) - 3600})),
+        ):
+            self._assert_id_token_refused(label, id_token, userinfo)
+        self.assertEqual(self._callback(userinfo, id_token=site_token)[1], user.login)
+
+    def test_application_without_rsa_key_refuses_sign_in_with_an_error(self) -> None:
+        user = self.Users.create(
+            {"name": "Keyless Staff", "login": "keyless@example.test", "oauth_provider_id": self.provider.id, "oauth_uid": "keyless"}
+        )
+        userinfo = {"sub": "keyless", "email": user.login, "groups": ["Engineering"], "nonce": "session-nonce"}
+        claims = application_claims(SITE_ISSUER, SITE_CLIENT_ID, "callback-token")
+        secret_signed_token = self.site_signer.id_token(claims, header={"alg": "HS256", "typ": "JWT"})
+        for label, published in (
+            ("no keys", {"keys": []}),
+            ("only a non-RSA key", {"keys": [{**self.site_signer.published_keys()["keys"][0], "kty": "EC"}]}),
+        ):
+            with (
+                self.subTest(label),
+                self.assertLogs(res_users_module.__name__, "ERROR") as logs,
+                TestCase.assertRaises(self, AccessDenied),
+            ):
+                self._callback(userinfo, id_token=secret_signed_token, published_keys=published)
+            self.assertIn(f"application {SITE_ISSUER} publishes no RSA signing key", logs.output[0])
+        self.assertFalse(user.sudo().oauth_access_token)
 
     def test_product_callback_mode_survives_provider_settings_apply(self) -> None:
         user = self.Users.create({"name": "Product Staff", "login": "product-staff@example.test"})

@@ -5,6 +5,7 @@ import logging
 from typing import Literal
 from uuid import uuid4
 
+import requests
 from odoo import Command, api, fields, models
 from odoo.addons.auth_signup.models.res_users import SignupError
 from odoo.exceptions import AccessDenied, UserError
@@ -27,8 +28,11 @@ from .authentik_config import (
     EXISTING_USER_MODE,
     PROVISION_MODE,
 )
+from .id_token import NoRsaSigningKey, authentik_issuer_prefix, verified_id_token_claims
 
 _logger = logging.getLogger(__name__)
+
+KEY_REQUEST_TIMEOUT_SECONDS = 10
 
 DEFAULT_AUTHENTIK_USER_ID_CLAIMS = tuple(DEFAULT_USER_ID_CLAIMS.split(","))
 DEFAULT_AUTHENTIK_LOGIN_CLAIMS = tuple(DEFAULT_LOGIN_CLAIMS.split(","))
@@ -351,6 +355,39 @@ class ResUsers(models.Model):
         if len(candidates) != 1 or candidates.oauth_uid or candidates.oauth_provider_id:
             raise AccessDenied()
         return candidates
+
+    @api.model
+    def auth_oauth(self, provider: int, params: dict[str, str]) -> tuple[str, str, str]:
+        provider_record = self.env["auth.oauth.provider"].sudo().browse(provider)
+        if provider_record.exists() and provider_record.name == self._authentik_provider_name():
+            self._require_id_token_for_this_site(provider_record, params)
+        return super().auth_oauth(provider, params)
+
+    def _require_id_token_for_this_site(self, provider: "odoo.model.auth_oauth_provider", params: dict[str, str]) -> None:
+        try:
+            verified_id_token_claims(
+                params.get("id_token"),
+                params.get("access_token"),
+                client_id=provider.client_id or "",
+                issuer_prefix=authentik_issuer_prefix(provider.auth_endpoint or ""),
+                published_keys=self._authentik_published_keys,
+            )
+        except NoRsaSigningKey as missing:
+            _logger.error(
+                "Authentik sign-in refused: application %s publishes no RSA signing key. "
+                "Select an RSA signing key on its Authentik provider.",
+                missing,
+            )
+            raise AccessDenied() from None
+        except (ValueError, requests.RequestException) as refusal:
+            _logger.warning("Authentik sign-in refused: %s.", refusal)
+            raise AccessDenied() from None
+
+    @staticmethod
+    def _authentik_published_keys(url: str) -> object:
+        response = requests.get(url, timeout=KEY_REQUEST_TIMEOUT_SECONDS)
+        response.raise_for_status()
+        return response.json()
 
     @api.model
     def _auth_oauth_validate(self, provider: int, access_token: str) -> dict[str, object]:

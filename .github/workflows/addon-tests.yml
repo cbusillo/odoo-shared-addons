@@ -17,7 +17,7 @@ jobs:
     timeout-minutes: 35
     services:
       database:
-        image: postgres:17
+        image: postgres:17-trixie@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
         env:
           POSTGRES_USER: odoo
           POSTGRES_HOST_AUTH_METHOD: trust
@@ -31,7 +31,7 @@ jobs:
         run: |
           image=$(jq -er '.qualityGate.test.addonImage | strings | select(test("^[a-zA-Z0-9./:_-]+@sha256:[a-f0-9]{64}$"))' source/.github/github.json)
           printf 'image=%s\n' "$image" >> "$GITHUB_OUTPUT"
-      - uses: cbusillo/odoo-devkit/.github/actions/addon-tests@88765d1078236cae07af73ae10f28ccd87d910b1
+      - uses: cbusillo/odoo-devkit/.github/actions/addon-tests@0f304f983a034ef310ec761683231ee412bbd64d
         with:
           command-metadata: source/.github/github.json
           addons-root: source

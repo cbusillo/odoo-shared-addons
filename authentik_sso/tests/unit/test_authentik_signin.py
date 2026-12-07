@@ -1,5 +1,6 @@
 import json
 import re
+import time
 from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import patch
@@ -570,7 +571,7 @@ class TestAuthentikSignin(UnitTestCase):
                 "issued by another Authentik",
                 self.site_signer.id_token({**claims, "iss": "https://other.example.test/application/o/this-site/"}),
             ),
-            ("expired", self.site_signer.id_token({**claims, "exp": int(claims["exp"]) - 3600})),
+            ("expired", self.site_signer.id_token({**claims, "exp": int(time.time()) - 3600})),
         ):
             self._assert_id_token_refused(label, id_token, userinfo)
         self.assertEqual(self._callback(userinfo, id_token=site_token)[1], user.login)
@@ -584,7 +585,7 @@ class TestAuthentikSignin(UnitTestCase):
         secret_signed_token = self.site_signer.id_token(claims, header={"alg": "HS256", "typ": "JWT"})
         for label, published in (
             ("no keys", {"keys": []}),
-            ("only a non-RSA key", {"keys": [{**self.site_signer.published_keys()["keys"][0], "kty": "EC"}]}),
+            ("only a non-RSA key", {"keys": [{**self.site_signer.public_key(), "kty": "EC"}]}),
         ):
             with (
                 self.subTest(label),

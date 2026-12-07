@@ -124,8 +124,8 @@ def _signing_key(key_set: object, header: dict[str, object], issuer: str) -> dic
 def _verify_signature(signing_key: dict[str, str], signed_part: bytes, signature: bytes) -> None:
     try:
         public_key = RSAPublicNumbers(
-            e=int.from_bytes(_decode_part(signing_key["e"]), "big"),
-            n=int.from_bytes(_decode_part(signing_key["n"]), "big"),
+            e=int.from_bytes(_decode_part(signing_key["e"])),
+            n=int.from_bytes(_decode_part(signing_key["n"])),
         ).public_key()
         public_key.verify(signature, signed_part, PKCS1v15(), SHA256())
     except (InvalidSignature, ValueError) as error:

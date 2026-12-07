@@ -1,6 +1,6 @@
 import re
 
-from odoo import SUPERUSER_ID, models
+from odoo import SUPERUSER_ID, api, fields, models
 from odoo.addons.base.models.avatar_mixin import generate_text_avatar_svg
 from odoo.addons.mail.models.discuss.discuss_channel import avatar_initials
 from odoo.tools import BinaryBytes, BinaryValue
@@ -36,19 +36,25 @@ class ResPartner(models.Model):
         return result
 
     def _with_generated_avatar(self) -> "odoo.model.res_partner":
-        small_images = (
-            self.env["ir.attachment"]
-            .sudo()
-            .search(
-                [
-                    ("res_model", "=", "res.partner"),
-                    ("res_field", "=", "image_1920"),
-                    ("res_id", "in", self.ids),
-                    ("file_size", "<=", GENERATED_AVATAR_MAX_BYTES),
-                ]
-            )
+        return self._generated_avatar_partners(fields.Domain("res_id", "in", self.ids))
+
+    @api.model
+    def _redraw_all_generated_avatars(self) -> int:
+        generated = self._generated_avatar_partners(fields.Domain.TRUE)
+        generated._store_generated_avatar()
+        return len(generated)
+
+    @api.model
+    def _generated_avatar_partners(self, scope: fields.Domain) -> "odoo.model.res_partner":
+        small_images = fields.Domain(
+            [
+                ("res_model", "=", "res.partner"),
+                ("res_field", "=", "image_1920"),
+                ("file_size", "<=", GENERATED_AVATAR_MAX_BYTES),
+            ]
         )
-        candidates = self.browse(small_images.mapped("res_id"))
+        attachments = self.env["ir.attachment"].sudo().search(small_images & scope)
+        candidates = self.browse(attachments.mapped("res_id"))
         return candidates.filtered(lambda partner: is_generated_avatar(partner.sudo().image_1920))
 
     def _store_generated_avatar(self) -> None:

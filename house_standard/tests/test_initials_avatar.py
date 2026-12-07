@@ -62,7 +62,7 @@ class TestInitialsAvatar(TransactionCase):
         self.assertEqual(user.image_1920.content, photo)
         self.assertAvatarShows(photo_copy.partner_id, "JD")
 
-    def test_upgrade_redraws_only_generated_avatars(self) -> None:
+    def test_install_and_upgrade_redraw_only_generated_avatars(self) -> None:
         partners = self.env["res.partner"]
         earlier_avatar = partners.create({"name": "Jon Smith"})
         earlier_avatar.image_1920 = AvatarMixin._avatar_generate_svg(earlier_avatar)
@@ -70,9 +70,7 @@ class TestInitialsAvatar(TransactionCase):
         photo = partners.create({"name": "Jane Doe", "image_1920": png_photo()})
         photo_content = photo.image_1920.content
 
-        generated = (earlier_avatar | photo)._with_generated_avatar()
-        generated._store_generated_avatar()
+        self.env["res.partner"]._redraw_all_generated_avatars()
 
-        self.assertEqual(generated, earlier_avatar)
         self.assertAvatarShows(earlier_avatar, "JS")
         self.assertEqual(photo.image_1920.content, photo_content)

@@ -76,7 +76,7 @@ class TestInitialsAvatar(TransactionCase):
         earlier_avatar.image_1920 = AvatarMixin._avatar_generate_svg(earlier_avatar)
         self.assertAvatarShows(earlier_avatar, "J")
         older_odoo_avatar = partners.create({"name": "Al Jones"})
-        older_odoo_avatar.image_1920 = base64.b64encode(OLDER_ODOO_AVATAR.encode())
+        older_odoo_avatar.image_1920 = base64.b64encode(OLDER_ODOO_AVATAR.encode()).decode()
         self.assertAvatarShows(older_odoo_avatar, "A")
         photo = partners.create({"name": "Jane Doe", "image_1920": png_photo()})
         photo_content = photo.image_1920.content

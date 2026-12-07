@@ -1,1 +1,1 @@
-from . import res_users, website
+from . import res_partner, res_users, website

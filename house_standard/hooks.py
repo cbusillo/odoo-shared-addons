@@ -8,6 +8,7 @@ _logger = logging.getLogger(__name__)
 def apply_house_defaults(env: Environment) -> None:
     apply_house_defaults_to_existing_users(env)
     apply_website_signup_default(env)
+    env["res.partner"]._redraw_all_generated_avatars()
 
 
 def apply_website_signup_default(env: Environment) -> None:

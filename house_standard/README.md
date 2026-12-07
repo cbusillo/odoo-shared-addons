@@ -36,8 +36,9 @@ shared Odoo 20 base image provides: MuK's LGPL-3 Community backend theme,
 - A user's or contact's default avatar shows the first and last initials of
   their name ("Jon Smith" shows JS), drawn the way Odoo draws guest avatars.
   Changing the name redraws it, so a duplicated user shows their own initials
-  once renamed. Uploaded photos are never replaced. The upgrade to 20.0.1.10.0
-  redraws avatars Odoo drew earlier and leaves photos alone.
+  once renamed. Uploaded photos are never replaced. The upgrade to 20.0.1.11.0
+  redraws avatars Odoo drew earlier, including those older Odoo versions drew,
+  and leaves photos alone.
 
 The theme, wiki, and OCA's AGPL-3 `web_dark_mode` ship in the base image
 (cbusillo/odoo-docker). A product adopts the standard by pinning an image pair

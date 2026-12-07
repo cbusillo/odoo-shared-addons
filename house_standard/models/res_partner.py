@@ -9,7 +9,7 @@ GENERATED_AVATAR_MAX_BYTES = 2048
 GENERATED_AVATAR = re.compile(
     rb"<\?xml version=.1\.0. encoding=.UTF-8. \?>"
     rb"<svg height=.180. width=.180. [^>]*>"
-    rb"<rect fill=.#[0-9A-Fa-f]{6}. height=.180. width=.180./>"
+    rb"<rect fill=.(?:#[0-9A-Fa-f]{6}|hsl\(\d{1,3}, \d{1,3}%, \d{1,3}%\)). height=.180. width=.180./>"
     rb"<text [^>]*>[^<]{0,16}</text>"
     rb"</svg>"
 )

@@ -1,5 +1,6 @@
 from odoo import api, fields, models
 from odoo.exceptions import AccessError, UserError, ValidationError
+from odoo.fields import Domain
 
 from ..transport import Rejected, Unconfirmed
 
@@ -10,6 +11,32 @@ def physical_size(paperformat: "odoo.model.report_paperformat") -> tuple[int, in
     if size[0] <= 0:
         raise ValidationError(paperformat.env._("%(paper)s has no physical paper size.", paper=paperformat.display_name))
     return size[0], size[1]
+
+
+def size_label(width: int, height: int) -> str:
+    return f"{width / 10:g} × {height / 10:g} mm"
+
+
+class ReportPaperformat(models.Model):
+    _inherit = "report.paperformat"
+
+    @api.depends_context("printnode_paper_size")
+    def _compute_display_name(self) -> None:
+        super()._compute_display_name()
+        if not self.env.context.get("printnode_paper_size"):
+            return
+        for paper in self:
+            if paper.print_page_width > 0 and paper.print_page_height > 0:
+                paper.display_name = f"{size_label(*physical_size(paper))} ({paper.name})"
+
+    @api.model
+    def _search_display_name(self, operator: str, value: str) -> Domain:
+        domain = super()._search_display_name(operator, value)
+        if not self.env.context.get("printnode_paper_size") or operator != "ilike" or not isinstance(value, str):
+            return domain
+        needle = value.casefold()
+        sized = [paper.id for paper in self.search([]) if needle in paper.display_name.casefold()]
+        return Domain.OR([domain, [("id", "in", sized)]])
 
 
 class PrintNodePrinter(models.Model):
@@ -48,7 +75,12 @@ class PrintNodePreference(models.Model):
 
     user_id = fields.Many2one("res.users", required=True, default=lambda self: self.env.user, ondelete="cascade")
     paperformat_id = fields.Many2one(
-        "report.paperformat", domain=lambda self: self._paperformat_domain(), string="Paper size", required=True, ondelete="restrict"
+        "report.paperformat",
+        domain=lambda self: self._paperformat_domain(),
+        context={"printnode_paper_size": True},
+        string="Paper size",
+        required=True,
+        ondelete="restrict",
     )
     size_label = fields.Char(compute="_compute_size_label", string="Physical size")
     width = fields.Integer(compute="_compute_size", store=True)
@@ -77,7 +109,7 @@ class PrintNodePreference(models.Model):
     @api.depends("width", "height", "paperformat_id.format")
     def _compute_size_label(self) -> None:
         for preference in self:
-            label = f"{preference.width / 10:g} × {preference.height / 10:g} mm"
+            label = size_label(preference.width, preference.height)
             if preference.paperformat_id.format not in (False, "custom"):
                 label = f"{preference.paperformat_id.format} ({label})"
             preference.size_label = label

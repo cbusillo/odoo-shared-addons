@@ -135,6 +135,12 @@ class TestRouting(TransactionCase):
             }
         )
         self.assertEqual(self.service._resolve_printer(self.letter), self.printers[1])
+        field = self.env["printnode.preference"]._fields["paperformat_id"]
+        picker = self.env["report.paperformat"].with_context(**field.context)
+        self.assertEqual(picker.browse(self.paper.id).display_name, "25 × 50 mm (Fixture label)")
+        self.assertEqual(self.paper.display_name, "Fixture label")
+        found = picker.search([("display_name", "ilike", "25 × 50 mm"), ("id", "in", choices)])
+        self.assertEqual(found, self.paper)
         bad = self.env["report.paperformat"].create({"name": "No size", "format": "custom"})
         with self.assertRaises(ValidationError):
             physical_size(bad)

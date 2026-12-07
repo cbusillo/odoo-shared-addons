@@ -41,6 +41,7 @@ files without starting Odoo.
 - [`website_site_editor`](website_site_editor/README.md) lets assigned editors maintain prepared website pages, navigation and site settings.
 
 - [`web_hierarchy_d3`](web_hierarchy_d3/README.md): opt-in interactive chart for Odoo hierarchy views.
+- [`account_label_text_safari`](account_label_text_safari/README.md) keeps the product arrow on invoice and order lines working in Safari.
 - `authentik_sso_login` supplies the staff login view. Odoo installs this dependency when adding or upgrading Authentik, including on databases with Website already installed.
 - `authentik_sso`: Authentik OAuth2/OpenID Connect provider setup and group
   mapping helpers. Configuration methods are reserved for trusted callers.

@@ -54,8 +54,12 @@ files without starting Odoo.
   An Authentik sign-in completes only in the browser session that started it.
   Odoo keeps a one-time nonce in that session and accepts the callback only
   when Authentik's userinfo for the token returns the same nonce. A sign-in
-  page left open across this upgrade needs one retry. The nonce does not show
-  which Authentik application issued the token.
+  page left open across this upgrade needs one retry.
+  Odoo also accepts the callback only with an ID token that this site's
+  Authentik application signed with RS256, issued to this site's client ID,
+  for the same access token. Set an RSA signing key on the Odoo application's
+  provider in Authentik before upgrading: without one, Odoo refuses every
+  Authentik sign-in and logs an error naming the application.
   On an Authentik settings apply, `callback_mode` defaults to `provision` for
   signup and group mapping. Portal requires an explicit group claim mapping
   whose only direct or implied user type is Portal. These accounts use Odoo's

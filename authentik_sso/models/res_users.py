@@ -28,7 +28,7 @@ from .authentik_config import (
     EXISTING_USER_MODE,
     PROVISION_MODE,
 )
-from .id_token import NoRsaSigningKey, authentik_issuer_prefix, verified_id_token_claims
+from .id_token import NoRsaSigningKey, authentik_issuer_prefix, is_authentik_authorize_endpoint, verified_id_token_claims
 
 _logger = logging.getLogger(__name__)
 
@@ -359,7 +359,10 @@ class ResUsers(models.Model):
     @api.model
     def auth_oauth(self, provider: int, params: dict[str, str]) -> tuple[str, str, str]:
         provider_record = self.env["auth.oauth.provider"].sudo().browse(provider)
-        if provider_record.exists() and provider_record.name == self._authentik_provider_name():
+        if provider_record.exists() and (
+            provider_record.name == self._authentik_provider_name()
+            or is_authentik_authorize_endpoint(provider_record.auth_endpoint or "")
+        ):
             self._require_id_token_for_this_site(provider_record, params)
         return super().auth_oauth(provider, params)
 

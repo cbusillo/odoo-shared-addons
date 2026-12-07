@@ -29,8 +29,12 @@ class NoRsaSigningKey(IdTokenRefused):
     pass
 
 
+def is_authentik_authorize_endpoint(authorize_endpoint: str) -> bool:
+    return authorize_endpoint.endswith(AUTHENTIK_APPLICATIONS_PATH + AUTHORIZE_ENDPOINT_NAME)
+
+
 def authentik_issuer_prefix(authorize_endpoint: str) -> str:
-    if not authorize_endpoint.endswith(AUTHENTIK_APPLICATIONS_PATH + AUTHORIZE_ENDPOINT_NAME):
+    if not is_authentik_authorize_endpoint(authorize_endpoint):
         raise IdTokenRefused("the provider's authorization endpoint is not an Authentik endpoint")
     return authorize_endpoint.removesuffix(AUTHORIZE_ENDPOINT_NAME)
 
@@ -46,11 +50,11 @@ def verified_id_token_claims(
 ) -> dict[str, object]:
     signed_part, signature, header, claims = _split_token(id_token)
     issuer = _issuer_on_this_authentik(claims, issuer_prefix)
-    signing_key = _signing_key(published_keys(f"{issuer}jwks/"), header, issuer)
-    _verify_signature(signing_key, signed_part, signature)
     _require_this_audience(claims, client_id)
     _require_unexpired(claims, time.time() if now is None else now)
     _require_access_token_binding(claims, access_token)
+    signing_key = _signing_key(published_keys(f"{issuer}jwks/"), header, issuer)
+    _verify_signature(signing_key, signed_part, signature)
     return claims
 
 
@@ -66,7 +70,7 @@ def _decode_part(part: str) -> bytes:
 def _decode_json_part(part: str) -> dict[str, object]:
     try:
         value = json.loads(_decode_part(part))
-    except (ValueError, UnicodeDecodeError) as error:
+    except (ValueError, RecursionError) as error:
         raise IdTokenRefused("the ID token is not valid JSON") from error
     if not isinstance(value, dict):
         raise IdTokenRefused("the ID token is not a JSON object")
@@ -143,7 +147,7 @@ def _require_unexpired(claims: dict[str, object], now: float) -> None:
     if (
         isinstance(expires, bool)
         or not isinstance(expires, (int, float))
-        or not math.isfinite(expires)
+        or (isinstance(expires, float) and not math.isfinite(expires))
         or expires + CLOCK_SKEW_SECONDS < now
     ):
         raise IdTokenRefused("the ID token has expired")

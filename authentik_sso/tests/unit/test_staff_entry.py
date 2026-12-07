@@ -80,7 +80,8 @@ class TestStaffEntry(HttpCase):
         self.assertEqual(start.hostname, "id.example.invalid")
         self.assertEqual(query["response_type"], ["id_token token"])
         signer = AuthentikSigner("staff-key")
-        claims = application_claims("https://id.example.invalid/application/o/staff-app/", "staff", "browser-token")
+        issuer = "https://id.example.invalid/application/o/staff-app/"
+        claims = application_claims(issuer, "staff", "browser-token")
         callback_values = {"access_token": "browser-token", "id_token": signer.id_token(claims), "state": query["state"][0]}
         callback = "/auth_oauth/signin?" + urlencode(callback_values)
         userinfo = {"sub": "staff", "email": user.login, "nonce": query["nonce"][0]}
@@ -88,7 +89,11 @@ class TestStaffEntry(HttpCase):
 
         with (
             patch.object(users, "_auth_oauth_rpc", side_effect=lambda *_args: dict(userinfo)),
-            patch.object(users, "_authentik_published_keys", return_value=signer.published_keys()),
+            patch.object(
+                users,
+                "_authentik_published_keys",
+                side_effect=lambda url: signer.published_keys() if url == f"{issuer}jwks/" else {"keys": []},
+            ),
         ):
             starting_browser = self.opener.cookies.copy()
             self.opener.cookies.clear()

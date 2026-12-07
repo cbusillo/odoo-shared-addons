@@ -57,7 +57,6 @@ def application_claims(issuer: str, client_id: str, access_token: str, **changes
     claims: dict[str, object] = {
         "iss": issuer,
         "aud": client_id,
-        "azp": client_id,
         "sub": "subject",
         "iat": now,
         "exp": now + TOKEN_LIFETIME_SECONDS,

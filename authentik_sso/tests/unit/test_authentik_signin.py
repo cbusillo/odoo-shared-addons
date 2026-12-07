@@ -1,6 +1,6 @@
 import json
-import re
 import time
+from base64 import urlsafe_b64encode
 from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import patch
@@ -22,7 +22,7 @@ from ..fixtures.id_tokens import AuthentikSigner, application_claims
 AUTHENTIK_APPLICATIONS = "https://auth.example.test/application/o/"
 SITE_ISSUER = f"{AUTHENTIK_APPLICATIONS}this-site/"
 SITE_CLIENT_ID = "this-site-client"
-APPLICATION_KEYS_ADDRESS = re.compile(r"https://[^/]+/application/o/[A-Za-z0-9_-]+/jwks/")
+OTHER_ISSUER = f"{AUTHENTIK_APPLICATIONS}another-app/"
 
 
 @common.tagged(*common.UNIT_TAGS)
@@ -35,6 +35,7 @@ class TestAuthentikSignin(UnitTestCase):
 
     def setUp(self) -> None:
         super().setUp()
+        self.key_addresses_read: list[str] = []
         provider_model = self.env["auth.oauth.provider"]
         self.provider = provider_model.search([("name", "=", "Authentik")], limit=1) or provider_model.create(
             {
@@ -452,6 +453,7 @@ class TestAuthentikSignin(UnitTestCase):
         access_token: str = "callback-token",
         id_token: str | None = None,
         published_keys: dict[str, object] | None = None,
+        provider: "odoo.model.auth_oauth_provider | None" = None,
     ) -> tuple[str, str, str]:
         browser = SimpleNamespace(session={AUTHENTIK_NONCE_SESSION_KEY: "session-nonce"} if session is None else session)
         if id_token is None:
@@ -463,10 +465,10 @@ class TestAuthentikSignin(UnitTestCase):
             patch.object(
                 type(self.Users),
                 "_authentik_published_keys",
-                side_effect=lambda url: published_keys or self._keys_published_at(url),
+                side_effect=lambda url: self._keys_published_at(url) if published_keys is None else published_keys,
             ),
         ):
-            return self.Users.with_user(SUPERUSER_ID).auth_oauth(self.provider.id, params)
+            return self.Users.with_user(SUPERUSER_ID).auth_oauth((provider or self.provider).id, params)
 
     def test_token_from_another_sign_in_is_refused_for_linked_user(self) -> None:
         user = self.Users.create(
@@ -515,7 +517,9 @@ class TestAuthentikSignin(UnitTestCase):
         self.assertEqual(user.sudo().oauth_access_token, "callback-token")
 
     def _keys_published_at(self, url: str) -> dict[str, object]:
-        return self.site_signer.published_keys() if APPLICATION_KEYS_ADDRESS.fullmatch(url) else {"keys": []}
+        self.key_addresses_read.append(url)
+        signer = {f"{SITE_ISSUER}jwks/": self.site_signer, f"{OTHER_ISSUER}jwks/": self.other_signer}.get(url)
+        return signer.published_keys() if signer else {"keys": []}
 
     def _assert_id_token_refused(self, label: str, id_token: str, userinfo: dict[str, object]) -> None:
         before = self._user_auth_state()
@@ -531,7 +535,7 @@ class TestAuthentikSignin(UnitTestCase):
             {"name": "App Staff", "login": "app.staff@example.test", "oauth_provider_id": self.provider.id, "oauth_uid": "app"}
         )
         unlinked = self.Users.create({"name": "App Email", "login": "app.email@example.test"})
-        other_application = application_claims(f"{AUTHENTIK_APPLICATIONS}another-app/", "another-client", "callback-token")
+        other_application = application_claims(OTHER_ISSUER, "another-client", "callback-token")
         for mode, user in ((PROVISION_MODE, linked), (EXISTING_USER_MODE, linked), (EXISTING_USER_MODE, unlinked)):
             self.env["ir.config_parameter"].sudo().set_str(AUTHENTIK_CALLBACK_MODE_PARAM, mode)
             userinfo = {
@@ -541,9 +545,23 @@ class TestAuthentikSignin(UnitTestCase):
                 "groups": ["Engineering"],
                 "nonce": "session-nonce",
             }
-            self._assert_id_token_refused(f"{mode} {user.login}", self.site_signer.id_token(other_application), userinfo)
+            self._assert_id_token_refused(f"{mode} {user.login}", self.other_signer.id_token(other_application), userinfo)
+            self.key_addresses_read.clear()
             _, login, _ = self._callback(userinfo)
             self.assertEqual(login, user.login)
+            self.assertEqual(self.key_addresses_read, [f"{SITE_ISSUER}jwks/"])
+
+    def test_renamed_authentik_provider_still_requires_an_id_token_for_its_client(self) -> None:
+        renamed = self.provider.copy({"name": "Authentik (earlier name)"})
+        user = self.Users.create(
+            {"name": "Old Link", "login": "old.link@example.test", "oauth_provider_id": renamed.id, "oauth_uid": "old"}
+        )
+        userinfo = {"sub": "old", "email": user.login, "groups": ["Engineering"], "nonce": "session-nonce"}
+        other_application = self.other_signer.id_token(application_claims(OTHER_ISSUER, "another-client", "callback-token"))
+        with TestCase.assertRaises(self, AccessDenied):
+            self._callback(userinfo, id_token=other_application, provider=renamed)
+        self.env.invalidate_all()
+        self.assertFalse(user.sudo().oauth_access_token)
 
     def test_id_token_must_be_signed_for_this_site_and_this_access_token(self) -> None:
         user = self.Users.create(
@@ -554,6 +572,9 @@ class TestAuthentikSignin(UnitTestCase):
         site_token = self.site_signer.id_token(claims)
         header, payload, _ = site_token.split(".")
         forged_payload = self.site_signer.id_token({**claims, "sub": "someone-else"}).split(".")[1]
+        signature = site_token.split(".")[2]
+        huge_expiry = self.site_signer.id_token({**claims, "exp": 10**400}).split(".")[1]
+        deeply_nested = urlsafe_b64encode(b"[" * 100_000).rstrip(b"=").decode("ascii")
         for label, id_token in (
             ("no ID token", ""),
             ("unsigned token", f"{header}.{payload}."),
@@ -561,7 +582,9 @@ class TestAuthentikSignin(UnitTestCase):
                 "signed by a key Authentik does not publish",
                 self.other_signer.id_token(claims, header={"alg": "RS256", "kid": "this-site-key"}),
             ),
-            ("claims changed after signing", f"{header}.{forged_payload}.{site_token.split('.')[2]}"),
+            ("claims changed after signing", f"{header}.{forged_payload}.{signature}"),
+            ("expiry too large for a float", f"{header}.{huge_expiry}.{signature}"),
+            ("deeply nested claims", f"{header}.{deeply_nested}.{signature}"),
             ("HMAC signature", self.site_signer.id_token(claims, header={"alg": "HS256", "kid": "this-site-key"})),
             ("issued for another access token", self.site_signer.id_token({**claims, "at_hash": "AAAAAAAAAAAAAAAAAAAAAA"})),
             ("no access-token hash", self.site_signer.id_token({k: v for k, v in claims.items() if k != "at_hash"})),

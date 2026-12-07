@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <!-- Safari moves focus to the arrow on mousedown; the description then
+         saves and redraws the line before the click lands. The sales copy is
+         built from the accounting template before this file loads, so it is
+         extended too. -->
+    <t t-inherit="account.AccountLabelTextField" t-inherit-mode="extension">
+        <xpath expr="//button[@name='internal_link']" position="attributes">
+            <attribute name="t-on-mousedown.prevent">() => {}</attribute>
+        </xpath>
+    </t>
+    <t t-inherit="sale.SaleLabelTextField" t-inherit-mode="extension">
+        <xpath expr="//button[@name='internal_link']" position="attributes">
+            <attribute name="t-on-mousedown.prevent">() => {}</attribute>
+        </xpath>
+    </t>
+</templates>

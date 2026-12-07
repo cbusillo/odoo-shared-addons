@@ -8,7 +8,9 @@ help through **Settings → Personal printers**. Other people cannot read or cha
 someone's defaults.
 
 Sizes come from native `report.paperformat` records, including named formats
-such as Letter. The picker deduplicates equal sizes. Orientation does not create
+such as Letter. The picker deduplicates equal sizes and names each choice by
+its size first, for example "32 × 57 mm (Dymo Label Sheet)", so a size is
+found by its dimensions whichever format's name it carries. Orientation does not create
 another preference: sorted dimensions rounded to tenths of a millimeter form
 the key. Custom native dimensions use the precision Odoo supports. Raw-label
 addons declare their stock as a normal paperformat XML data record. Users never

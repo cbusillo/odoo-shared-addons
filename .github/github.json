@@ -6,6 +6,7 @@
     "repoGuide": "AGENTS.md",
     "codeqlWorkflow": ".github/workflows/codeql.yml",
     "addonGuides": [
+      "account_label_text_safari/README.md",
       "website_consent_analytics/README.md",
       "website_cover_preload/README.md",
       "website_site_editor/README.md",

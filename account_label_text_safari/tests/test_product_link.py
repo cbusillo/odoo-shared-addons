@@ -11,10 +11,10 @@ PRESS_AND_CLICK = """
             }
             await new Promise((resolve) => setTimeout(resolve, 100));
         }
-        throw new Error(`Missing ${what}`);
+        throw new Error(`Missing ${what} on ${location.href}`);
     }
     const find = (selector) => waitFor(() => document.querySelector(selector), selector);
-    (await find(".o_field_x2many_list .o_data_row td[name='name']")).click();
+    (await find(".o_data_row .o_field_widget[name='label']")).closest("td").click();
     (await find(".o_account_label_text textarea")).focus();
     const arrow = await find(".o_account_label_text button[name='internal_link']");
     const pressed = arrow.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 }));
@@ -36,6 +36,7 @@ class TestProductLink(HttpCase):
     @classmethod
     def setUpClass(cls) -> None:
         super().setUpClass()
+        cls.env.ref("base.user_admin").tour_enabled = False
         cls.product = cls.env["product.product"].create({"name": "Arrow fixture product", "sale_ok": True})
         cls.partner = cls.env["res.partner"].create({"name": "Arrow fixture customer"})
 

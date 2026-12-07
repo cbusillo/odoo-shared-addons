@@ -54,7 +54,7 @@ class ResPartner(models.Model):
             ]
         )
         attachments = self.env["ir.attachment"].sudo().search(small_images & scope)
-        candidates = self.browse(attachments.mapped("res_id"))
+        candidates = self.browse(attachments.mapped("res_id")).exists()
         return candidates.filtered(lambda partner: is_generated_avatar(partner.sudo().image_1920))
 
     def _store_generated_avatar(self) -> None:

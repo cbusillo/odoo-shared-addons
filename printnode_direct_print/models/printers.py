@@ -17,6 +17,10 @@ def size_label(width: int, height: int) -> str:
     return f"{width / 10:g} × {height / 10:g} mm"
 
 
+def _searchable(text: str) -> str:
+    return "".join(text.casefold().replace("×", "x").split())
+
+
 class ReportPaperformat(models.Model):
     _inherit = "report.paperformat"
 
@@ -34,8 +38,8 @@ class ReportPaperformat(models.Model):
         domain = super()._search_display_name(operator, value)
         if not self.env.context.get("printnode_paper_size") or operator != "ilike" or not isinstance(value, str):
             return domain
-        needle = value.casefold()
-        sized = [paper.id for paper in self.search([]) if needle in paper.display_name.casefold()]
+        needle = _searchable(value)
+        sized = [paper.id for paper in self.search([]) if needle in _searchable(paper.display_name)]
         return Domain.OR([domain, [("id", "in", sized)]])
 
 

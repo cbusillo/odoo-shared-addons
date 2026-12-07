@@ -139,8 +139,9 @@ class TestRouting(TransactionCase):
         picker = self.env["report.paperformat"].with_context(**field.context)
         self.assertEqual(picker.browse(self.paper.id).display_name, "25 × 50 mm (Fixture label)")
         self.assertEqual(self.paper.display_name, "Fixture label")
-        found = picker.search([("display_name", "ilike", "25 × 50 mm"), ("id", "in", choices)])
-        self.assertEqual(found, self.paper)
+        for typed in ("25 × 50 mm", "25x50", "25 X 50"):
+            found = picker.search([("display_name", "ilike", typed), ("id", "in", choices)])
+            self.assertEqual(found, self.paper, typed)
         bad = self.env["report.paperformat"].create({"name": "No size", "format": "custom"})
         with self.assertRaises(ValidationError):
             physical_size(bad)

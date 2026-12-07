@@ -1,6 +1,6 @@
 {
     "name": "House Standard",
-    "version": "20.0.1.9.0",
+    "version": "20.0.1.10.0",
     "summary": "Install the house backend look and defaults every product shares",
     "category": "Hidden",
     "author": "Chris Busillo (Shiny Computers)",
@@ -12,6 +12,7 @@
         "contacts",
         "document_page",
         "environment_banner",
+        "mail",
         "mail_bot",
         "muk_web_theme",
         "web_dark_mode",

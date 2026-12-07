@@ -6,6 +6,14 @@ from odoo.addons.base.models.avatar_mixin import AvatarMixin
 from odoo.tests import TransactionCase, tagged
 from PIL import Image
 
+OLDER_ODOO_AVATAR = (
+    "<?xml version='1.0' encoding='UTF-8' ?>"
+    "<svg height='180' width='180' xmlns='http://www.w3.org/2000/svg' xmlns:xlink='http://www.w3.org/1999/xlink'>"
+    "<rect fill='hsl(250, 69%, 45%)' height='180' width='180'/>"
+    "<text fill='#ffffff' font-size='96' text-anchor='middle' x='90' y='125' font-family='sans-serif'>A</text>"
+    "</svg>"
+)
+
 
 def png_photo() -> str:
     buffer = io.BytesIO()
@@ -67,10 +75,14 @@ class TestInitialsAvatar(TransactionCase):
         earlier_avatar = partners.create({"name": "Jon Smith"})
         earlier_avatar.image_1920 = AvatarMixin._avatar_generate_svg(earlier_avatar)
         self.assertAvatarShows(earlier_avatar, "J")
+        older_odoo_avatar = partners.create({"name": "Al Jones"})
+        older_odoo_avatar.image_1920 = base64.b64encode(OLDER_ODOO_AVATAR.encode())
+        self.assertAvatarShows(older_odoo_avatar, "A")
         photo = partners.create({"name": "Jane Doe", "image_1920": png_photo()})
         photo_content = photo.image_1920.content
 
         self.env["res.partner"]._redraw_all_generated_avatars()
 
         self.assertAvatarShows(earlier_avatar, "JS")
+        self.assertAvatarShows(older_odoo_avatar, "AJ")
         self.assertEqual(photo.image_1920.content, photo_content)

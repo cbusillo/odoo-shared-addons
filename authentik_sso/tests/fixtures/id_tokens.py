@@ -1,11 +1,15 @@
 import json
 import time
 from base64 import urlsafe_b64encode
+from collections.abc import Iterator
+from contextlib import contextmanager
 from hashlib import sha256
+from unittest.mock import patch
 
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.hazmat.primitives.asymmetric.padding import PKCS1v15
 from cryptography.hazmat.primitives.hashes import SHA256
+from odoo.addons.authentik_sso.models.id_token import authentik_issuer_prefix
 
 TOKEN_LIFETIME_SECONDS = 300
 
@@ -63,3 +67,23 @@ def application_claims(issuer: str, client_id: str, access_token: str, **changes
         "at_hash": oidc_access_token_hash(access_token),
     }
     return {**claims, **changes}
+
+
+class SignedAuthentikCallback:
+    def __init__(self, provider: "odoo.model.auth_oauth_provider", application: str = "odoo-tests") -> None:
+        self.issuer = f"{authentik_issuer_prefix(provider.auth_endpoint or '')}{application}/"
+        self.client_id = provider.client_id or ""
+        self.signer = AuthentikSigner(f"{application}-key")
+        self._users_class = type(provider.env["res.users"])
+
+    def params(self, access_token: str, **params: str) -> dict[str, str]:
+        id_token = self.signer.id_token(application_claims(self.issuer, self.client_id, access_token))
+        return {**params, "access_token": access_token, "id_token": id_token}
+
+    @contextmanager
+    def publishing_keys(self) -> Iterator[None]:
+        with patch.object(self._users_class, "_authentik_published_keys", side_effect=self._keys_published_at):
+            yield
+
+    def _keys_published_at(self, url: str) -> dict[str, object]:
+        return self.signer.published_keys() if url == f"{self.issuer}jwks/" else {"keys": []}

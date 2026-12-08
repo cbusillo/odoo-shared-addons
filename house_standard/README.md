@@ -59,6 +59,16 @@ existing authorized server access. Agents never post as the House Assistant on
 production. Follow the [guarded posting recipe for Discuss and record chatter](https://github.com/cbusillo/odoo-shared-addons/issues/289#issuecomment-7321935637).
 Messages follow the database's normal mail settings.
 
+On a testing or preview lane, a staff member's first sign-in opens a direct
+chat from the House Assistant with one short opening message, so they can ask
+questions there without waiting for an agent to reach out first. The lane is
+read from `LAUNCHPLANE_RUNTIME_IDENTITY_JSON`, the same rule the staff-testing
+kit uses. Production, and any runtime that is not clearly testing or a
+preview, opens nothing. Only active internal users created by an OAuth sign-in
+get the chat; portal users, users an admin creates and anyone who already has
+a chat with the House Assistant get nothing new. The House Assistant stays
+archived, and a direct chat sends no email.
+
 ## Employee hierarchy
 
 `house_standard_hr` styles Odoo's employee hierarchy for HR officers and

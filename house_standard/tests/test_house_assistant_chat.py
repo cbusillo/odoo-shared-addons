@@ -5,11 +5,11 @@ from unittest.mock import patch
 from odoo import Command
 from odoo.tests import TransactionCase, tagged
 
-from ..runtime_identity import RUNTIME_ENV
+from ..runtime_identity import PLATFORM_ENV, RUNTIME_ENV
 
-TESTING = {"environment_kind": "stable", "instance": "testing"}
-PREVIEW = {"environment_kind": "preview", "instance": "pr-342"}
-PRODUCTION = {"environment_kind": "stable", "instance": "prod"}
+TESTING = ({"environment_kind": "stable", "instance": "testing"}, "testing")
+PREVIEW = ({"environment_kind": "preview", "instance": "pr-342"}, "preview")
+PRODUCTION = ({"environment_kind": "stable", "instance": "prod"}, "prod")
 
 
 @tagged("-at_install", "post_install")
@@ -29,8 +29,10 @@ class TestHouseAssistantOpensChat(TransactionCase):
         )
         cls.env["ir.config_parameter"].sudo().set_str("base.template_portal_user_id", str(cls.staff_template.id))
 
-    def _on_lane(self, identity: object) -> patch.dict:
-        return patch.dict(os.environ, {RUNTIME_ENV: identity if isinstance(identity, str) else json.dumps(identity)})
+    def _on_lane(self, lane: tuple[object, str]) -> patch.dict:
+        identity, platform_instance = lane
+        runtime = identity if isinstance(identity, str) else json.dumps(identity)
+        return patch.dict(os.environ, {RUNTIME_ENV: runtime, PLATFORM_ENV: platform_instance})
 
     def _sign_in_first_time(self, login: str, **values: object) -> "odoo.model.res_users":
         return self.env["res.users"]._create_user_from_template(
@@ -54,8 +56,8 @@ class TestHouseAssistantOpensChat(TransactionCase):
         )
 
     def test_first_sign_in_on_testing_or_preview_opens_one_assistant_chat_without_email(self) -> None:
-        for name, identity in (("testing", TESTING), ("preview", PREVIEW)):
-            with self.subTest(lane=name), self._on_lane(identity):
+        for name, lane in (("testing", TESTING), ("preview", PREVIEW)):
+            with self.subTest(lane=name), self._on_lane(lane):
                 mail_before = self.env["mail.mail"].sudo().search_count([])
                 user = self._sign_in_first_time(f"house-chat-{name}@example.test")
 
@@ -65,6 +67,7 @@ class TestHouseAssistantOpensChat(TransactionCase):
                 self.assertEqual(len(chat.message_ids), 1)
                 self.assertEqual(chat.message_ids.author_id, self.assistant.partner_id)
                 self.assertEqual(chat.message_ids.message_type, "comment")
+                self.assertFalse(chat.message_ids.notification_ids.filtered(lambda note: note.notification_type == "email"))
                 self.assertEqual(self.env["mail.mail"].sudo().search_count([]), mail_before)
 
     def test_assistant_stays_archived_without_access_after_opening_chats(self) -> None:
@@ -75,16 +78,20 @@ class TestHouseAssistantOpensChat(TransactionCase):
         self.assertFalse(self.assistant.group_ids)
 
     def test_production_or_unrecognized_identity_opens_no_chat(self) -> None:
-        identities = {
+        lanes = {
             "production": PRODUCTION,
-            "production name": {"environment_kind": "stable", "instance": "Production"},
-            "preview named prod": {"environment_kind": "preview", "instance": "prod"},
-            "other stable lane": {"environment_kind": "stable", "instance": "staging"},
-            "malformed": "{not json",
-            "empty": "",
+            "production name": ({"environment_kind": "stable", "instance": "Production"}, "prod"),
+            "preview named prod": ({"environment_kind": "preview", "instance": "prod"}, "preview"),
+            "preview named testing": ({"environment_kind": "preview", "instance": "testing"}, "preview"),
+            "other stable lane": ({"environment_kind": "stable", "instance": "staging"}, "staging"),
+            "testing identity on a production process": (TESTING[0], "prod"),
+            "preview identity on a production process": (PREVIEW[0], "prod"),
+            "testing identity without a platform instance": (TESTING[0], ""),
+            "malformed": ("{not json", "testing"),
+            "empty": ("", "testing"),
         }
-        for index, (name, identity) in enumerate(identities.items()):
-            with self.subTest(identity=name), self._on_lane(identity):
+        for index, (name, lane) in enumerate(lanes.items()):
+            with self.subTest(lane=name), self._on_lane(lane):
                 user = self._sign_in_first_time(f"house-chat-none-{index}@example.test")
                 self.assertFalse(self._assistant_chat(user))
 

@@ -59,7 +59,8 @@ class TestHouseAssistantOpensChat(TransactionCase):
         for name, lane in (("testing", TESTING), ("preview", PREVIEW)):
             with self.subTest(lane=name), self._on_lane(lane):
                 mail_before = self.env["mail.mail"].sudo().search_count([])
-                user = self._sign_in_first_time(f"house-chat-{name}@example.test")
+                login = f"house-chat-{name}@example.test"
+                user = self._sign_in_first_time(login, email=login, notification_type="email")
 
                 chat = self._assistant_chat(user)
                 self.assertEqual(len(chat), 1)

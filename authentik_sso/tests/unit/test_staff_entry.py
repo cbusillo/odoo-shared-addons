@@ -80,7 +80,7 @@ class TestStaffEntry(HttpCase):
         self.assertEqual(start.hostname, "id.example.invalid")
         self.assertEqual(query["response_type"], ["id_token token"])
         authentik = SignedAuthentikCallback(provider)
-        callback = "/auth_oauth/signin?" + urlencode(authentik.params("browser-token", state=query["state"][0]))
+        callback = "/auth_oauth/signin?" + urlencode(authentik.params("browser-token", query["state"][0]))
         userinfo = {"sub": "staff", "email": user.login, "nonce": query["nonce"][0]}
 
         with (

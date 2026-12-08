@@ -63,7 +63,7 @@ files without starting Odoo.
   A product's test that drives the callback builds it with
   `SignedAuthentikCallback(provider)` from
   `odoo.addons.authentik_sso.tests.fixtures.id_tokens`:
-  send `params(access_token, state=...)` inside `publishing_keys()`, and keep
+  send `params(access_token, state)` inside `publishing_keys()`, and keep
   the session's nonce in the userinfo the test returns. The provider's
   `auth_endpoint` must be an Authentik `.../application/o/authorize/` address.
   On an Authentik settings apply, `callback_mode` defaults to `provision` for

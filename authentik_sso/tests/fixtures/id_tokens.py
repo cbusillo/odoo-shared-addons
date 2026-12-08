@@ -69,16 +69,19 @@ def application_claims(issuer: str, client_id: str, access_token: str, **changes
     return {**claims, **changes}
 
 
+TEST_APPLICATION_SLUG = "odoo-tests"
+
+
 class SignedAuthentikCallback:
-    def __init__(self, provider: "odoo.model.auth_oauth_provider", application: str = "odoo-tests") -> None:
-        self.issuer = f"{authentik_issuer_prefix(provider.auth_endpoint or '')}{application}/"
+    def __init__(self, provider: "odoo.model.auth_oauth_provider") -> None:
+        self.issuer = f"{authentik_issuer_prefix(provider.auth_endpoint or '')}{TEST_APPLICATION_SLUG}/"
         self.client_id = provider.client_id or ""
-        self.signer = AuthentikSigner(f"{application}-key")
+        self.signer = AuthentikSigner(f"{TEST_APPLICATION_SLUG}-key")
         self._users_class = type(provider.env["res.users"])
 
-    def params(self, access_token: str, **params: str) -> dict[str, str]:
+    def params(self, access_token: str, state: str) -> dict[str, str]:
         id_token = self.signer.id_token(application_claims(self.issuer, self.client_id, access_token))
-        return {**params, "access_token": access_token, "id_token": id_token}
+        return {"state": state, "access_token": access_token, "id_token": id_token}
 
     @contextmanager
     def publishing_keys(self) -> Iterator[None]:

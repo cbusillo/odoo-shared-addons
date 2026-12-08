@@ -60,6 +60,12 @@ files without starting Odoo.
   for the same access token. Set an RSA signing key on the Odoo application's
   provider in Authentik before upgrading: without one, Odoo refuses every
   Authentik sign-in and logs an error naming the application.
+  A product's test that drives the callback builds it with
+  `SignedAuthentikCallback(provider)` from
+  `odoo.addons.authentik_sso.tests.fixtures.id_tokens`:
+  send `params(access_token, state)` inside `publishing_keys()`, and keep
+  the session's nonce in the userinfo the test returns. The provider's
+  `auth_endpoint` must be an Authentik `.../application/o/authorize/` address.
   On an Authentik settings apply, `callback_mode` defaults to `provision` for
   signup and group mapping. Portal requires an explicit group claim mapping
   whose only direct or implied user type is Portal. These accounts use Odoo's

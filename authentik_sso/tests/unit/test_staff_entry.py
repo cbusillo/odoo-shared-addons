@@ -76,7 +76,7 @@ class TestStaffEntry(HttpCase):
             {"name": "Browser Staff", "login": "browser.staff@example.test", "oauth_provider_id": provider.id, "oauth_uid": "staff"}
         )
         start = urlsplit(self.url_open("/authentik/login", allow_redirects=False).headers["Location"])
-        query = parse_qs(start.query)
+        query: dict[str, list[str]] = parse_qs(start.query)
         self.assertEqual(start.hostname, "id.example.invalid")
         self.assertEqual(query["response_type"], ["id_token token"])
         authentik = SignedAuthentikCallback(provider)

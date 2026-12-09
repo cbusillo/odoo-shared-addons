@@ -140,23 +140,12 @@ class PrintNodeRouting(models.AbstractModel):
             )
         return preference.printer_id
 
-    def _printer_settings(
+    def _driver_settings(
         self, paperformat: "odoo.model.report_paperformat", printer: "odoo.model.printnode_printer"
-    ) -> "odoo.model.printnode_preference":
-        width, height = physical_size(paperformat)
-        return (
-            self.env["printnode.preference"]
-            .sudo()
-            .search(
-                [
-                    ("user_id", "=", self.env.uid),
-                    ("width", "=", width),
-                    ("height", "=", height),
-                    ("printer_id", "=", printer.id),
-                ],
-                limit=1,
-            )
-        )
+    ) -> tuple[int, str] | None:
+        printer = printer.sudo()
+        driver_paper = printer._driver_paper_for(physical_size(paperformat))
+        return (printer.printer_dpi, driver_paper) if driver_paper else None
 
     def _preflight(
         self, paperformat: "odoo.model.report_paperformat", content_type: str, driver_paper: str | None = None

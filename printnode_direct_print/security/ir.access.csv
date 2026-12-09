@@ -3,3 +3,6 @@ preference_user,Personal printers,model_printnode_preference,base.group_user,cru
 preference_admin,Manage printers,model_printnode_preference,base.group_system,crud,
 printer_user,Discovered printers,model_printnode_printer,base.group_user,r,
 direct_report_user,Opted-in printer report metadata,base.model_ir_actions_report,base.group_user,r,"[('printnode_direct', '=', True)]"
+printer_admin,Printer settings,model_printnode_printer,base.group_system,ru,
+printer_paper_user,Printer driver papers,model_printnode_printer_paper,base.group_user,r,
+printer_paper_admin,Manage printer driver papers,model_printnode_printer_paper,base.group_system,crud,

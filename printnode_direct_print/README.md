@@ -2,7 +2,8 @@
 
 Each person chooses one printer for each physical paper size in **My printers**
 in the user menu. **Find printers** explicitly refreshes the list of discovered
-printers; opening settings does not contact PrintNode. Saved choices remain
+printers and says how many it found; the person then adds a choice with **New**.
+Opening settings does not contact PrintNode. Saved choices remain
 visible when a printer is removed or disconnected. Settings administrators can
 help through **Settings → Personal printers**. Other people cannot read or change
 someone's defaults.

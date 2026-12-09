@@ -116,9 +116,6 @@ class PrintNodeRouting(models.AbstractModel):
         return PrintNodeClient(key)
 
     def _resolve_printer(self, paperformat: "odoo.model.report_paperformat") -> "odoo.model.printnode_printer":
-        return self._resolve_preference(paperformat).printer_id
-
-    def _resolve_preference(self, paperformat: "odoo.model.report_paperformat") -> "odoo.model.printnode_preference":
         self._check_actor()
         width, height = physical_size(paperformat)
         preference = (
@@ -141,7 +138,25 @@ class PrintNodeRouting(models.AbstractModel):
                     height=f"{height / 10:g}",
                 )
             )
-        return preference
+        return preference.printer_id
+
+    def _printer_settings(
+        self, paperformat: "odoo.model.report_paperformat", printer: "odoo.model.printnode_printer"
+    ) -> "odoo.model.printnode_preference":
+        width, height = physical_size(paperformat)
+        return (
+            self.env["printnode.preference"]
+            .sudo()
+            .search(
+                [
+                    ("user_id", "=", self.env.uid),
+                    ("width", "=", width),
+                    ("height", "=", height),
+                    ("printer_id", "=", printer.id),
+                ],
+                limit=1,
+            )
+        )
 
     def _preflight(
         self, paperformat: "odoo.model.report_paperformat", content_type: str, driver_paper: str | None = None

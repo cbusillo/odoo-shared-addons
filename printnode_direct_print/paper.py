@@ -49,6 +49,7 @@ def placement_on_paper(
 def pdf_on_driver_paper(pdf: bytes, paper_width: float, paper_length: float, dpi: int) -> bytes:
     writer = PdfWriter()
     for page in PdfReader(io.BytesIO(pdf)).pages:
+        page.transfer_rotation_to_content()
         box = page.mediabox
         origin = (float(box.left), float(box.bottom))
         placement = placement_on_paper(float(box.width), float(box.height), paper_width, paper_length, dpi, origin)

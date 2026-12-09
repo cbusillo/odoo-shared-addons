@@ -38,7 +38,9 @@ With both set, a report printed to that choice renders with
 printer dots. The PDF is then placed unscaled on the driver paper's exact
 page, turned a quarter turn when the label and the paper run different ways,
 with its top-left corner on a whole dot. The job asks for that paper with
-`fit_to_page=False`. Without them, and for Download PDF, the PDF is unchanged.
+`fit_to_page=False`. Settings apply only when `_resolve_printer` picks that
+choice's printer, and not to reports that save their PDF as an attachment.
+Without them, and for Download PDF, the PDF is unchanged.
 
 ## Integration
 

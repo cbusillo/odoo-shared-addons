@@ -481,6 +481,23 @@ class TestRouting(TransactionCase):
         self.assertNotIn(routing.BATCH_KEY, self.cr.postcommit.data)
         self.client.submit.assert_not_called()
 
+    def _print_fixture_bytes(self) -> tuple[transport.PreparedPrint, Mock]:
+        report = self.report.with_user(self.people[0])
+        self.cr.postcommit.data.clear()
+        with patch.object(type(report), "_render_qweb_pdf", return_value=(b"%PDF-fixture", "pdf")) as render:
+            report.printnode_print([self.people[0].partner_id.id])
+        return self.cr.postcommit.data[routing.BATCH_KEY][-1], render
+
+    def test_printer_settings_skip_other_routed_printers_and_saved_attachments(self) -> None:
+        self.preference.write({"driver_paper": "w71h142", "printer_dpi": ZEBRA_DPI})
+        with patch.object(type(self.service), "_resolve_printer", Mock(return_value=self.printers[1])):
+            routed_elsewhere = self._print_fixture_bytes()
+        self.report.attachment = "'saved.pdf'"
+        saved_attachment = self._print_fixture_bytes()
+        for job, render in (routed_elsewhere, saved_attachment):
+            self.assertEqual((job.content, job.paper), (b"%PDF-fixture", "fixture-paper"))
+            self.assertNotIn("printnode_dpi", render.call_args.args[0].env.context)
+
     def test_driver_paper_placement_keeps_the_label_on_whole_printer_dots(self) -> None:
         dot = 72 / ZEBRA_DPI
         for width, height, paper_width, paper_length in ((289.13, 161.57, 162, 288), (161.57, 289.13, 162, 288)):

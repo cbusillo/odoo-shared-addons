@@ -2,7 +2,8 @@ from odoo import api, fields, models
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.fields import Domain
 
-from ..transport import Rejected, Unconfirmed
+from ..paper import cups_paper_size, paper_points
+from ..transport import PAPER_TOLERANCE_TENTHS_MM, Rejected, Unconfirmed
 
 
 def physical_size(paperformat: "odoo.model.report_paperformat") -> tuple[int, int]:
@@ -105,6 +106,13 @@ class PrintNodePreference(models.Model):
     width = fields.Integer(compute="_compute_size", store=True)
     height = fields.Integer(compute="_compute_size", store=True)
     printer_id = fields.Many2one("printnode.printer", required=True, ondelete="restrict", string="Printer")
+    printer_dpi = fields.Integer(
+        "Printer DPI", help="Dots per inch of the printhead, such as 203. Set it with Driver paper to print labels dot for dot."
+    )
+    driver_paper = fields.Char(
+        help="The printer driver's paper name for this size, such as w162h288. Its first number runs across the printhead."
+    )
+    driver_paper_label = fields.Char(compute="_compute_driver_paper_label", string="Driver paper size")
     _user_size_uniq = models.Constraint("unique(user_id, width, height)", "You already have a printer for this paper size.")
 
     @api.model
@@ -132,6 +140,42 @@ class PrintNodePreference(models.Model):
             if preference.paperformat_id.format not in (False, "custom"):
                 label = f"{preference.paperformat_id.format} ({label})"
             preference.size_label = label
+
+    @api.depends("driver_paper")
+    def _compute_driver_paper_label(self) -> None:
+        for preference in self:
+            points = paper_points(preference.driver_paper or "")
+            if not points:
+                preference.driver_paper_label = False
+                continue
+            across, along = (f"{length * 25.4 / 72:.1f}" for length in points)
+            preference.driver_paper_label = self.env._(
+                "%(across)s mm across × %(along)s mm along the feed", across=across, along=along
+            )
+
+    @api.constrains("printer_dpi", "driver_paper", "width", "height")
+    def _check_printer_settings(self) -> None:
+        for preference in self:
+            if bool(preference.printer_dpi) != bool(preference.driver_paper):
+                raise ValidationError(self.env._("Set both Printer DPI and Driver paper, or neither."))
+            if not preference.driver_paper:
+                continue
+            if preference.printer_dpi < 0:
+                raise ValidationError(self.env._("Printer DPI must be a positive number."))
+            size = cups_paper_size(preference.driver_paper)
+            if size is None:
+                raise ValidationError(self.env._("Driver paper must be a driver paper name such as w162h288 or custom_label_4x2in."))
+            if (
+                max(abs(a - b) for a, b in zip(sorted(size), (preference.width, preference.height), strict=True))
+                > PAPER_TOLERANCE_TENTHS_MM
+            ):
+                raise ValidationError(
+                    self.env._("Driver paper %(paper)s is not %(size)s.", paper=preference.driver_paper, size=preference.size_label)
+                )
+
+    def _prints_for_driver_paper(self) -> bool:
+        self.ensure_one()
+        return bool(self.printer_dpi and self.driver_paper)
 
     def _check_owners(self, user_ids: list[int]) -> None:
         if not self.env.user.has_group("base.group_system") and any(user_id != self.env.uid for user_id in user_ids):

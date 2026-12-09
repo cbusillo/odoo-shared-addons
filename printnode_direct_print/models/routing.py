@@ -1,5 +1,4 @@
 import logging
-import re
 from collections import defaultdict
 from uuid import uuid4
 
@@ -7,26 +6,12 @@ from odoo import SUPERUSER_ID, api, models
 from odoo.exceptions import AccessError, UserError
 from odoo.http import request
 
+from ..paper import cups_paper_size
 from ..transport import PAPER_TOLERANCE_TENTHS_MM, PreparedPrint, PrintNodeClient, PrintOutcome, Rejected, Unconfirmed, dispatch
 from .printers import physical_size
 
 _logger = logging.getLogger(__name__)
 BATCH_KEY = "printnode_direct_print.batch"
-CUPS_POINTS_PAPER = re.compile(r"w(\d+)h(\d+)")
-PWG_MEDIA_PAPER = re.compile(r"[a-z0-9]+_[^_]*_(\d+(?:\.\d+)?)x(\d+(?:\.\d+)?)(in|mm)")
-TENTHS_MM_PER_UNIT = {"pt": 254 / 72, "in": 254, "mm": 10}
-
-
-def cups_paper_size(name: str) -> tuple[int, int] | None:
-    """Read a size from a standard CUPS PPD name (w162h288, in points) or a PWG media name (custom_label_4x2in)."""
-    if points := CUPS_POINTS_PAPER.fullmatch(name):
-        width, height, unit = *points.groups(), "pt"
-    elif media := PWG_MEDIA_PAPER.fullmatch(name):
-        width, height, unit = media.groups()
-    else:
-        return None
-    scale = TENTHS_MM_PER_UNIT[unit]
-    return round(float(width) * scale), round(float(height) * scale)
 
 
 def take_committed_batch(registry: object, jobs: list[PreparedPrint]) -> list[PreparedPrint]:
@@ -131,6 +116,9 @@ class PrintNodeRouting(models.AbstractModel):
         return PrintNodeClient(key)
 
     def _resolve_printer(self, paperformat: "odoo.model.report_paperformat") -> "odoo.model.printnode_printer":
+        return self._resolve_preference(paperformat).printer_id
+
+    def _resolve_preference(self, paperformat: "odoo.model.report_paperformat") -> "odoo.model.printnode_preference":
         self._check_actor()
         width, height = physical_size(paperformat)
         preference = (
@@ -153,9 +141,11 @@ class PrintNodeRouting(models.AbstractModel):
                     height=f"{height / 10:g}",
                 )
             )
-        return preference.printer_id
+        return preference
 
-    def _preflight(self, paperformat: "odoo.model.report_paperformat", content_type: str) -> tuple[dict, str | None]:
+    def _preflight(
+        self, paperformat: "odoo.model.report_paperformat", content_type: str, driver_paper: str | None = None
+    ) -> tuple[dict, str | None]:
         selected = self._resolve_printer(paperformat)
         printers = self.env.cr.postcommit.data.setdefault("printnode_direct_print.printers", {})
         try:
@@ -170,8 +160,21 @@ class PrintNodeRouting(models.AbstractModel):
             ) from error
         if printer.get("state") != "online" or printer.get("computer", {}).get("state") != "connected":
             raise UserError(self.env._("%(printer)s is offline. Nothing was submitted.", printer=selected.name))
+        if driver_paper:
+            return printer, self._offered_paper(printer, driver_paper)
         paper = self._matching_paper(printer, paperformat) if content_type == "pdf" else None
         return printer, paper
+
+    def _offered_paper(self, printer: dict, name: str) -> str:
+        if name not in ((printer.get("capabilities") or {}).get("papers") or {}):
+            raise UserError(
+                self.env._(
+                    "%(printer)s no longer offers driver paper %(paper)s. Nothing was submitted. Check My printers.",
+                    printer=printer["name"],
+                    paper=name,
+                )
+            )
+        return name
 
     def _matching_paper(self, printer: dict, paperformat: "odoo.model.report_paperformat") -> str:
         size = physical_size(paperformat)
@@ -199,7 +202,14 @@ class PrintNodeRouting(models.AbstractModel):
         )
 
     def _prepare_print(
-        self, content: bytes, paperformat: "odoo.model.report_paperformat", *, content_type: str, title: str, quantity: int = 1
+        self,
+        content: bytes,
+        paperformat: "odoo.model.report_paperformat",
+        *,
+        content_type: str,
+        title: str,
+        quantity: int = 1,
+        driver_paper: str | None = None,
     ) -> dict:
         if content_type not in ("pdf", "raw") or not isinstance(content, bytes) or not content:
             raise UserError(self.env._("Printing needs nonempty PDF or raw document bytes and an explicit content type."))
@@ -209,7 +219,7 @@ class PrintNodeRouting(models.AbstractModel):
             raise UserError(self.env._("The rendered document is not a PDF. Nothing was submitted."))
         if content_type == "raw" and content.startswith(b"%PDF-"):
             raise UserError(self.env._("PDF documents must use PDF transport. Nothing was submitted."))
-        printer, paper = self._preflight(paperformat, content_type)
+        printer, paper = self._preflight(paperformat, content_type, driver_paper)
         marker = self.env["bus.bus"].sudo().create({"channel": f"printnode_direct_print.{uuid4().hex}", "message": "{}"})
         job = PreparedPrint(self.env.uid, printer["id"], printer["name"], title, content, content_type, quantity, paper, marker.id)
         callbacks = self.env.cr.postcommit

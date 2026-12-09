@@ -23,6 +23,23 @@ be deleted. The stored physical key changes when the person chooses a size;
 editing a report's declaration to another size requires choosing that new stock
 in My printers rather than silently moving the old default.
 
+### Printing dot for dot
+
+A My printers choice can also hold **Driver paper** and **Printer DPI**, set
+together or not at all. Driver paper is the printer driver's own paper name
+for that size, such as `w162h288`. Its first number is the width across the
+printhead and its second the length along the feed, so the name carries the
+driver's orientation. The form shows that reading. PrintNode often reports
+neither sizes nor DPI for label drivers, so a person enters both; the driver
+paper must be one the printer still offers when printing.
+
+With both set, a report printed to that choice renders with
+`printnode_dpi` in its context so the report can place barcodes on whole
+printer dots. The PDF is then placed unscaled on the driver paper's exact
+page, turned a quarter turn when the label and the paper run different ways,
+with its top-left corner on a whole dot. The job asks for that paper with
+`fit_to_page=False`. Without them, and for Download PDF, the PDF is unchanged.
+
 ## Integration
 
 This branch targets **Odoo 20**. Consumers on Odoo 19 need a qualified compatible

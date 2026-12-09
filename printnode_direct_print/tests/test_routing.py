@@ -13,6 +13,9 @@ from odoo.tools.pdf import PdfReader
 from .. import transport
 from ..models import routing
 from ..models.printers import physical_size
+from ..paper import placement_on_paper
+
+ZEBRA_DPI = 203
 
 
 @tagged("post_install", "-at_install")
@@ -378,7 +381,7 @@ class TestRouting(TransactionCase):
         self.assertEqual(authorized.env.context["active_model"], report.model)
         self.assertNotIn("arbitrary", authorized.env.context)
 
-    def test_native_pdf_rendering_prepares_label_and_named_letter(self) -> None:
+    def _use_native_template(self) -> None:
         view = self.env["ir.ui.view"].create(
             {
                 "name": "Print fixture",
@@ -395,6 +398,18 @@ class TestRouting(TransactionCase):
             }
         )
         self.report.report_name = "printnode_direct_print.fixture_report_template"
+
+    def _print_native(self) -> transport.PreparedPrint:
+        report = self.report.with_user(self.people[0]).with_context(force_report_rendering=True)
+        self.assertEqual(report.printnode_print([self.people[0].partner_id.id])["state"], "prepared")
+        return self.cr.postcommit.data[routing.BATCH_KEY][-1]
+
+    def _download_native(self) -> bytes:
+        report = self.report.with_user(self.people[0]).with_context(force_report_rendering=True)
+        return report._render_qweb_pdf(report, res_ids=[self.people[0].partner_id.id])[0]
+
+    def test_native_pdf_rendering_prepares_label_and_named_letter(self) -> None:
+        self._use_native_template()
         self.env["printnode.preference"].with_user(self.people[0]).create(
             {
                 "paperformat_id": self.letter.id,
@@ -421,6 +436,75 @@ class TestRouting(TransactionCase):
                 for measured, expected in zip(actual, size, strict=True):
                     self.assertAlmostEqual(measured, expected / 10, delta=0.5)
         self.client.submit.assert_not_called()
+
+    def test_without_printer_settings_print_and_download_keep_todays_pdf(self) -> None:
+        self._use_native_template()
+        with self.allow_pdf_render():
+            download = PdfReader(BytesIO(self._download_native())).pages
+            printed = PdfReader(BytesIO(self._print_native().content)).pages
+            self.preference.write({"driver_paper": "w71h142", "printer_dpi": ZEBRA_DPI})
+            download_with_settings = PdfReader(BytesIO(self._download_native())).pages
+        for pages in (printed, download_with_settings):
+            self.assertEqual(
+                [(page.mediabox, page.get_contents().get_data()) for page in pages],
+                [(page.mediabox, page.get_contents().get_data()) for page in download],
+            )
+
+    def test_printer_settings_print_on_the_driver_paper_turned_without_scaling(self) -> None:
+        self._use_native_template()
+        self.preference.write({"driver_paper": "w71h142", "printer_dpi": ZEBRA_DPI})
+        self.client.printer.return_value = {
+            **self.live_printer,
+            "capabilities": {"papers": {"w71h142": [None, None], "fixture-paper": physical_size(self.paper)}},
+        }
+        name = self.people[0].partner_id.name
+        with self.allow_pdf_render():
+            job = self._print_native()
+            download = PdfReader(BytesIO(self._download_native())).pages[0]
+        (page,) = PdfReader(BytesIO(job.content)).pages
+        self.assertEqual(job.paper, "w71h142")
+        self.assertEqual((float(page.mediabox.width), float(page.mediabox.height)), (71, 142))
+        self.assertNotIn(name, page.extract_text(orientations=(0,)))
+        self.assertIn(name, page.extract_text(orientations=(90, 270)))
+        self.assertIn(name, download.extract_text(orientations=(0,)))
+        self.client.printer.return_value = {
+            **self.live_printer,
+            "capabilities": {"papers": {"fixture-paper": physical_size(self.paper)}},
+        }
+        self.cr.postcommit.data.clear()
+        with self.allow_pdf_render(), self.assertRaises(UserError):
+            self._print_native()
+        self.assertNotIn(routing.BATCH_KEY, self.cr.postcommit.data)
+        self.client.submit.assert_not_called()
+
+    def test_driver_paper_placement_keeps_the_label_on_whole_printer_dots(self) -> None:
+        dot = 72 / ZEBRA_DPI
+        for width, height, paper_width, paper_length in ((289.13, 161.57, 162, 288), (161.57, 289.13, 162, 288)):
+            with self.subTest(width=width, height=height):
+                placement = placement_on_paper(width, height, paper_width, paper_length, ZEBRA_DPI)
+                corners = [placement.apply_on(point) for point in ((0, 0), (0, height), (width, 0), (width, height))]
+                left = min(x for x, _y in corners)
+                top = paper_length - max(y for _x, y in corners)
+                placed = (max(x for x, _y in corners) - left, paper_length - top - min(y for _x, y in corners))
+                self.assertEqual(sorted(round(length, 6) for length in placed), sorted((round(width, 6), round(height, 6))))
+                self.assertEqual(placed[0] > placed[1], paper_width > paper_length)
+                label_top_left = placement.apply_on((0, height))
+                for offset in (label_top_left[0], paper_length - label_top_left[1]):
+                    self.assertAlmostEqual(offset / dot, round(offset / dot), places=6)
+                self.assertLessEqual(abs(left - (paper_width - placed[0]) / 2), dot)
+                self.assertLessEqual(abs(top - (paper_length - placed[1]) / 2), dot)
+
+    def test_printer_settings_need_both_values_and_a_driver_paper_of_this_size(self) -> None:
+        for values in (
+            {"driver_paper": "w71h142"},
+            {"printer_dpi": ZEBRA_DPI},
+            {"driver_paper": "Letter", "printer_dpi": ZEBRA_DPI},
+            {"driver_paper": "w162h288", "printer_dpi": ZEBRA_DPI},
+        ):
+            with self.subTest(values=values), self.assertRaises(ValidationError), self.cr.savepoint():
+                self.preference.write(values)
+        self.preference.write({"driver_paper": "w142h71", "printer_dpi": ZEBRA_DPI})
+        self.assertEqual(self.preference.driver_paper_label, "50.1 mm across × 25.0 mm along the feed")
 
     def test_native_notification_preserves_mixed_results_in_one_warning(self) -> None:
         self._prepare()

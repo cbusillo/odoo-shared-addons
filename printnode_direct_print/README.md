@@ -86,9 +86,9 @@ location behavior can extend it without changing callers or preference keys.
 
 Preflight requires the chosen printer and computer to be online. PDF jobs select
 the closest live driver paper within `PAPER_TOLERANCE_TENTHS_MM` on each sorted
-dimension, preferring exact matches, and send `fit_to_page=False`. When CUPS
-advertises a recognized 4×2 or 2.25×1.25 paper name with both dimensions missing,
-the matcher uses that stock size. Matching measured sizes take precedence.
+dimension, preferring exact matches, and send `fit_to_page=False`. When a CUPS
+paper has both dimensions missing, the matcher reads its size from the name:
+`w162h288` in points (Zebra's driver) or `custom_4x2in_4x2in`. Matching measured sizes take precedence.
 Raw jobs skip PDF media capabilities/options; their template owns geometry and
 embedded quantities.
 PDF bytes cannot use raw transport. PDF copies use one job's `qty`; raw quantity

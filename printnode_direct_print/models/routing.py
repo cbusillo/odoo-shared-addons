@@ -1,4 +1,5 @@
 import logging
+import re
 from collections import defaultdict
 from uuid import uuid4
 
@@ -11,11 +12,21 @@ from .printers import physical_size
 
 _logger = logging.getLogger(__name__)
 BATCH_KEY = "printnode_direct_print.batch"
-CUPS_PAPER_SIZE_TENTHS_MM = {
-    "w162h90": (318, 572),
-    "w288h144": (508, 1016),
-    "custom_4x2in_4x2in": (508, 1016),
-}
+CUPS_POINTS_PAPER = re.compile(r"w(\d+)h(\d+)")
+CUPS_CUSTOM_PAPER = re.compile(r"custom_(\d+(?:\.\d+)?)x(\d+(?:\.\d+)?)(in|mm)_.*")
+TENTHS_MM_PER_UNIT = {"pt": 254 / 72, "in": 254, "mm": 10}
+
+
+def cups_paper_size(name: str) -> tuple[int, int] | None:
+    """Read a size from a CUPS paper name such as Zebra's w162h288 (points) or custom_4x2in_4x2in."""
+    if points := CUPS_POINTS_PAPER.fullmatch(name):
+        width, height, unit = *points.groups(), "pt"
+    elif custom := CUPS_CUSTOM_PAPER.fullmatch(name):
+        width, height, unit = custom.groups()
+    else:
+        return None
+    scale = TENTHS_MM_PER_UNIT[unit]
+    return round(float(width) * scale), round(float(height) * scale)
 
 
 def take_committed_batch(registry: object, jobs: list[PreparedPrint]) -> list[PreparedPrint]:
@@ -167,9 +178,10 @@ class PrintNodeRouting(models.AbstractModel):
         papers = (printer.get("capabilities") or {}).get("papers") or {}
         matches = []
         for name, dimensions in papers.items():
-            inferred = name in CUPS_PAPER_SIZE_TENTHS_MM and (dimensions is None or dimensions == [None, None])
+            named_size = cups_paper_size(name)
+            inferred = named_size is not None and (dimensions is None or dimensions == [None, None])
             if inferred:
-                dimensions = CUPS_PAPER_SIZE_TENTHS_MM[name]
+                dimensions = named_size
             if not dimensions or len(dimensions) != 2 or not all(dimensions):
                 continue
             difference = max(abs(a - b) for a, b in zip(sorted(dimensions), size, strict=True))

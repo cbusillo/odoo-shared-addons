@@ -1,8 +1,10 @@
 from odoo import api, fields, models
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.fields import Domain
+from odoo.tools.misc import clean_context
 
-from ..transport import Rejected, Unconfirmed
+from ..paper import cups_paper_size, paper_points
+from ..transport import PAPER_TOLERANCE_TENTHS_MM, Rejected, Unconfirmed
 
 
 def physical_size(paperformat: "odoo.model.report_paperformat") -> tuple[int, int]:
@@ -49,7 +51,22 @@ class PrintNodePrinter(models.Model):
 
     name = fields.Char(required=True)
     external_id = fields.Integer(required=True)
+    printer_dpi = fields.Integer(
+        "Printer DPI", help="Dots per inch of the printhead, such as 203. With a driver paper, labels print dot for dot."
+    )
+    paper_ids = fields.One2many("printnode.printer.paper", "printer_id", string="Driver papers")
     _external_uniq = models.Constraint("unique(external_id)", "This printer is already listed.")
+    _positive_dpi = models.Constraint("CHECK(printer_dpi >= 0)", "Printer DPI must be a positive number.")
+
+    def _driver_paper_for(self, size: tuple[int, int]) -> str | None:
+        self.ensure_one()
+        if not self.printer_dpi:
+            return None
+        candidates = [
+            (max(abs(a - b) for a, b in zip((paper.width, paper.height), size, strict=True)), paper.name) for paper in self.paper_ids
+        ]
+        difference, name = min(candidates, default=(None, None))
+        return name if difference is not None and difference <= PAPER_TOLERANCE_TENTHS_MM else None
 
     @api.model
     def action_discover(self) -> dict:
@@ -61,7 +78,7 @@ class PrintNodePrinter(models.Model):
             raise UserError(
                 self.env._("Printer discovery failed. Your saved choices are unchanged; try discovery later.")
             ) from error
-        catalog = self.sudo()
+        catalog = self.sudo().with_context(clean_context(self.env.context))
         for printer in printers:
             name = f"{printer['name']} on {printer['computer']['name']}"
             existing = catalog.search([("external_id", "=", printer["id"])], limit=1)
@@ -85,6 +102,44 @@ class PrintNodePrinter(models.Model):
                 "next": {"type": "ir.actions.client", "tag": "reload"},
             },
         }
+
+
+class PrintNodePrinterPaper(models.Model):
+    _name = "printnode.printer.paper"
+    _description = "Printer driver paper"
+
+    printer_id = fields.Many2one("printnode.printer", required=True, ondelete="cascade")
+    name = fields.Char(
+        "Driver paper",
+        required=True,
+        help="The printer driver's paper name for one label stock, such as w162h288. Its first number runs across the printhead.",
+    )
+    width = fields.Integer(compute="_compute_size", store=True)
+    height = fields.Integer(compute="_compute_size", store=True)
+    size_label = fields.Char(compute="_compute_size_label", string="Size")
+    _printer_size_uniq = models.Constraint(
+        "unique(printer_id, width, height)", "This printer already has a driver paper for that size."
+    )
+
+    @api.depends("name")
+    def _compute_size(self) -> None:
+        for paper in self:
+            paper.width, paper.height = sorted(cups_paper_size(paper.name or "") or (0, 0))
+
+    @api.depends("name")
+    def _compute_size_label(self) -> None:
+        for paper in self:
+            points = paper_points(paper.name or "")
+            if not points:
+                paper.size_label = False
+                continue
+            across, along = (f"{length * 25.4 / 72:.1f}" for length in points)
+            paper.size_label = self.env._("%(across)s mm across × %(along)s mm along the feed", across=across, along=along)
+
+    @api.constrains("name")
+    def _check_name(self) -> None:
+        if any(cups_paper_size(paper.name) is None for paper in self):
+            raise ValidationError(self.env._("Enter a driver paper name such as w162h288 or custom_label_4x2in."))
 
 
 class PrintNodePreference(models.Model):

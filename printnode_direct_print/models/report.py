@@ -3,6 +3,8 @@ from typing import NamedTuple
 from odoo import fields, models
 from odoo.exceptions import AccessError, UserError
 
+from ..paper import paper_points, pdf_on_driver_paper
+
 
 class AuthorizedPrint(NamedTuple):
     report: "odoo.model.ir_actions_report"
@@ -71,8 +73,16 @@ class IrActionsReport(models.Model):
         report, record_ids, report_data = self._authorized_print(res_ids, data)
         routing = report.env["printnode.routing"]
         paper = report.get_paperformat()
-        pdf, _report_type = report._render_qweb_pdf(report, res_ids=record_ids, data=report_data)
-        return routing._prepare_print(pdf, paper, content_type="pdf", title=report.name, quantity=quantity)
+        settings = routing._driver_settings(paper, routing._resolve_printer(paper))
+        if report.sudo().attachment or not settings:
+            pdf, _report_type = report._render_qweb_pdf(report, res_ids=record_ids, data=report_data)
+            return routing._prepare_print(pdf, paper, content_type="pdf", title=report.name, quantity=quantity)
+        dpi, driver_paper = settings
+        pdf, _report_type = report.with_context(printnode_dpi=dpi)._render_qweb_pdf(report, res_ids=record_ids, data=report_data)
+        pdf = pdf_on_driver_paper(pdf, *paper_points(driver_paper), dpi)
+        return routing._prepare_print(
+            pdf, paper, content_type="pdf", title=report.name, quantity=quantity, driver_paper=driver_paper
+        )
 
     def printnode_print(self, res_ids: list[int] | None = None, data: dict | None = None) -> dict:
         return self._prepare_report_print(res_ids, data)

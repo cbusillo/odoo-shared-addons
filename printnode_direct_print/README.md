@@ -23,6 +23,29 @@ be deleted. The stored physical key changes when the person chooses a size;
 editing a report's declaration to another size requires choosing that new stock
 in My printers rather than silently moving the old default.
 
+### Printing dot for dot
+
+Each discovered printer can hold its **Printer DPI** and a short list of
+**Driver papers**, one per label stock it takes, under Settings → Printers.
+Settings administrators edit them; tenants may grant other managers too.
+A driver paper is the printer driver's own paper name, such as `w162h288`:
+its first number is the width across the printhead and its second the length
+along the feed, so the name carries the driver's orientation. The list shows
+that reading. PrintNode often reports neither sizes nor DPI for label drivers,
+so a person enters both once per printer, and everyone's My printers choice
+uses them. Rediscovery keeps them; a printer on a new PrintNode computer is a
+new record and needs them again.
+
+When a report prints to a printer with a DPI and a driver paper of the
+report's size, it renders with `printnode_dpi` in its context so the report
+can place barcodes on whole printer dots. The PDF is then placed unscaled on
+the driver paper's exact page, turned a quarter turn when the label and the
+paper run different ways, with its top-left corner on a whole dot. The job
+asks for that paper with `fit_to_page=False`, and stops if the printer no
+longer offers it. Settings follow the printer `_resolve_printer` picks and
+skip reports that save their PDF as an attachment. Without them, and for
+Download PDF, the PDF is unchanged.
+
 ## Integration
 
 This branch targets **Odoo 20**. Consumers on Odoo 19 need a qualified compatible

@@ -1,7 +1,7 @@
 import io
 import re
 
-from pypdf import PdfReader, PdfWriter, Transformation
+from pypdf import PdfWriter, Transformation
 
 CUPS_POINTS_PAPER = re.compile(r"w(\d+)h(\d+)")
 PWG_MEDIA_PAPER = re.compile(r"[a-z0-9]+_[^_]*_(\d+(?:\.\d+)?)x(\d+(?:\.\d+)?)(in|mm)")
@@ -48,7 +48,7 @@ def placement_on_paper(
 
 def pdf_on_driver_paper(pdf: bytes, paper_width: float, paper_length: float, dpi: int) -> bytes:
     writer = PdfWriter()
-    for page in PdfReader(io.BytesIO(pdf)).pages:
+    for page in PdfWriter(clone_from=io.BytesIO(pdf)).pages:
         page.transfer_rotation_to_content()
         box = page.mediabox
         origin = (float(box.left), float(box.bottom))

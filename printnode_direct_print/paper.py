@@ -33,22 +33,25 @@ def whole_dots(length: float, dpi: int) -> float:
     return round(length / dot) * dot
 
 
-def placement_on_paper(width: float, height: float, paper_width: float, paper_length: float, dpi: int) -> Transformation:
+def placement_on_paper(
+    width: float, height: float, paper_width: float, paper_length: float, dpi: int, origin: tuple[float, float] = (0, 0)
+) -> Transformation:
+    at_origin = Transformation().translate(-origin[0], -origin[1])
     if (width > height) == (paper_width > paper_length):
         left = whole_dots((paper_width - width) / 2, dpi)
         top = whole_dots((paper_length - height) / 2, dpi)
-        return Transformation().translate(left, paper_length - top - height)
+        return at_origin.translate(left, paper_length - top - height)
     right = whole_dots((paper_width + height) / 2, dpi)
     top = whole_dots((paper_length - width) / 2, dpi)
-    return Transformation().rotate(-90).translate(right - height, paper_length - top)
+    return at_origin.rotate(-90).translate(right - height, paper_length - top)
 
 
 def pdf_on_driver_paper(pdf: bytes, paper_width: float, paper_length: float, dpi: int) -> bytes:
     writer = PdfWriter()
     for page in PdfReader(io.BytesIO(pdf)).pages:
         box = page.mediabox
-        page.add_transformation(Transformation().translate(-float(box.left), -float(box.bottom)))
-        placement = placement_on_paper(float(box.width), float(box.height), paper_width, paper_length, dpi)
+        origin = (float(box.left), float(box.bottom))
+        placement = placement_on_paper(float(box.width), float(box.height), paper_width, paper_length, dpi, origin)
         writer.add_blank_page(paper_width, paper_length).merge_transformed_page(page, placement)
     output = io.BytesIO()
     writer.write(output)

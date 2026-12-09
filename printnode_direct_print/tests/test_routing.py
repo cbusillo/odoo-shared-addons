@@ -9,6 +9,7 @@ from odoo.addons.bus.tools.notifications import json_dump
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import TransactionCase, tagged
 from odoo.tools.pdf import PdfReader
+from pypdf.generic import ContentStream
 
 from .. import transport
 from ..models import routing
@@ -452,21 +453,24 @@ class TestRouting(TransactionCase):
 
     def test_printer_settings_print_on_the_driver_paper_turned_without_scaling(self) -> None:
         self._use_native_template()
-        self.preference.write({"driver_paper": "w71h142", "printer_dpi": ZEBRA_DPI})
+        with self.allow_pdf_render():
+            download = PdfReader(BytesIO(self._download_native())).pages[0]
+        label_is_wide = download.mediabox.width > download.mediabox.height
+        driver_paper, driver_size = ("w71h142", (71, 142)) if label_is_wide else ("w142h71", (142, 71))
+        self.preference.write({"driver_paper": driver_paper, "printer_dpi": ZEBRA_DPI})
         self.client.printer.return_value = {
             **self.live_printer,
-            "capabilities": {"papers": {"w71h142": [None, None], "fixture-paper": physical_size(self.paper)}},
+            "capabilities": {"papers": {driver_paper: [None, None], "fixture-paper": physical_size(self.paper)}},
         }
-        name = self.people[0].partner_id.name
         with self.allow_pdf_render():
             job = self._print_native()
-            download = PdfReader(BytesIO(self._download_native())).pages[0]
         (page,) = PdfReader(BytesIO(job.content)).pages
-        self.assertEqual(job.paper, "w71h142")
-        self.assertEqual((float(page.mediabox.width), float(page.mediabox.height)), (71, 142))
-        self.assertNotIn(name, page.extract_text(orientations=(0,)))
-        self.assertIn(name, page.extract_text(orientations=(90, 270)))
-        self.assertIn(name, download.extract_text(orientations=(0,)))
+        self.assertEqual(job.paper, driver_paper)
+        self.assertEqual((float(page.mediabox.width), float(page.mediabox.height)), driver_size)
+        placement = next(
+            operands for operands, operator in ContentStream(page.get_contents(), page.pdf).operations if operator == b"cm"
+        )
+        self.assertEqual([round(float(value), 6) for value in placement[:4]], [0, -1, 1, 0])
         self.client.printer.return_value = {
             **self.live_printer,
             "capabilities": {"papers": {"fixture-paper": physical_size(self.paper)}},

@@ -217,7 +217,7 @@ class TestRouting(TransactionCase):
         stocks = (
             (101, 50, {"w288h144": [None, None], "custom_4x2in_4x2in": None}),
             (57, 32, {"w162h90": [None, None]}),
-            (102, 57, {"w162h288": [None, None]}),
+            (102, 57, {"w162h288": [None, None], "custom_shelf_2.25x4in": [None, None]}),
         )
         for width, height, paper_sizes in stocks:
             paper = self.env["report.paperformat"].create(
@@ -234,7 +234,12 @@ class TestRouting(TransactionCase):
                     self.assertEqual(self.service._matching_paper(printer, paper), "measured-paper")
 
             known_name = next(iter(paper_sizes))
-            for papers in [{known_name: [2100, 2970]}, {known_name: [2100, None]}, {"unknown": [None, None]}]:
+            for papers in [
+                {known_name: [2100, 2970]},
+                {known_name: [2100, None]},
+                {"unknown": [None, None]},
+                {"custom_4x2in_100x25mm": [None, None]},
+            ]:
                 with self.subTest(papers=papers), self.assertRaises(UserError):
                     self.service._matching_paper({**self.live_printer, "capabilities": {"papers": papers}}, paper)
 

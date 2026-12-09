@@ -13,16 +13,16 @@ from .printers import physical_size
 _logger = logging.getLogger(__name__)
 BATCH_KEY = "printnode_direct_print.batch"
 CUPS_POINTS_PAPER = re.compile(r"w(\d+)h(\d+)")
-CUPS_CUSTOM_PAPER = re.compile(r"custom_(\d+(?:\.\d+)?)x(\d+(?:\.\d+)?)(in|mm)_.*")
+PWG_MEDIA_PAPER = re.compile(r"[a-z0-9]+_[^_]*_(\d+(?:\.\d+)?)x(\d+(?:\.\d+)?)(in|mm)")
 TENTHS_MM_PER_UNIT = {"pt": 254 / 72, "in": 254, "mm": 10}
 
 
 def cups_paper_size(name: str) -> tuple[int, int] | None:
-    """Read a size from a CUPS paper name such as Zebra's w162h288 (points) or custom_4x2in_4x2in."""
+    """Read a size from a standard CUPS PPD name (w162h288, in points) or a PWG media name (custom_label_4x2in)."""
     if points := CUPS_POINTS_PAPER.fullmatch(name):
         width, height, unit = *points.groups(), "pt"
-    elif custom := CUPS_CUSTOM_PAPER.fullmatch(name):
-        width, height, unit = custom.groups()
+    elif media := PWG_MEDIA_PAPER.fullmatch(name):
+        width, height, unit = media.groups()
     else:
         return None
     scale = TENTHS_MM_PER_UNIT[unit]

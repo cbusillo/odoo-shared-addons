@@ -69,7 +69,22 @@ class PrintNodePrinter(models.Model):
                 existing.name = name
             else:
                 catalog.create({"external_id": printer["id"], "name": name})
-        return {"type": "ir.actions.client", "tag": "reload"}
+        if printers:
+            message = self.env._(
+                "Found %(count)s printers. Click New to choose one for each paper size you print on.", count=len(printers)
+            )
+        else:
+            message = self.env._("No printers found. Check that the PrintNode computer is on and connected.")
+        return {
+            "type": "ir.actions.client",
+            "tag": "display_notification",
+            "params": {
+                "message": message,
+                "type": "success" if printers else "warning",
+                "sticky": not printers,
+                "next": {"type": "ir.actions.client", "tag": "reload"},
+            },
+        }
 
 
 class PrintNodePreference(models.Model):

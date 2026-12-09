@@ -158,8 +158,14 @@ class TestRouting(TransactionCase):
         self.preference.read(["printer_id", "paperformat_id"])
         self.client.printers.assert_not_called()
         self.client.printers.return_value = [self.live_printer]
-        self.env["printnode.printer"].with_user(self.people[0]).action_discover()
+        found = self.env["printnode.printer"].with_user(self.people[0]).action_discover()
         self.assertIn(self.live_printer["computer"]["name"], self.preference.printer_id.name)
+        self.assertEqual(found["params"]["type"], "success")
+        self.assertIn("1", found["params"]["message"])
+        self.client.printers.return_value = []
+        none = self.env["printnode.printer"].with_user(self.people[0]).action_discover()
+        self.assertEqual(none["params"]["type"], "warning")
+        self.assertEqual(none["params"]["next"]["tag"], "reload")
         self.client.printers.side_effect = transport.Unconfirmed()
         with self.assertRaises(UserError):
             self.env["printnode.printer"].with_user(self.people[0]).action_discover()

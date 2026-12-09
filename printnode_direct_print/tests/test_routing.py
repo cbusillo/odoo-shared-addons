@@ -160,6 +160,14 @@ class TestRouting(TransactionCase):
         self.client.printer.assert_not_called()
         self.assertNotIn(routing.BATCH_KEY, self.cr.postcommit.data)
 
+    def test_printer_discovery_ignores_caller_defaults_for_printer_settings(self) -> None:
+        self.client.printers.return_value = [{"id": 4242, "name": "New label", "computer": {"name": "Desk"}}]
+        self.env["printnode.printer"].with_user(self.people[0]).with_context(
+            default_printer_dpi=999, default_paper_ids=[Command.create({"name": "w162h288"})]
+        ).action_discover()
+        printer = self.env["printnode.printer"].search([("external_id", "=", 4242)])
+        self.assertEqual((printer.printer_dpi, printer.paper_ids.ids), (0, []))
+
     def test_printer_discovery_is_explicit_and_keeps_stale_choices(self) -> None:
         self.preference.read(["printer_id", "paperformat_id"])
         self.client.printers.assert_not_called()
@@ -526,6 +534,8 @@ class TestRouting(TransactionCase):
         self.assertEqual(printer.paper_ids.size_label, "50.1 mm across × 25.0 mm along the feed")
         self.assertEqual(printer._driver_paper_for(physical_size(self.paper)), "w142h71")
         self.assertIsNone(printer._driver_paper_for(physical_size(self.letter)))
+        printer.paper_ids = [Command.create({"name": "w140h71"})]
+        self.assertEqual(printer._driver_paper_for(physical_size(self.paper)), "w142h71")
         with self.assertRaises(ValidationError), self.cr.savepoint():
             self.env["printnode.printer.paper"].create({"printer_id": printer.id, "name": "Letter"})
         with self.assertRaises(IntegrityError), mute_logger("odoo.sql_db"), self.cr.savepoint():

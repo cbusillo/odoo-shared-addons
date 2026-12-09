@@ -173,7 +173,7 @@ class PrintNodeRouting(models.AbstractModel):
         if name not in ((printer.get("capabilities") or {}).get("papers") or {}):
             raise UserError(
                 self.env._(
-                    "%(printer)s no longer offers driver paper %(paper)s. Nothing was submitted. Check My printers.",
+                    "%(printer)s no longer offers driver paper %(paper)s. Nothing was submitted. Ask an administrator to update the printer's driver papers.",
                     printer=printer["name"],
                     paper=name,
                 )

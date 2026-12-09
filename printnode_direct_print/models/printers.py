@@ -1,6 +1,7 @@
 from odoo import api, fields, models
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.fields import Domain
+from odoo.tools.misc import clean_context
 
 from ..paper import cups_paper_size, paper_points
 from ..transport import PAPER_TOLERANCE_TENTHS_MM, Rejected, Unconfirmed
@@ -61,14 +62,11 @@ class PrintNodePrinter(models.Model):
         self.ensure_one()
         if not self.printer_dpi:
             return None
-        return next(
-            (
-                paper.name
-                for paper in self.paper_ids
-                if max(abs(a - b) for a, b in zip((paper.width, paper.height), size, strict=True)) <= PAPER_TOLERANCE_TENTHS_MM
-            ),
-            None,
-        )
+        candidates = [
+            (max(abs(a - b) for a, b in zip((paper.width, paper.height), size, strict=True)), paper.name) for paper in self.paper_ids
+        ]
+        difference, name = min(candidates, default=(None, None))
+        return name if difference is not None and difference <= PAPER_TOLERANCE_TENTHS_MM else None
 
     @api.model
     def action_discover(self) -> dict:
@@ -80,7 +78,7 @@ class PrintNodePrinter(models.Model):
             raise UserError(
                 self.env._("Printer discovery failed. Your saved choices are unchanged; try discovery later.")
             ) from error
-        catalog = self.sudo()
+        catalog = self.sudo().with_context(clean_context(self.env.context))
         for printer in printers:
             name = f"{printer['name']} on {printer['computer']['name']}"
             existing = catalog.search([("external_id", "=", printer["id"])], limit=1)

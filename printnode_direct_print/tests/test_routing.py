@@ -1,4 +1,5 @@
 import json
+import warnings
 from dataclasses import replace
 from io import BytesIO
 from unittest.mock import Mock, patch
@@ -11,12 +12,14 @@ from odoo.tests import TransactionCase, tagged
 from odoo.tools import mute_logger
 from odoo.tools.pdf import PdfReader
 from psycopg2 import IntegrityError
+from pypdf import PdfWriter
 from pypdf.generic import ContentStream
+from reportlab.pdfgen import canvas
 
 from .. import transport
 from ..models import routing
 from ..models.printers import physical_size
-from ..paper import placement_on_paper
+from ..paper import pdf_on_driver_paper, placement_on_paper
 
 ZEBRA_DPI = 203
 
@@ -510,6 +513,21 @@ class TestRouting(TransactionCase):
         for job, render in (routed_elsewhere, saved_attachment):
             self.assertEqual((job.content, job.paper), (b"%PDF-fixture", "fixture-paper"))
             self.assertNotIn("printnode_dpi", render.call_args.args[0].env.context)
+
+    def test_driver_paper_placement_of_a_rotated_page_needs_no_deprecated_pypdf_call(self) -> None:
+        drawn = BytesIO()
+        label = canvas.Canvas(drawn, pagesize=(71, 142))
+        label.rect(0, 0, 12, 12, fill=1)
+        label.save()
+        source = PdfWriter(clone_from=drawn)
+        source.pages[0].rotate(90)
+        content = BytesIO()
+        source.write(content)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", DeprecationWarning)
+            placed = pdf_on_driver_paper(content.getvalue(), 142, 71, ZEBRA_DPI)
+        (page,) = PdfReader(BytesIO(placed)).pages
+        self.assertEqual((float(page.mediabox.width), float(page.mediabox.height), page.rotation), (142, 71, 0))
 
     def test_driver_paper_placement_keeps_the_label_on_whole_printer_dots(self) -> None:
         dot = 72 / ZEBRA_DPI

@@ -4,6 +4,7 @@ from unittest.mock import Mock, patch
 
 import requests
 from odoo.tests import TransactionCase, tagged
+from odoo.tools import mute_logger
 
 from .. import transport
 
@@ -55,6 +56,7 @@ class TestTransport(TransactionCase):
                 self.client.submit(self.job, transport.REQUEST_TIMEOUT_SECONDS)
             self.assertEqual(request.call_count, 1)
 
+    @mute_logger("odoo.addons.printnode_direct_print.transport")
     def test_mixed_batch_keeps_early_failure_and_reports_budget_exhaustion(self) -> None:
         client = Mock()
         client.submit.side_effect = [transport.Rejected(), 73, transport.Unconfirmed()]
@@ -69,6 +71,7 @@ class TestTransport(TransactionCase):
         self.assertEqual(client.submit.call_count, 3)
         self.assertEqual(results[1][2], 73)
 
+    @mute_logger("odoo.addons.printnode_direct_print.transport")
     def test_unexpected_failure_does_not_hide_other_jobs(self) -> None:
         client = Mock()
         client.submit.side_effect = [ValueError("fixture"), 74]

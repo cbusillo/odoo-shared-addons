@@ -5,6 +5,7 @@ from typing import Any
 from odoo import Command
 from odoo.exceptions import AccessError
 from odoo.tests import HttpCase, tagged
+from odoo.tools import mute_logger
 from PIL import Image
 
 
@@ -87,6 +88,7 @@ class TestSiteEditor(HttpCase):
     def test_unassigned_preview_has_no_edit_control(self) -> None:
         self.start_tour(self.preview, "site_editor_unassigned", login=self.second_editor.login)
 
+    @mute_logger("odoo.http")
     def test_rpc_checks_each_assigned_site(self) -> None:
         for editor, own, other in (
             (self.first_editor, self.first_page, self.second_page),
@@ -250,6 +252,7 @@ class TestSiteEditor(HttpCase):
         self.assertIn(image_url, self.url_open(self.first_page.url).text)
         self.assertEqual(self.url_open(image_url).headers["Content-Type"].split(";")[0], "image/png")
 
+    @mute_logger("odoo.http")
     def test_scoped_builder_uses_the_target_page_assignment(self) -> None:
         editor = self.first_editor
         template = self.env.ref("website_site_editor.page_body")

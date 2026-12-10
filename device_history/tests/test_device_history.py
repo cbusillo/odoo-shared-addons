@@ -5,7 +5,7 @@ from uuid import uuid4
 
 from odoo.exceptions import AccessError
 from odoo.tests.common import TransactionCase, new_test_user
-from odoo.tools import SQL
+from odoo.tools import SQL, mute_logger
 from psycopg2.errors import CheckViolation
 
 from ..hooks import pre_init_hook
@@ -89,6 +89,7 @@ class TestDeviceHistory(TransactionCase):
             self.assertEqual(session.browser, device.browser)
             self.assertFalse(session.raw_user_agent_unavailable)
 
+    @mute_logger("odoo.sql_db")
     def test_new_logs_without_raw_agent_are_rejected(self) -> None:
         with self.assertRaises(CheckViolation), self.env.cr.savepoint():
             self._log(user_agent=False)

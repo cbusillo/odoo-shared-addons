@@ -5,6 +5,7 @@ from typing import Any
 
 from odoo import fields
 from odoo.exceptions import ValidationError
+from odoo.tools import mute_logger
 
 from ...models.external_id_mixin import ExternalIdMixin
 from ...models.external_reference import ExternalResourceName, ExternalSystemCode
@@ -433,6 +434,7 @@ class TestExternalIdMixin(UnitTestCase):
 
         self.assertEqual(self.FixtureRecord.search_count([("name", "=", "Duplicate")]), 0)
 
+    @mute_logger("odoo.addons.external_ids.models.external_id_mixin")
     def test_set_external_id_skips_id_owned_by_another_model(self) -> None:
         partner = self.Partner.create({"name": "Owner Partner"})
         self.ExternalId.create(
@@ -470,6 +472,7 @@ class TestExternalIdMixin(UnitTestCase):
         self.assertFalse(first_record.get_external_id_record("sample"))
         self.assertFalse(self.ExternalId.with_context(active_test=False).search([("external_id", "=", "old-second-id")]))
 
+    @mute_logger("odoo.sql_db")
     def test_set_external_id_recovers_when_same_mapping_appears_concurrently(
         self,
     ) -> None:
@@ -483,6 +486,7 @@ class TestExternalIdMixin(UnitTestCase):
         self.assertEqual(len(mappings), 1)
         self.assertEqual(mappings.res_id, record.id)
 
+    @mute_logger("odoo.sql_db")
     def test_set_external_id_recovers_when_other_record_takes_id_concurrently(
         self,
     ) -> None:

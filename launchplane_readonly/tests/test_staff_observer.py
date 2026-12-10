@@ -8,6 +8,7 @@ from odoo import Command
 from odoo.exceptions import AccessError
 from odoo.tests import HttpCase, tagged
 from odoo.tests.common import JsonRpcException
+from odoo.tools import mute_logger
 
 from .http_cursor import initial_writable_cursor
 
@@ -72,6 +73,7 @@ class TestStaffObserver(HttpCase):
     def _rpc(self, model: str, method: str, args: list) -> Any:
         return self.make_jsonrpc_request("/web/dataset/call_kw", {"model": model, "method": method, "args": args, "kwargs": {}})
 
+    @mute_logger("odoo.http")
     def test_observer_can_sign_in_and_read_without_saving_writes(self) -> None:
         self._staff_login(self.observer)
         response = self.url_open("/odoo")
@@ -92,6 +94,7 @@ class TestStaffObserver(HttpCase):
         self.assertFalse(self.outside.access_token)
         self.assertFalse(self.reference.search_count([("name", "=", "Unexpected observer creation")]))
 
+    @mute_logger("odoo.http")
     def test_native_oauth_signin_preserves_observer_policy(self) -> None:
         provider = self._fixture_model("auth.oauth.provider").create(
             {
@@ -119,6 +122,7 @@ class TestStaffObserver(HttpCase):
         self.outside.invalidate_recordset(["access_token"])
         self.assertFalse(self.outside.access_token)
 
+    @mute_logger("odoo.sql_db", "odoo.http")
     def test_observer_reads_cannot_expand_sales_role_writes(self) -> None:
         for user, quotation in ((self.sales_only, self.sales_quote), (self.combined, self.combined_quote)):
             with self.subTest(user=user.login):
@@ -141,6 +145,7 @@ class TestStaffObserver(HttpCase):
                 self.assertFalse(self.outside.access_token)
                 self.assertNotIn("Unexpected outside write", self.outside.note or "")
 
+    @mute_logger("odoo.sql_db", "odoo.http")
     def test_combined_staff_keeps_work_scope_on_a_writable_initial_cursor(self) -> None:
         self._staff_login(self.combined)
         with initial_writable_cursor(self):

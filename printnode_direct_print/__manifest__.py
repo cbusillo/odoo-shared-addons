@@ -1,6 +1,7 @@
 {
     "name": "Personal Printer Routing",
     "version": "20.0.1.0.0",
+    "author": "Shiny Computers",
     "license": "LGPL-3",
     "depends": ["web", "bus"],
     "external_dependencies": {"python": ["requests"]},

@@ -10,7 +10,7 @@
                     <div t-if="this.showMatches()" class="o_hierarchy_d3_matches shadow border rounded">
                         <button t-foreach="this.matches" t-as="record" t-key="record.id" type="button"
                             class="btn text-start" t-on-click="() => this.find(record)">
-                            <t t-esc="record.display_name"/>
+                            <t t-out="record.display_name"/>
                         </button>
                         <span t-if="!this.matches.length" class="text-muted px-3 py-2">No matches in this chart.</span>
                     </div>
@@ -27,7 +27,7 @@
                     t-att-disabled="this.exportPending() || this.chartUnavailable()">Export PNG</button>
             </div>
             <div t-if="this.props.model.root.truncated" class="o_hierarchy_d3_limit alert alert-warning mb-0" role="status">
-                Showing the first <t t-esc="this.props.model.resIds.length"/> records. Use Odoo’s search filters to narrow the chart.
+                Showing the first <t t-out="this.props.model.resIds.length"/> records. Use Odoo’s search filters to narrow the chart.
             </div>
             <div t-if="this.hasCycles()" class="alert alert-warning mb-0" role="status">
                 Some parent links form a loop. The chart breaks those loops to show the records.

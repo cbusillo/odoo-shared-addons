@@ -212,7 +212,7 @@ class SharedTourTestCaseBase(MultiWorkerHttpCaseBase):
         if timeout is None:
             timeout = self.tour_timeout
         if step_delay is None:
-            step_delay = self.tour_step_delay_seconds
+            step_delay = self.tour_step_delay_seconds or None
         if login is None:
             login = self.test_user.login
 

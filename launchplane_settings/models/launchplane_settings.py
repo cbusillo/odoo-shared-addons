@@ -114,7 +114,7 @@ class LaunchplaneSettings(models.AbstractModel):
                 continue
             setting_name = str(item.get("setting") or "").strip().lower()
             if not setting_name:
-                raise ValidationError("Odoo addon override payload entries require setting.")
+                raise ValidationError(self.env._("Odoo addon override payload entries require setting."))
             override_name = f"{addon_name}.{setting_name}"
             overrides[setting_name] = _payload_value_for_setting(
                 raw_value=item.get("value"),
@@ -150,7 +150,7 @@ class LaunchplaneSettings(models.AbstractModel):
             self._apply_shopify_payload_action(payload_overrides)
             return
         if payload_overrides:
-            raise ValidationError("Launchplane Shopify settings require an action.")
+            raise ValidationError(self.env._("Launchplane Shopify settings require an action."))
         self._clear_shopify_config_outside_production(reason="no Shopify action in the Launchplane payload")
 
     def _clear_shopify_config_outside_production(self, *, reason: str) -> None:
@@ -173,7 +173,7 @@ class LaunchplaneSettings(models.AbstractModel):
             self._hand_off_shopify_store_state(dev_store_verified=False)
             return
         if payload_action != SHOPIFY_ACTION_APPLY:
-            raise ValidationError(f"Unsupported Shopify override action '{payload_action}'.")
+            raise ValidationError(self.env._("Unsupported Shopify override action '%(action)s'.", action=payload_action))
 
         shop_url_key = overrides.get("shop_url_key", "").strip()
         api_token = overrides.get("api_token", "").strip()
@@ -181,7 +181,7 @@ class LaunchplaneSettings(models.AbstractModel):
         api_version = overrides.get("api_version", "").strip()
         required_values = [shop_url_key, api_token, webhook_key, api_version]
         if not all(required_values):
-            raise ValidationError("Launchplane Shopify apply action is missing required values.")
+            raise ValidationError(self.env._("Launchplane Shopify apply action is missing required values."))
 
         test_store_raw = overrides.get("test_store")
         test_store = _parse_boolean(test_store_raw, default=False)

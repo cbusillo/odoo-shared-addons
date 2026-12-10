@@ -4,7 +4,7 @@ import secrets
 
 import werkzeug.urls
 import werkzeug.utils
-from odoo import _, http
+from odoo import http
 from odoo.addons.auth_oauth.controllers.main import OAuthLogin as BaseOAuthLogin
 from odoo.addons.authentik_sso.models.authentik_config import (
     AUTHENTIK_NONCE_SESSION_KEY,
@@ -80,7 +80,9 @@ class AuthentikSession(Session):
     def logout(self, redirect: str = "/odoo") -> Response:
         response = super().logout(redirect)
         if request.env is not None and _uses_staff_entry(redirect):
-            return request.redirect_query("/web/login", {"redirect": redirect, "message": _("You have signed out of Odoo.")})
+            return request.redirect_query(
+                "/web/login", {"redirect": redirect, "message": request.env._("You have signed out of Odoo.")}
+            )
         return response
 
 

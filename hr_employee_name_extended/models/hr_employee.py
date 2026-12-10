@@ -1,4 +1,4 @@
-from odoo import _, api, fields, models
+from odoo import api, fields, models
 from odoo.exceptions import ValidationError
 
 from ..tools.name import NameFormatter
@@ -47,7 +47,7 @@ class HrEmployee(models.Model):
                 if last:
                     vals["last_name"] = last
             if not first and not last:
-                raise ValidationError(_("At least one of First Name or Last Name is required."))
+                raise ValidationError(self.env._("At least one of First Name or Last Name is required."))
             if not vals.get("nick_name"):
                 vals["nick_name"] = first or last
             # Odoo 19 hr.employee reads vals["name"] to create the resource.
@@ -124,7 +124,12 @@ class HrEmployee(models.Model):
             for fname in ("first_name", "last_name", "nick_name"):
                 val = getattr(rec, fname)
                 if val and val != val.strip():
-                    raise ValidationError(_("%s should not contain leading or trailing spaces.") % rec._fields[fname].string)
+                    raise ValidationError(
+                        self.env._(
+                            "%(field)s should not contain leading or trailing spaces.",
+                            field=rec._fields[fname]._description_string(self.env),
+                        )
+                    )
 
     @api.model
     def name_search(

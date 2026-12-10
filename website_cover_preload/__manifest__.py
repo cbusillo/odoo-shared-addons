@@ -1,6 +1,7 @@
 {
     "name": "Website Cover Preload",
     "version": "20.0.1.0.0",
+    "author": "Shiny Computers",
     "license": "LGPL-3",
     "depends": ["website"],
 }

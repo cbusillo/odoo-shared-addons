@@ -1,0 +1,11 @@
+# Odoo WARNING or ERROR records Shared Addons CI accepts: one Python regular
+# expression per line, searched in each record. See the Odoo log check in
+# https://github.com/cbusillo/odoo-devkit/blob/main/docs/tooling/addon-ci.md.
+# Fix a warning our code causes, and wrap a test's intended log in mute_logger.
+
+# The parallel seed runs at-install tests, and Shared Addons has none.
+WARNING \S+ odoo\.tests\.result: 0 failed, 0 error\(s\) of 0 tests when loading database
+# Odoo 20 mail warns without markdown2, which Odoo does not declare (cbusillo/odoo-docker#365).
+WARNING \S+ odoo\.addons\.mail\.controllers\.attachment: markdown2 is not installed
+# Until cbusillo/odoo-shared-addons#355 fixes launchplane_readonly's flush.
+WARNING \S+ odoo\.api: Missing default_env, flushing as public user

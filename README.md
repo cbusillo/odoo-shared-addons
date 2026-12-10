@@ -209,6 +209,11 @@ runner with its workflow inputs; the CI command describes the full runner
 step, rather than executing the action or its separate new-comment style check. For exact CI reproduction, use a
 separate devkit checkout at the action revision in the workflow.
 
+Both fail on an Odoo WARNING or ERROR record that
+[`.github/odoo-log-ignore.txt`](.github/odoo-log-ignore.txt) does not accept.
+A test that logs one on purpose wraps it in Odoo's `mute_logger`; a warning our
+code causes is fixed, not added to the file.
+
 Export absolute `ODOO_DEVKIT_REPO`, `ADDON_TEST_OUTPUT` and `ADDON_TEST_ROOT`
 paths. Read the community image from the same metadata used by CI.
 

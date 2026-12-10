@@ -261,6 +261,16 @@ exceptions need a plain reason at their choke point and a permanent decision
 link when applicable. A bare ignore is insufficient. These lint commands parse
 source and do not connect to a tenant, alter settings or release an addon.
 
+## Translation lint
+
+Run the `qualityGate.lint.translation` command in `.github/github.json` before
+a PR. The translation lint workflow runs only pylint-odoo's
+`translation-required`, `translation-not-lazy` and `prefer-env-translation`
+checks, because the JetBrains Odoo inspections do not check translation. Wrap
+user-facing messages in `self.env._(...)` with named placeholders, as the
+[shared style](https://github.com/cbusillo/codex-skills/blob/main/skills/references/python-odoo-style.md#strings-errors-and-logging)
+says.
+
 ## Security reporting
 
 Use the repository's [security policy](https://github.com/cbusillo/odoo-shared-addons/security/policy) to report a vulnerability.

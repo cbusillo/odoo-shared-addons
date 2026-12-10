@@ -7,5 +7,3 @@
 WARNING \S+ odoo\.tests\.result: 0 failed, 0 error\(s\) of 0 tests when loading database
 # Odoo 20 mail warns without markdown2, which Odoo does not declare (cbusillo/odoo-docker#365).
 WARNING \S+ odoo\.addons\.mail\.controllers\.attachment: markdown2 is not installed
-# Until cbusillo/odoo-shared-addons#355 fixes launchplane_readonly's flush.
-WARNING \S+ odoo\.api: Missing default_env, flushing as public user

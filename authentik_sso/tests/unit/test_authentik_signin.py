@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 from odoo import SUPERUSER_ID, Command, api
 from odoo.exceptions import AccessDenied
+from odoo.tools import mute_logger
 
 from ...models import res_users as res_users_module
 from ...models.authentik_config import (
@@ -325,6 +326,7 @@ class TestAuthentikSignin(UnitTestCase):
         self._assert_callback_refused(claims, user.partner_id._generate_signup_token())
         self.assertEqual(user.partner_id.signup_type, "reset")
 
+    @mute_logger("odoo.addons.authentik_sso.models.res_users")
     def test_portal_provisioning_refuses_an_existing_email_with_a_different_login(self) -> None:
         address = "local-client@example.test"
         self.Users.create(
@@ -332,6 +334,7 @@ class TestAuthentikSignin(UnitTestCase):
         )
         self._assert_callback_refused({"sub": "new-client", "email": address, "groups": ["Clients"]})
 
+    @mute_logger("odoo.addons.authentik_sso.models.res_users")
     def test_provisioning_rolls_back_a_refused_staff_link_to_a_portal_user(self) -> None:
         user = self.Users.create(
             {"name": "Local Portal", "login": "local-portal@example.test", "group_ids": [Command.set(self.portal_group.ids)]}
@@ -342,6 +345,7 @@ class TestAuthentikSignin(UnitTestCase):
         self._assert_callback_refused(claims, user.partner_id._generate_signup_token())
         self.assertEqual(user.partner_id.signup_type, "reset")
 
+    @mute_logger("odoo.addons.authentik_sso.models.res_users")
     def test_missing_subject_is_denied(self) -> None:
         with self.assertRaises(AccessDenied):
             self._signin({"groups": ["Engineering"]})
@@ -360,6 +364,7 @@ class TestAuthentikSignin(UnitTestCase):
         self.assertIsNone(login)
         self.assertFalse(self.Users.search([("login", "=", "unknown@example.test")]))
 
+    @mute_logger("odoo.addons.authentik_sso.models.res_users")
     def test_existing_local_user_is_not_linked_by_email(self) -> None:
         local_user = self.Users.create({"name": "Local Staff", "login": "local.staff@example.test"})
 
@@ -403,6 +408,7 @@ class TestAuthentikSignin(UnitTestCase):
         self.assertFalse(user.has_group("base.group_user"))
         self.assertEqual(user.oauth_provider_id, self.env.ref("auth_oauth.provider_openerp"))
 
+    @mute_logger("odoo.addons.authentik_sso.models.res_users")
     def test_other_provider_keeps_native_invitation_requirement(self) -> None:
         with self.assertRaises(AccessDenied):
             self._other_provider_signin("other-uninvited")
@@ -530,6 +536,7 @@ class TestAuthentikSignin(UnitTestCase):
         self.assertEqual(self._user_auth_state(), before)
         self.assertEqual(session, {AUTHENTIK_NONCE_SESSION_KEY: "session-nonce"})
 
+    @mute_logger("odoo.addons.authentik_sso.models.res_users")
     def test_token_issued_to_another_application_is_refused_for_linked_and_verified_email_users(self) -> None:
         linked = self.Users.create(
             {"name": "App Staff", "login": "app.staff@example.test", "oauth_provider_id": self.provider.id, "oauth_uid": "app"}
@@ -551,6 +558,7 @@ class TestAuthentikSignin(UnitTestCase):
             self.assertEqual(login, user.login)
             self.assertEqual(self.key_addresses_read, [f"{SITE_ISSUER}jwks/"])
 
+    @mute_logger("odoo.addons.authentik_sso.models.res_users")
     def test_renamed_authentik_provider_still_requires_an_id_token_for_its_client(self) -> None:
         renamed = self.provider.copy({"name": "Authentik (earlier name)"})
         user = self.Users.create(
@@ -563,6 +571,7 @@ class TestAuthentikSignin(UnitTestCase):
         self.env.invalidate_all()
         self.assertFalse(user.sudo().oauth_access_token)
 
+    @mute_logger("odoo.addons.authentik_sso.models.res_users")
     def test_id_token_must_be_signed_for_this_site_and_this_access_token(self) -> None:
         user = self.Users.create(
             {"name": "Token Staff", "login": "token.staff@example.test", "oauth_provider_id": self.provider.id, "oauth_uid": "tok"}
@@ -675,6 +684,7 @@ class TestAuthentikSignin(UnitTestCase):
         self.assertTrue(user.has_group("base.group_portal"))
         self.assertFalse(user.has_group("base.group_user"))
 
+    @mute_logger("odoo.addons.authentik_sso.models.res_users")
     def test_existing_mode_requires_one_available_user_and_raw_verified_email(self) -> None:
         self._select_existing_users()
         address = "staff@example.test"

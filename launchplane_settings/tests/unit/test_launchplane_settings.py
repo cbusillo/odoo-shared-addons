@@ -6,6 +6,7 @@ from contextlib import contextmanager
 from unittest.mock import MagicMock, patch
 
 from odoo.exceptions import ValidationError
+from odoo.tools import mute_logger
 
 from ...models.launchplane_settings import (
     ODOO_INSTANCE_OVERRIDES_PAYLOAD_ENV_KEY,
@@ -78,6 +79,7 @@ class TestLaunchplaneSettings(UnitTestCase):
         self.assertTrue(_parse_boolean("maybe", default=True))
         self.assertFalse(_parse_boolean("maybe", default=False))
 
+    @mute_logger("odoo.addons.launchplane_settings.models.launchplane_settings")
     def test_apply_config_param_overrides_from_payload(self) -> None:
         payload = {
             "schema_version": 1,
@@ -202,6 +204,7 @@ class TestLaunchplaneSettings(UnitTestCase):
         with _set_env({ODOO_INSTANCE_OVERRIDES_PAYLOAD_ENV_KEY: "not-base64"}), self.assertRaises(ValidationError):
             self.Settings.apply_from_env()
 
+    @mute_logger("odoo.addons.launchplane_settings.models.launchplane_settings")
     def test_non_production_without_payload_clears_shopify_credentials(self) -> None:
         for platform_instance in ("testing", "", None):
             with self.subTest(platform_instance=platform_instance):
@@ -216,6 +219,7 @@ class TestLaunchplaneSettings(UnitTestCase):
 
                 self._assert_shopify_credentials_cleared()
 
+    @mute_logger("odoo.addons.launchplane_settings.models.launchplane_settings")
     def test_non_production_payload_without_shopify_clears_shopify_credentials(self) -> None:
         self._set_production_shopify_credentials()
         payload = {
@@ -337,6 +341,7 @@ class TestLaunchplaneSettings(UnitTestCase):
             self.assertFalse(self.Settings._shopify_dev_store_verified(""))
             self.assertTrue(self.Settings._shopify_dev_store_verified("some-other-store"))
 
+    @mute_logger("odoo.addons.launchplane_settings.models.launchplane_settings")
     def test_clear_or_missing_shopify_settings_hand_off_an_unverified_store(self) -> None:
         payload_without_shopify = {"schema_version": 1, "config_parameters": [], "addon_settings": []}
         for label, payload in (
@@ -373,6 +378,7 @@ class TestLaunchplaneSettings(UnitTestCase):
 
         self.assertEqual(self.ConfigParameter.get_str("shopify.test_store"), "True")
 
+    @mute_logger("odoo.addons.launchplane_settings.models.launchplane_settings")
     def test_authentik_callback_mode_apply_and_clear(self) -> None:
         if self.env.get("authentik.sso.config") is None:
             self.skipTest("Install authentik_sso to exercise its adapter.")

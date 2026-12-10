@@ -3,7 +3,7 @@ import json
 from odoo import Command
 from odoo.exceptions import UserError
 from odoo.tests import HttpCase, TransactionCase, new_test_user, tagged
-from odoo.tools import file_open
+from odoo.tools import file_open, mute_logger
 
 
 @tagged("post_install", "-at_install")
@@ -11,15 +11,18 @@ class TestDescriptionAutosave(HttpCase):
     def test_saves_description_while_editor_stays_focused(self) -> None:
         self._check_description_in_browser("focused")
 
+    @mute_logger("odoo.http")
     def test_edit_after_rejected_autosave_warns_again(self) -> None:
         self._check_description_in_browser("rejected")
 
     def test_unload_queues_native_urgent_save(self) -> None:
         self._check_description_in_browser("urgent")
 
+    @mute_logger("odoo.http")
     def test_stale_urgent_save_keeps_the_draft_pending_if_the_tab_stays_open(self) -> None:
         self._check_description_in_browser("urgent_stale")
 
+    @mute_logger("odoo.http")
     def test_earlier_autosave_response_keeps_the_newer_draft_after_staying(self) -> None:
         self._check_description_in_browser("urgent_overlap")
 

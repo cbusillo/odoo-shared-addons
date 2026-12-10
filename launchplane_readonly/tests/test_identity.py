@@ -20,7 +20,7 @@ from odoo.http.session import Session, SessionExpiredException, get_default_sess
 from odoo.service.model import call_kw
 from odoo.tests import HttpCase, tagged
 from odoo.tests.common import DEFAULT_SUCCESS_SIGNAL, TEST_CURSOR_COOKIE_NAME, JsonRpcException
-from odoo.tools import lazy
+from odoo.tools import lazy, mute_logger
 from psycopg2.errors import ReadOnlySqlTransaction
 
 from ..controllers.mail import ReadOnlyWebclientController
@@ -191,6 +191,7 @@ class TestReadOnlyIdentity(HttpCase):
         with self.assertRaises(AccessError):
             self.env["res.users.apikeys"].with_user(user).sudo().create({"name": "unsafe", "user_id": user.id})
 
+    @mute_logger("odoo.sql_db")
     def test_readonly_dispatch_refuses_raw_sql_even_after_commit(self) -> None:
         self.env.flush_all()
         fake = SimpleNamespace(
@@ -293,6 +294,7 @@ class TestReadOnlyIdentity(HttpCase):
             self.env.registry["ir.http"]._pre_dispatch(None, {})
         self.assertFalse(session.uid)
 
+    @mute_logger("odoo.sql_db")
     def test_model_converter_arguments_use_the_guarded_cursor(self) -> None:
         self.user.write({"active": True, "password": "synthetic-password"})
         partner = self.env["res.partner"].create({"name": "Synthetic converter record"})
@@ -337,6 +339,7 @@ class TestReadOnlyIdentity(HttpCase):
         self.assertEqual(calls, [True])
         self.assertIs(fake.env.cr, self.env.cr)
 
+    @mute_logger("odoo.sql_db")
     def test_cursor_exit_keeps_the_readonly_environment_and_converts_refusal(self) -> None:
         self.env.flush_all()
         fake = SimpleNamespace(env=self.env(user=self.user), session=SimpleNamespace(uid=self.user.id))
@@ -360,6 +363,7 @@ class TestReadOnlyIdentity(HttpCase):
         self.assertTrue(cursor.closed)
         self.assertIs(fake.env, original)
 
+    @mute_logger("odoo.sql_db")
     def test_fallback_refuses_before_native_work_and_error_rendering_is_readonly(self) -> None:
         self.env.flush_all()
         fake = SimpleNamespace(
@@ -440,6 +444,7 @@ class TestReadOnlyIdentity(HttpCase):
         self.assertNotIn("error", decoded, decoded.get("error", {}).get("data", {}).get("debug"))
         self.assertEqual(decoded["result"]["uid"], self.user.id)
 
+    @mute_logger("odoo.http")
     def test_real_webclient_starts_as_the_qa_identity(self) -> None:
         employee = self._create_employee_with_department()
         self.user.write({"active": True, "password": "synthetic-password", "action_id": False})
@@ -546,6 +551,7 @@ console.log({json.dumps(DEFAULT_SUCCESS_SIGNAL)});""",
         notifications.invalidate_recordset()
         self.assertFalse(any(notifications.mapped("is_read")))
 
+    @mute_logger("odoo.sql_db", "odoo.http")
     def test_real_mail_store_lazy_sql_write_refuses_without_retry(self) -> None:
         partner, _, _ = self._chatter_fixture()
         expected_name = partner.name
@@ -565,6 +571,7 @@ console.log({json.dumps(DEFAULT_SUCCESS_SIGNAL)});""",
         partner.invalidate_recordset(["name"])
         self.assertEqual(partner.name, expected_name)
 
+    @mute_logger("odoo.http")
     def test_real_mail_store_refuses_mixed_writes_and_changed_handlers_before_execution(self) -> None:
         partner, message, notifications = self._chatter_fixture()
         self._login_browser()
@@ -611,6 +618,7 @@ console.log({json.dumps(DEFAULT_SUCCESS_SIGNAL)});""",
             self.assertIn(value, [item["id"] for item in result["values"]])
             self.assertTrue(all(item["__count"] for item in result["values"]))
 
+    @mute_logger("odoo.http")
     def test_real_http_range_refuses_changed_entrypoint_and_helpers_before_effects(self) -> None:
         if "hr.employee.public" not in self.registry:
             self.skipTest("The Employee read requires the installed hr addon.")
@@ -655,6 +663,7 @@ console.log({json.dumps(DEFAULT_SUCCESS_SIGNAL)});""",
                 self.assertEqual(str(refusal.exception), f"{AccessError.__module__}.{AccessError.__qualname__}")
                 self.assertEqual(effects, [])
 
+    @mute_logger("odoo.http")
     def test_real_http_range_keeps_ordinary_overrides_and_refuses_other_qa_paths(self) -> None:
         if "hr.employee.public" not in self.registry:
             self.skipTest("The Employee read requires the installed hr addon.")
@@ -682,6 +691,7 @@ console.log({json.dumps(DEFAULT_SUCCESS_SIGNAL)});""",
                 self.make_jsonrpc_request(path, {"model": model._name, "method": method, "args": ["department_id"], "kwargs": {}})
             self.assertEqual(str(refusal.exception), f"{AccessError.__module__}.{AccessError.__qualname__}")
 
+    @mute_logger("odoo.http")
     def test_real_http_apps_range_refuses_before_outbound_lookup(self) -> None:
         modules = self.env["ir.module.module"]
         if not hasattr(type(modules), "_get_industry_categories_from_apps"):
@@ -748,6 +758,7 @@ console.log({json.dumps(DEFAULT_SUCCESS_SIGNAL)});""",
                 {"name": partner.name},
             )
 
+    @mute_logger("odoo.sql_db", "odoo.http")
     def test_real_http_lazy_sql_write_refuses_without_writable_retry(self) -> None:
         partner = self.env["res.partner"].create({"name": "Synthetic immutable HTTP record"})
         expected_name = partner.name
@@ -780,6 +791,7 @@ console.log({json.dumps(DEFAULT_SUCCESS_SIGNAL)});""",
         partner.invalidate_recordset(["name"])
         self.assertEqual(partner.name, expected_name)
 
+    @mute_logger("odoo.http")
     def test_real_http_readonly_button_matches_native_rpc_read(self) -> None:
         self.user.write({"active": True, "password": "synthetic-password"})
         self.env.flush_all()
@@ -796,6 +808,7 @@ console.log({json.dumps(DEFAULT_SUCCESS_SIGNAL)});""",
                 {"model": "res.users", "method": "write", "args": [[self.user.id], {"tz": "UTC"}], "kwargs": {}},
             )
 
+    @mute_logger("odoo.sql_db", "odoo.http")
     def test_real_http_precommit_sql_write_refuses_without_endpoint_retry(self) -> None:
         partner = self.env["res.partner"].create({"name": "Synthetic immutable precommit record"})
         expected = partner.name
@@ -852,6 +865,7 @@ console.log({json.dumps(DEFAULT_SUCCESS_SIGNAL)});""",
         self.assertTrue(response.content)
         self.assertEqual(attachments.search_count([]), before)
 
+    @mute_logger("odoo.http")
     def test_real_login_read_preferences_and_write_refusal(self) -> None:
         partner = self.env["res.partner"].create({"name": "Synthetic HTTP record"})
         self.user.write({"active": True, "password": "synthetic-password"})

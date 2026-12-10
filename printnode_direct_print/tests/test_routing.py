@@ -294,6 +294,7 @@ class TestRouting(TransactionCase):
         self.assertEqual(self.client.submit.call_count, 2)
         self.assertEqual([entry[1] for entry in notify.call_args.args[2]], ["accepted", "accepted"])
 
+    @mute_logger("odoo.addons.printnode_direct_print.models.routing", "odoo.addons.printnode_direct_print.transport")
     def test_failed_delivery_and_failed_notification_never_block_later_callbacks(self) -> None:
         self._prepare()
         self.client.submit.side_effect = transport.Unconfirmed()
@@ -601,6 +602,7 @@ class TestRouting(TransactionCase):
                 report.printnode_print(None)
             self.assertEqual(render.call_count, 1)
 
+    @mute_logger("odoo.addons.printnode_direct_print.models.routing")
     def test_callback_failure_claims_only_verified_committed_jobs(self) -> None:
         self._prepare()
         kept = self.cr.postcommit.data[routing.BATCH_KEY][0]

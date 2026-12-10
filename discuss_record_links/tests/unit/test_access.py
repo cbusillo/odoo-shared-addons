@@ -6,6 +6,7 @@ from odoo.api import Environment
 from odoo.exceptions import AccessError
 from odoo.tests import HttpCase, TransactionCase, new_test_user
 from odoo.tests.common import JsonRpcException
+from odoo.tools import mute_logger
 
 from ...controllers.main import DiscussRecordLinks
 from ..common_imports import common
@@ -152,6 +153,7 @@ class TestRouteAccessHttp(HttpCase):
         new_test_user(cls.env, login="drl_http_internal", password="drl_http_internal", groups="base.group_user")
         new_test_user(cls.env, login="drl_http_portal", password="drl_http_portal", groups="base.group_portal")
 
+    @mute_logger("odoo.http")
     def test_portal_session_is_refused(self) -> None:
         self.authenticate("drl_http_portal", "drl_http_portal")
         with self.assertRaises(JsonRpcException):

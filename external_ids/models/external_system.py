@@ -48,7 +48,7 @@ class ExternalSystem(models.Model):
                 vals["code"] = code_value
             if code_value:
                 if code_value in seen_codes or self.sudo().search_count([("code", "=", code_value)]):
-                    raise ValidationError("System code must be unique!")
+                    raise ValidationError(self.env._("System code must be unique!"))
                 seen_codes.add(code_value)
             name_raw = vals.get("name")
             name_value = str(name_raw or "").strip()
@@ -56,7 +56,7 @@ class ExternalSystem(models.Model):
                 vals["name"] = name_value
             if name_value:
                 if name_value in seen_names or self.sudo().search_count([("name", "=", name_value)]):
-                    raise ValidationError("System name must be unique!")
+                    raise ValidationError(self.env._("System name must be unique!"))
                 seen_names.add(name_value)
         return super().create(vals_list)
 
@@ -69,7 +69,7 @@ class ExternalSystem(models.Model):
             if system.id:
                 domain.append(("id", "!=", system.id))
             if self.sudo().search_count(domain):
-                raise ValidationError("System code must be unique!")
+                raise ValidationError(self.env._("System code must be unique!"))
 
     @api.constrains("name")
     def _check_unique_name(self) -> None:
@@ -80,7 +80,7 @@ class ExternalSystem(models.Model):
             if system.id:
                 domain.append(("id", "!=", system.id))
             if self.sudo().search_count(domain):
-                raise ValidationError("System name must be unique!")
+                raise ValidationError(self.env._("System name must be unique!"))
 
     @api.model
     @api.private
@@ -151,6 +151,8 @@ class ExternalSystem(models.Model):
         for rec in self:
             if rec.external_ids:
                 raise ValidationError(
-                    "Cannot delete an External System that still has External IDs. "
-                    "Archive the system or remove the related IDs first."
+                    self.env._(
+                        "Cannot delete an External System that still has External IDs. "
+                        "Archive the system or remove the related IDs first."
+                    )
                 )

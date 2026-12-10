@@ -123,13 +123,12 @@ class ExternalId(models.Model):
         except IntegrityError as exc:
             self._raise_integrity_validation_error(exc)
 
-    @staticmethod
-    def _raise_integrity_validation_error(exc: IntegrityError) -> None:
+    def _raise_integrity_validation_error(self, exc: IntegrityError) -> None:
         constraint_name = getattr(getattr(exc, "diag", None), "constraint_name", "") or ""
         if constraint_name.endswith("unique_record_per_system_resource"):
-            raise ValidationError("Each record can have only one ID per external system and resource!") from exc
+            raise ValidationError(self.env._("Each record can have only one ID per external system and resource!")) from exc
         if constraint_name.endswith("unique_external_id_per_system_resource"):
-            raise ValidationError("This external ID already exists for this system and resource!") from exc
+            raise ValidationError(self.env._("This external ID already exists for this system and resource!")) from exc
         raise exc
 
     @api.model
@@ -306,15 +305,19 @@ class ExternalId(models.Model):
                 continue
             if record.system_id.id_format and not re.match(record.system_id.id_format, record.external_id):
                 raise ValidationError(
-                    f"External ID '{record.external_id}' does not match the expected format "
-                    f"for {record.system_id.name}: {record.system_id.id_format}"
+                    self.env._(
+                        "External ID '%(external_id)s' does not match the expected format for %(system)s: %(id_format)s",
+                        external_id=record.external_id,
+                        system=record.system_id.name,
+                        id_format=record.system_id.id_format,
+                    )
                 )
 
     def action_open_reference(self) -> "odoo.values.ir_actions_act_window":
         self.ensure_one()
         referenced_record = self._get_referenced_record()
         if not referenced_record:
-            raise ValidationError("This external ID is not linked to a valid record.")
+            raise ValidationError(self.env._("This external ID is not linked to a valid record."))
         return {
             "type": "ir.actions.act_window",
             "name": referenced_record.display_name,
@@ -382,4 +385,4 @@ class ExternalId(models.Model):
     @api.ondelete(at_uninstall=False)
     def _unlink_except_active(self) -> None:
         if any(record.active for record in self):
-            raise ValidationError("Cannot delete active external IDs. Please archive them first.")
+            raise ValidationError(self.env._("Cannot delete active external IDs. Please archive them first."))

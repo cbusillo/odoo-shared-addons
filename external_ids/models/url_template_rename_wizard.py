@@ -21,10 +21,10 @@ class ExternalSystemUrlRenameWizard(models.TransientModel):
         self.ensure_one()
         url = self.url_id
         if not url:
-            raise ValidationError("No URL template selected")
+            raise ValidationError(self.env._("No URL template selected"))
         sanitized = url._sanitize_code(self.new_code)
         if not sanitized:
-            raise ValidationError("Code cannot be empty")
+            raise ValidationError(self.env._("Code cannot be empty"))
         # Write; SQL constraint will guard uniqueness
         url.with_context(allow_url_code_write=True).write({"code": sanitized})
         return {"type": "ir.actions.act_window_close"}

@@ -31,13 +31,14 @@ jobs:
         run: |
           image=$(jq -er '.qualityGate.test.addonImage | strings | select(test("^[a-zA-Z0-9./:_-]+@sha256:[a-f0-9]{64}$"))' source/.github/github.json)
           printf 'image=%s\n' "$image" >> "$GITHUB_OUTPUT"
-      - uses: cbusillo/odoo-devkit/.github/actions/addon-tests@66de8c30e3e472ebefae5a80ce42badcc07b87e6
+      - uses: cbusillo/odoo-devkit/.github/actions/addon-tests@0d64fc67ba7f80b53e592f9d63b1221578cd994f
         with:
           command-metadata: source/.github/github.json
           addons-root: source
           image: ${{ steps.inputs.outputs.image }}
           output: ${{ runner.temp }}/addon-tests
           parallel-workers: '2'
+          log-ignore: source/.github/odoo-log-ignore.txt
       - name: Check signup after a late Website Sale install
         env:
           ODOO_TEST_IMAGE: ${{ steps.inputs.outputs.image }}

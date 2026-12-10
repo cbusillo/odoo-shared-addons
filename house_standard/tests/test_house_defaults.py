@@ -4,6 +4,7 @@ from odoo.addons.auth_signup.models.res_users import SignupError
 from odoo.modules.migration import MigrationManager
 from odoo.modules.module_graph import ModuleGraph
 from odoo.tests import TransactionCase, tagged
+from odoo.tools import mute_logger
 from odoo.tools.convert import convert_file
 
 from ..hooks import apply_house_defaults_to_existing_users
@@ -86,6 +87,7 @@ class TestHouseDefaults(TransactionCase):
 
         self.assertFalse(self.env.ref("auth_oauth.provider_openerp", raise_if_not_found=False))
 
+    @mute_logger("odoo.addons.house_standard.hooks")
     def test_first_upgrade_defaults_existing_websites_to_invitation_only(self) -> None:
         if "auth_signup_uninvited" not in self.env["website"]._fields:
             self.skipTest("Requires the website addon on the disposable test database.")
@@ -97,6 +99,7 @@ class TestHouseDefaults(TransactionCase):
 
         self.assertEqual(set(websites.mapped("auth_signup_uninvited")), {"b2b"})
 
+    @mute_logger("odoo.upgrade.house_standard")
     def test_first_upgrade_keeps_odoo_com_enabled_for_linked_users(self) -> None:
         provider = self.env.ref("auth_oauth.provider_openerp")
         provider.enabled = True

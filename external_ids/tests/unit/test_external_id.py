@@ -1,3 +1,5 @@
+from odoo.tools import mute_logger
+
 from ..common_imports import common
 from ..fixtures.base import UnitTestCase
 from ..fixtures.factories import ExternalIdFactory, ExternalSystemFactory
@@ -118,6 +120,7 @@ class TestExternalId(UnitTestCase):
                 external_id="invalid-format",
             )
 
+    @mute_logger("odoo.sql_db")
     def test_unique_external_id_per_system(self) -> None:
         first_record = self.FixtureRecord.create({"name": "Record 1"})
         second_record = self.FixtureRecord.create({"name": "Record 2"})
@@ -139,6 +142,7 @@ class TestExternalId(UnitTestCase):
                 external_id="333333333333333333",
             )
 
+    @mute_logger("odoo.sql_db")
     def test_unique_record_per_system(self) -> None:
         fixture_record = self.FixtureRecord.create({"name": "Unique Test"})
 

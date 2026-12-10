@@ -153,7 +153,8 @@ class IrHttp(models.AbstractModel):
         try:
             with manager as cursor:
                 request.env = original(cr=cursor)
-                request.env.transaction.default_env = request.env
+                if request.env.transaction.default_env is None:
+                    request.env.transaction.default_env = request.env
                 if staff_overlay:
                     read_scope = STAFF_OBSERVER_READ_CURSOR.set(cursor)
                 result = operation(*args)

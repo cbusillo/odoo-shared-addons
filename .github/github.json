@@ -71,7 +71,8 @@
     ],
     "lint": {
       "tls": "uv tool run --from ruff==0.17.1 ruff check --isolated --select S501,S502,S503,S504,S323 . && uv run https://raw.githubusercontent.com/cbusillo/codex-skills/9755c971d886ce9a6eb6ee52e169e5afe869a439/scripts/check_insecure_tls.py",
-      "ruff": "uv run --project \"${ODOO_DEVKIT_REPO:-../odoo-devkit}\" --locked ruff check ."
+      "ruff": "uv run --project \"${ODOO_DEVKIT_REPO:-../odoo-devkit}\" --locked ruff check .",
+      "translation": "git ls-files -z '*/__manifest__.py' | xargs -0 -n1 dirname | xargs uv tool run --python 3.14 --from pylint==4.0.10 --with pylint-odoo==10.0.12 pylint --load-plugins=pylint_odoo --disable=all --enable=translation-required,translation-not-lazy,prefer-env-translation --valid-odoo-versions=20.0 --score=n"
     },
     "format": {
       "default": "uv run --project \"${ODOO_DEVKIT_REPO:-../odoo-devkit}\" --locked ruff format --check ."

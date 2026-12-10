@@ -1,0 +1,22 @@
+name: Translation lint
+
+on:
+  pull_request:
+  push:
+    branches: [main, 'launchplane/train/**']
+permissions:
+  contents: read
+jobs:
+  translation-lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          # noinspection UndefinedParamsPresent
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - name: Check that user-facing strings translate
+        run: |
+          translation_command=$(jq -er '.qualityGate.lint.translation' .github/github.json)
+          bash -euo pipefail -c "$translation_command"

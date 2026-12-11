@@ -29,8 +29,6 @@ shared Odoo 20 base image provides: MuK's LGPL-3 Community backend theme,
   MuK's palette. Follow the device reloads a clean page when the browser's
   color scheme changes. While you have unsaved form changes or are editing a
   list row, the new appearance takes effect the next time the page loads.
-- Duration fields can be opened and edited on browsers without
-  `Intl.DurationFormat`. Browsers that provide it use their native formatter.
 - The search box shows Odoo's own dropdown arrow, which Odoo 20 otherwise shows
   only on touch screens.
 - A user's or contact's default avatar shows the first and last initials of

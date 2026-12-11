@@ -42,12 +42,14 @@ def notify_results(registry: object, user_id: int, results: list[PrintOutcome]) 
                 )
             elif status == "unsent":
                 failed = True
-                messages.append(env._("%(title)s was not submitted to %(printer)s.", title=job.title, printer=job.printer_name))
+                messages.append(
+                    env._("%(title)s wasn't sent to %(printer)s. Try printing again.", title=job.title, printer=job.printer_name)
+                )
             else:
                 failed = True
                 messages.append(
                     env._(
-                        "Delivery of %(title)s to %(printer)s is unconfirmed. Check the printer before printing again.",
+                        "We couldn't confirm that %(title)s reached %(printer)s. Check the printer before printing again.",
                         title=job.title,
                         printer=job.printer_name,
                     )

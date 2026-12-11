@@ -188,7 +188,7 @@ class TodoAutosaveController extends todoFormView.Controller {
     warnDescriptionUnsaved(message) {
         this.closeSaveWarning?.();
         this.closeSaveWarning = this.notifications.add(message, {
-            title: _t("To-Do edits are unsaved"),
+            title: _t("To-Do changes weren't saved"),
             type: "warning",
             sticky: true,
         });

@@ -249,6 +249,19 @@ class TestAuthentikSso(UnitTestCase):
         self.AuthentikMapping.ensure_default_mappings()
         self.assertEqual(mapping.odoo_groups, system_group | custom_group)
 
+    def test_settings_apply_keeps_disabled_default_mappings_disabled(self) -> None:
+        self.ConfigParameter.set_str(AUTHENTIK_ADMIN_GROUP_PARAM, False)
+        defaults = self.env.ref("authentik_sso.authentik_group_mapping_admins") | self.AuthentikMapping.search(
+            [("is_fallback", "=", True)]
+        )
+        defaults.write({"active": False})
+        mappings_before = self.AuthentikMapping.with_context(active_test=False).search([])
+
+        self.AuthentikMapping.ensure_default_mappings()
+
+        self.assertEqual(self.AuthentikMapping.with_context(active_test=False).search([]), mappings_before)
+        self.assertFalse(defaults.filtered("active"))
+
     def test_new_install_seeds_admin_mapping_from_admin_user(self) -> None:
         admin_user = self.env.ref("base.user_admin")
         extra_group = self.env["res.groups"].create({"name": "Extra Admin"})

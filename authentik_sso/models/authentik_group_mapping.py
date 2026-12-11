@@ -126,7 +126,7 @@ class AuthentikSsoGroupMapping(models.Model):
                     "sequence": 20,
                 }
             )
-        if not seed_admin_mapping:
+        if not seed_admin_mapping or not admin_mapping.active:
             return
 
         admin_group_ids = self._default_admin_groups()

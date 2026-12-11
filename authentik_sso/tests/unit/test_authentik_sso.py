@@ -262,6 +262,12 @@ class TestAuthentikSso(UnitTestCase):
         self.assertEqual(self.AuthentikMapping.with_context(active_test=False).search([]), mappings_before)
         self.assertFalse(defaults.filtered("active"))
 
+        admin_mapping = self.env.ref("authentik_sso.authentik_group_mapping_admins")
+        groups_before = admin_mapping.odoo_groups
+        self.AuthentikMapping.ensure_default_mappings(seed_admin_mapping=True)
+        self.assertEqual(admin_mapping.odoo_groups, groups_before)
+        self.assertEqual(self.AuthentikMapping.with_context(active_test=False).search([]), mappings_before)
+
     def test_new_install_seeds_admin_mapping_from_admin_user(self) -> None:
         admin_user = self.env.ref("base.user_admin")
         extra_group = self.env["res.groups"].create({"name": "Extra Admin"})

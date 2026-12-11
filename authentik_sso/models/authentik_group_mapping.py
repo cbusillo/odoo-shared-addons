@@ -97,7 +97,7 @@ class AuthentikSsoGroupMapping(models.Model):
         install hook passes ``seed_admin_mapping`` so the shipped admin
         mapping is seeded the same way, once.
         """
-        mapping_model = self.sudo()
+        mapping_model = self.sudo().with_context(active_test=False)
         fallback_mapping = mapping_model.search([("is_fallback", "=", True)], limit=1)
         if not fallback_mapping:
             base_user_group = self.env.ref("base.group_user", raise_if_not_found=False)
@@ -126,7 +126,7 @@ class AuthentikSsoGroupMapping(models.Model):
                     "sequence": 20,
                 }
             )
-        if not seed_admin_mapping:
+        if not seed_admin_mapping or not admin_mapping.active:
             return
 
         admin_group_ids = self._default_admin_groups()

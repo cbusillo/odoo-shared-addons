@@ -1,5 +1,5 @@
 import { Component, signal, xml } from "@odoo/owl";
-import { animationFrame, expect, test } from "@odoo/hoot";
+import { animationFrame, beforeEach, expect, queryAll, queryAllTexts, test } from "@odoo/hoot";
 import { useDirectScan } from "@direct_scanner/direct_scanner_plugin";
 import {
     contains,
@@ -17,6 +17,29 @@ import { FakeScanner, honeywellReport, useFakeHid } from "./fake_scanner";
 const BUTTON = ".o_menu_systray .o_direct_scanner";
 const CONNECTED = `${BUTTON}.o_direct_scanner_connected`;
 const SHELF = { label: "shelf 1G07C02", action: { type: "ir.actions.client", tag: "shelf" } };
+
+const PANEL = ".o_direct_scanner_panel";
+const GUIDE = {
+    id: 1,
+    name: "Voyager",
+    direct: [
+        { name: "HID POS mode", image: "data:," },
+        { name: "Presentation Mode", image: "data:," },
+    ],
+    keyboard: [{ name: "Keyboard mode", image: "data:," }],
+};
+
+beforeEach(() => {
+    onRpc("direct.scanner", "setup_guides", () => []);
+});
+
+async function connectFromPanel() {
+    if (!queryAll(PANEL).length) {
+        await contains(BUTTON).click();
+    }
+    await contains(`${PANEL} button:contains(Connect scanner)`).click();
+    await animationFrame();
+}
 
 async function openOdoo(options) {
     const scanner = new FakeScanner();
@@ -57,12 +80,11 @@ test("an allowed scanner reconnects by itself, and the status follows the plug",
 
 test("staff choose the scanner once from the button", async () => {
     const { hid } = await openOdoo({ allowed: [] });
-    await contains(BUTTON).click();
+    await connectFromPanel();
     expect(".o_notification").toHaveCount(1);
     expect(CONNECTED).toHaveCount(0);
     hid.choices = [new FakeScanner()];
-    await contains(BUTTON).click();
-    await animationFrame();
+    await connectFromPanel();
     expect(CONNECTED).toHaveCount(1);
 });
 
@@ -75,14 +97,52 @@ test("a scanner the browser refuses to open stays disconnected until it opens", 
         throw new DOMException("Failed to open the device.", "NotAllowedError");
     };
     hid.choices = [scanner];
-    await contains(BUTTON).click();
-    await animationFrame();
+    await connectFromPanel();
     expect(".o_notification").toHaveCount(1);
     expect(CONNECTED).toHaveCount(0);
     scanner.open = open;
+    await connectFromPanel();
+    expect(CONNECTED).toHaveCount(1);
+});
+
+test("the panel shows the codes for the other mode, and keeps them while staff scan", async () => {
+    onRpc("direct.scanner", "setup_guides", () => [GUIDE]);
+    const { hid, scanner } = await openOdoo({ allowed: [] });
     await contains(BUTTON).click();
+    const steps = () => queryAllTexts(`${PANEL} figcaption`);
+    expect(steps()).toEqual(["1. HID POS mode", "2. Presentation Mode"]);
+    hid.notify("connect", scanner);
+    await animationFrame();
     await animationFrame();
     expect(CONNECTED).toHaveCount(1);
+    expect(steps()).toEqual(["1. HID POS mode", "2. Presentation Mode"]);
+    await contains(BUTTON).click();
+    await contains(BUTTON).click();
+    expect(steps()).toEqual(["1. Keyboard mode"]);
+});
+
+test("a company with two scanner models chooses whose codes to show", async () => {
+    const other = { ...GUIDE, id: 2, name: "Other", direct: [{ name: "Other mode", image: "data:," }] };
+    onRpc("direct.scanner", "setup_guides", () => [GUIDE, other]);
+    await openOdoo({ allowed: [] });
+    await contains(BUTTON).click();
+    expect(`${PANEL} figure`).toHaveCount(2);
+    await contains(`${PANEL} select`).select("2");
+    expect(queryAllTexts(`${PANEL} figcaption`)).toEqual(["1. Other mode"]);
+});
+
+test("the code's own record is the main choice, and related documents follow it", async () => {
+    const receipt = { label: "receipt WH/IN/1", action: { tag: "receipt" } };
+    answerWith({ ...SHELF, related: [receipt] });
+    mockService("action", { doAction: (action) => expect.step(action.tag) });
+    const { scanner } = await openOdoo();
+    scanner.scan("41941951");
+    await animationFrame();
+    await animationFrame();
+    expect(queryAllTexts(".o_notification_buttons button")).toEqual(["Open", "receipt WH/IN/1"]);
+    expect(".o_notification_buttons .btn-primary").toHaveText("Open");
+    await contains(".o_notification_buttons button:contains(receipt)").click();
+    expect.verifySteps(["41941951", "receipt"]);
 });
 
 test("Odoo asks before opening a record and leaves typed text and the cursor alone", async () => {

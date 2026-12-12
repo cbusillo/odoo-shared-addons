@@ -1,9 +1,16 @@
 import json
+from base64 import b64decode
+from itertools import pairwise
 from unittest.mock import patch
 
+from lxml import etree
 from odoo.addons.direct_scanner.models.direct_scanner import ScanMatch
 from odoo.exceptions import AccessError
 from odoo.tests import HttpCase, new_test_user, tagged
+from reportlab.graphics.barcode.code128 import _patterns
+
+CODE_B_START = 104
+CODE_B_FNC3 = 96
 
 
 @tagged("post_install", "-at_install")
@@ -35,8 +42,49 @@ class TestDirectScanner(HttpCase):
         scanner = self.env["direct.scanner"]
         match = ScanMatch("shelf 1G07C02", {"type": "ir.actions.act_window_close"})
         with patch.object(type(scanner), "_find_matches", return_value=[match]):
-            self.assertEqual(scanner.with_user(self.staff).find("1G07C02"), [{"label": match.label, "action": match.action}])
+            self.assertEqual(
+                scanner.with_user(self.staff).find("1G07C02"), [{"label": match.label, "action": match.action, "related": ()}]
+            )
             for empty in ("", " ", False, None):
                 self.assertEqual(scanner.with_user(self.staff).find(empty), [])
             with self.assertRaises(AccessError):
                 scanner.with_user(self.portal).find("1G07C02")
+
+    def test_setup_guides_cover_the_companys_scanners_with_the_primary_first(self) -> None:
+        primary, other, unused = self.env["direct.scanner.model"].create([{"name": name} for name in ("Z", "A", "B")])
+        self.env["direct.scanner.setup.code"].create(
+            [{"model_id": primary.id, "mode": mode, "name": mode, "value": "PAP."} for mode in ("direct", "keyboard")]
+        )
+        self.env.company.write({"direct_scanner_model_id": primary.id, "direct_scanner_other_model_ids": other.ids})
+        guides = self.env["direct.scanner"].with_user(self.staff).setup_guides()
+        self.assertEqual([guide["id"] for guide in guides], [primary.id, other.id])
+        self.assertEqual([step["name"] for step in guides[0]["direct"]], ["direct"])
+        self.assertEqual([step["name"] for step in guides[0]["keyboard"]], ["keyboard"])
+
+    def test_every_setup_code_is_drawn_as_a_programming_barcode(self) -> None:
+        codes = self.env["direct.scanner.setup.code"].search([])
+        self.assertTrue(codes)
+        for code in codes:
+            with self.subTest(code=code.value):
+                start, programming, *text, _checksum, _stop = self._symbols_drawn(code._image())
+                self.assertEqual((start, programming), (CODE_B_START, CODE_B_FNC3))
+                self.assertEqual("".join(chr(symbol + 32) for symbol in text), code.value)
+
+    def _symbols_drawn(self, image: str) -> list[int]:
+        svg = etree.fromstring(b64decode(image.partition(",")[2]))
+        bars = [rect for rect in svg.iter("{*}rect") if "fill: rgb(0%,0%,0%)" in rect.get("style", "")]
+        edges = [edge for bar in bars for edge in (float(bar.get("x")), float(bar.get("x")) + float(bar.get("width")))]
+        module = min(after - before for before, after in pairwise(edges))
+        widths = "".join(str(round((after - before) / module)) for before, after in pairwise(edges))
+        symbols = {"".join(str(" abcd".index(width)) for width in pattern.lower()): symbol for symbol, pattern in _patterns.items()}
+        return [symbols[widths[start : start + 6]] for start in range(0, len(widths) - 7, 6)] + [symbols[widths[-7:]]]
+
+    def test_field_lookup_says_whether_the_field_allows_the_record(self) -> None:
+        scanner, partner = self.env["direct.scanner"], self.staff.partner_id
+        with patch.object(type(scanner), "_find_field_record", return_value=partner):
+            find = scanner.with_user(self.staff).find_for_field
+            self.assertTrue(find("res.partner", "CODE", [])["fits"])
+            self.assertFalse(find("res.partner", "CODE", [["id", "!=", partner.id]])["fits"])
+            with self.assertRaises(AccessError):
+                scanner.with_user(self.portal).find_for_field("res.partner", "CODE", [])
+        self.assertIsNone(scanner.with_user(self.staff).find_for_field("res.partner", "CODE", []))

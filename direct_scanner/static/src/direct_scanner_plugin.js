@@ -238,8 +238,9 @@ export class DirectScannerPlugin extends Plugin {
     /** @private */
     async accept(code) {
         const title = _t("Scanned %s", code);
-        if (await this.giveToScreen(code)) {
-            this.notification.add(title, { type: "info" });
+        const taken = await this.giveToScreen(code);
+        if (taken !== false) {
+            this.notification.add(taken || title, { type: "info" });
         } else if (this.ui.activeElement() !== document) {
             this.notification.add(
                 _t("This window doesn't take scans. Close it, then scan again."),
@@ -252,11 +253,53 @@ export class DirectScannerPlugin extends Plugin {
 
     /** @private */
     async giveToScreen(code) {
+        for (const handler of this.handlersInOrder()) {
+            const result = await handler.onScan(code);
+            if (result !== false) {
+                return typeof result === "string" ? result : "";
+            }
+        }
+        return false;
+    }
+
+    /** @private */
+    handlersInOrder() {
         const active = this.ui.activeElement();
-        const handler = [...this.screenHandlers].findLast(({ element }) =>
+        const onScreen = [...this.screenHandlers].filter(({ element }) =>
             active.contains(element())
         );
-        return Boolean(handler) && (await handler.onScan(code)) !== false;
+        const focusedField = onScreen.findLast(
+            ({ element, onlyFocused }) => onlyFocused && element().contains(document.activeElement)
+        );
+        const screen = onScreen.findLast(({ onlyFocused }) => !onlyFocused);
+        return [focusedField, screen].filter(Boolean);
+    }
+
+    findForField(resModel, code, domain) {
+        return this.orm.call("direct.scanner", "find_for_field", [resModel, code, domain]);
+    }
+
+    warn(message) {
+        this.notification.add(message, { type: "warning" });
+    }
+
+    /**
+     * @param {string} question
+     * @param {{ label: string, isMain?: boolean, onChoose: () => any }[]} choices
+     * @param {string} [title]
+     */
+    ask(question, choices, title) {
+        this.closeQuestion = this.notification.add(question, {
+            title,
+            type: "info",
+            className: "o_direct_scanner_question",
+            sticky: true,
+            buttons: choices.map(({ label, isMain, onChoose }) => ({
+                name: label,
+                primary: Boolean(isMain),
+                onClick: () => this.whileBusy(onChoose),
+            })),
+        });
     }
 
     /** @private */
@@ -266,20 +309,20 @@ export class DirectScannerPlugin extends Plugin {
             return;
         }
         const [first, ...others] = matches;
-        const question = others.length
-            ? _t("This code matches more than one record. Which one do you want?")
-            : _t("Open %s?", first.label);
-        this.closeQuestion = this.notification.add(question, {
-            title,
-            type: "info",
-            className: "o_direct_scanner_question",
-            sticky: true,
-            buttons: matches.map(({ label, action }) => ({
-                name: others.length ? label : _t("Open"),
-                primary: !others.length,
-                onClick: () => this.whileBusy(() => this.action.doAction(action)),
-            })),
+        const open = ({ label, action }) => ({
+            label,
+            onChoose: () => this.action.doAction(action),
         });
+        if (others.length) {
+            this.ask(
+                _t("This code matches more than one record. Which one do you want?"),
+                matches.map(open),
+                title
+            );
+            return;
+        }
+        const main = { ...open(first), label: _t("Open"), isMain: true };
+        this.ask(_t("Open %s?", first.label), [main, ...(first.related || []).map(open)], title);
     }
 }
 
@@ -287,13 +330,17 @@ services.add(DirectScannerPlugin);
 
 /**
  * @param {() => HTMLElement | null} element
- * @param {(code: string) => Promise<boolean | void> | boolean | void} onScan
+ * @param {(code: string) => Promise<string | boolean | void> | string | boolean | void} onScan
+ * @param {{ onlyFocused?: boolean }} [options]
  */
-export function useDirectScan(element, onScan) {
+export function useDirectScan(element, onScan, { onlyFocused = false } = {}) {
+    if (!canUseDirectScanner()) {
+        return;
+    }
     const scanner = usePlugin(DirectScannerPlugin);
     let stop;
     onMounted(() => {
-        stop = scanner.addScreenHandler({ element, onScan });
+        stop = scanner.addScreenHandler({ element, onScan, onlyFocused });
     });
-    onWillUnmount(() => stop());
+    onWillUnmount(() => stop?.());
 }

@@ -28,3 +28,14 @@
         }
     }
 }
+
+.o_direct_scanner_panel {
+    width: 340px;
+    max-width: 100vw;
+
+    .o_direct_scanner_code {
+        display: block;
+        background: white;
+        padding: map-get($spacers, 2) 0;
+    }
+}

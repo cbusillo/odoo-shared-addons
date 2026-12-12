@@ -18,7 +18,9 @@ class DirectScanner(models.AbstractModel):
     def find(self, code: str) -> list[dict]:
         if not self.env.user._is_internal():
             raise AccessError(self.env._("Scanning needs a staff account."))
-        return [asdict(match) for match in self._find_matches(code)]
+        if not isinstance(code, str) or not code.strip():
+            return []
+        return [asdict(match) for match in self._find_matches(code.strip())]
 
     # noinspection PyMethodMayBeStatic,PyUnusedLocal
     @api.model

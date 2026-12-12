@@ -52,9 +52,18 @@ test("text that does not match the declared layout is refused, not guessed", () 
     expect(assembler.add(usbStandardReport("OLD\0TEXT"), null, 0)).toEqual({
         refused: REFUSED.unreadable,
     });
-    expect(assembler.add(new DataView(new ArrayBuffer(4)), null, 1)).toEqual({
-        refused: REFUSED.unreadable,
-    });
+    const notText = usbStandardReport("AB");
+    notText.setUint8(4, 0xff);
+    expect(assembler.add(notText, null, 1)).toEqual({ refused: REFUSED.unreadable });
+});
+
+test("a report shorter than its layout never lets the rest of the scan through", () => {
+    const assembler = assemblerFor(HONEYWELL_REPORT);
+    const refused = REFUSED.unreadable;
+    const whole = honeywellReport("A".repeat(56), { continued: true });
+    expect(assembler.add(new DataView(whole.buffer, 0, 62), null, 0)).toEqual({ refused });
+    expect(assembler.add(honeywellReport("TAIL"), null, 1)).toEqual({ refused });
+    expect(assembler.add(honeywellReport("NEXT"), null, 2)).toEqual({ code: "NEXT" });
 });
 
 test("a device without decoded barcode data has no layout", () => {

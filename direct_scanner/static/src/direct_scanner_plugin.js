@@ -1,4 +1,12 @@
-import { Plugin, onMounted, onWillUnmount, signal, useListener, usePlugin } from "@odoo/owl";
+import {
+    Plugin,
+    onMounted,
+    onWillDestroy,
+    onWillUnmount,
+    signal,
+    useListener,
+    usePlugin,
+} from "@odoo/owl";
 import { _t } from "@web/core/l10n/translation";
 import { NotificationPlugin } from "@web/core/notifications/notification_plugin";
 import { ORM } from "@web/core/orm_plugin";
@@ -22,6 +30,44 @@ export function canUseDirectScanner() {
     return Boolean(session.direct_scanner_enabled && navigator.hid);
 }
 
+class ScannerConnection {
+    constructor(device, layout, onReport) {
+        this.device = device;
+        this.assembler = new ScanAssembler(layout);
+        this.listener = ({ reportId, data, timeStamp }) => {
+            if (reportId === layout.reportId) {
+                onReport(data, timeStamp);
+            }
+        };
+    }
+
+    async start() {
+        this.device.addEventListener("inputreport", this.listener);
+        if (!this.device.opened) {
+            await this.device.open();
+        }
+        if (this.device.vendorId === HONEYWELL) {
+            await this.askHoneywellToUseHidPos();
+        }
+    }
+
+    stop() {
+        this.device.removeEventListener("inputreport", this.listener);
+    }
+
+    // https://prod-edam.honeywell.com/content/dam/honeywell-edam/sps/siot/ja/products/barcode-scan-engines-modules-and-decoding-software/2d-barcode-scan-engines/common/documents/sps-siot-optical-sensing-usb-interfaces-app-note-usb-ciid-178783.pdf#page=16
+    async askHoneywellToUseHidPos() {
+        try {
+            await this.device.sendFeatureReport(
+                HONEYWELL_OUTPUT_REPORT,
+                new Uint8Array([HONEYWELL_HID_POS])
+            );
+        } catch (error) {
+            console.debug("This Honeywell scanner needs no output switch", error);
+        }
+    }
+}
+
 export class DirectScannerPlugin extends Plugin {
     scanners = signal([]);
 
@@ -34,11 +80,11 @@ export class DirectScannerPlugin extends Plugin {
     /** @private */
     ui = usePlugin(UIPlugin);
     /** @private */
-    assemblers = new Map();
+    connections = new Map();
     /** @private */
     screenHandlers = new Set();
     /** @private */
-    isHandlingScan = false;
+    isBusy = false;
     /** @private */
     closeQuestion = () => {};
 
@@ -49,6 +95,11 @@ export class DirectScannerPlugin extends Plugin {
         useListener(navigator.hid, "connect", ({ device }) => this.open(device));
         useListener(navigator.hid, "disconnect", ({ device }) => this.onDisconnect(device));
         useListener(window, "blur", () => this.onBlur());
+        onWillDestroy(() => {
+            for (const connection of this.connections.values()) {
+                connection.stop();
+            }
+        });
         this.reconnect();
     }
 
@@ -88,65 +139,69 @@ export class DirectScannerPlugin extends Plugin {
     }
 
     /** @private */
-    async open(device) {
-        if (this.assemblers.has(device)) {
-            return true;
+    open(device) {
+        const current = this.connections.get(device);
+        if (current) {
+            return current.opened;
         }
         const layout = findScanLayout(device.collections);
         if (!layout) {
             return false;
         }
-        this.assemblers.set(device, new ScanAssembler(layout));
-        try {
-            if (!device.opened) {
-                await device.open();
-            }
-        } catch (error) {
-            console.warn("The barcode scanner could not be opened", error);
-            this.assemblers.delete(device);
-            return false;
-        }
-        await this.askHoneywellToUseHidPos(device);
-        if (!this.assemblers.has(device)) {
-            return false;
-        }
-        device.addEventListener("inputreport", (event) => this.onReport(event));
-        this.scanners.set([...this.scanners(), device]);
-        return true;
+        const connection = new ScannerConnection(device, layout, (data, timeStamp) =>
+            this.onReport(connection, data, timeStamp)
+        );
+        this.connections.set(device, connection);
+        connection.opened = this.start(connection);
+        return connection.opened;
     }
 
-    // https://prod-edam.honeywell.com/content/dam/honeywell-edam/sps/siot/ja/products/barcode-scan-engines-modules-and-decoding-software/2d-barcode-scan-engines/common/documents/sps-siot-optical-sensing-usb-interfaces-app-note-usb-ciid-178783.pdf#page=16
     /** @private */
-    async askHoneywellToUseHidPos(device) {
-        if (device.vendorId !== HONEYWELL) {
-            return;
-        }
+    async start(connection) {
+        const { device } = connection;
         try {
-            await device.sendFeatureReport(
-                HONEYWELL_OUTPUT_REPORT,
-                new Uint8Array([HONEYWELL_HID_POS])
-            );
+            await connection.start();
         } catch (error) {
-            console.debug("This Honeywell scanner needs no output switch", error);
+            console.warn("The barcode scanner could not be opened", error);
+            this.drop(connection);
+        }
+        const isCurrent = this.connections.get(device) === connection;
+        if (isCurrent) {
+            this.scanners.set([...this.scanners(), device]);
+        }
+        return isCurrent;
+    }
+
+    /** @private */
+    drop(connection) {
+        connection.stop();
+        if (this.connections.get(connection.device) === connection) {
+            this.connections.delete(connection.device);
         }
     }
 
     /** @private */
     onDisconnect(device) {
-        if (!this.assemblers.delete(device)) {
+        const connection = this.connections.get(device);
+        if (!connection) {
             return;
         }
+        this.drop(connection);
         this.scanners.set(this.scanners().filter((scanner) => scanner !== device));
         this.notification.add(_t("Scanner disconnected."), { type: "warning" });
     }
 
     /** @private */
     onBlur() {
-        if (document.hasFocus()) {
-            return;
+        if (!document.hasFocus()) {
+            this.interruptScans(REFUSED.background);
         }
-        for (const assembler of this.assemblers.values()) {
-            assembler.interrupt(REFUSED.background);
+    }
+
+    /** @private */
+    interruptScans(reason) {
+        for (const { assembler } of this.connections.values()) {
+            assembler.interrupt(reason);
         }
     }
 
@@ -155,43 +210,43 @@ export class DirectScannerPlugin extends Plugin {
         if (!document.hasFocus()) {
             return REFUSED.background;
         }
-        return this.isHandlingScan || this.ui.isBlocked() ? REFUSED.busy : null;
+        return this.isBusy || this.ui.isBlocked() ? REFUSED.busy : null;
     }
 
     /** @private */
-    async onReport({ device, reportId, data, timeStamp }) {
-        const assembler = this.assemblers.get(device);
-        if (assembler?.layout.reportId !== reportId) {
-            return;
-        }
+    async onReport({ assembler }, data, timeStamp) {
         const scan = assembler.add(data, this.refusal, timeStamp);
         if (scan?.code) {
-            await this.accept(scan.code);
+            await this.whileBusy(() => this.accept(scan.code));
         } else if (scan && REFUSAL_MESSAGES[scan.refused]) {
             this.notification.add(REFUSAL_MESSAGES[scan.refused], { type: "warning" });
         }
     }
 
     /** @private */
-    async accept(code) {
-        this.isHandlingScan = true;
+    async whileBusy(work) {
+        this.isBusy = true;
+        this.interruptScans(REFUSED.busy);
         this.closeQuestion();
         try {
-            if (await this.giveToScreen(code)) {
-                this.notification.add(_t("Scanned %s", code), { type: "info" });
-            } else if (this.ui.activeElement() !== document) {
-                this.notification.add(
-                    _t("This window doesn't take scans. Close it, then scan again."),
-                    {
-                        title: _t("Scanned %s", code),
-                        type: "warning",
-                    }
-                );
-            } else {
-                this.offer(code, await this.orm.call("direct.scanner", "find", [code]));
-            }
+            await work();
         } finally {
-            this.isHandlingScan = false;
+            this.isBusy = false;
+        }
+    }
+
+    /** @private */
+    async accept(code) {
+        const title = _t("Scanned %s", code);
+        if (await this.giveToScreen(code)) {
+            this.notification.add(title, { type: "info" });
+        } else if (this.ui.activeElement() !== document) {
+            this.notification.add(
+                _t("This window doesn't take scans. Close it, then scan again."),
+                { title, type: "warning" }
+            );
+        } else {
+            this.offer(title, await this.orm.call("direct.scanner", "find", [code]));
         }
     }
 
@@ -205,8 +260,7 @@ export class DirectScannerPlugin extends Plugin {
     }
 
     /** @private */
-    offer(code, matches) {
-        const title = _t("Scanned %s", code);
+    offer(title, matches) {
         if (!matches.length) {
             this.notification.add(_t("Odoo doesn't know this code."), { title, type: "warning" });
             return;
@@ -222,15 +276,9 @@ export class DirectScannerPlugin extends Plugin {
             buttons: matches.map(({ label, action }) => ({
                 name: others.length ? label : _t("Open"),
                 primary: !others.length,
-                onClick: () => this.openMatch(action),
+                onClick: () => this.whileBusy(() => this.action.doAction(action)),
             })),
         });
-    }
-
-    /** @private */
-    openMatch(action) {
-        this.closeQuestion();
-        return this.action.doAction(action);
     }
 }
 

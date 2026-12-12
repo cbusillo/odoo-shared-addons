@@ -13,7 +13,7 @@ export const REFUSED = {
 };
 
 /**
- * @typedef {{ reportId: number, hasLength: boolean, textStart: number, textSize: number, continuedBit: number | null }} ScanLayout
+ * @typedef {{ reportId: number, size: number, hasLength: boolean, textStart: number, textSize: number, continuedBit: number | null }} ScanLayout
  */
 
 function scannerUsage(id) {
@@ -33,7 +33,7 @@ function findField(report, usage) {
     for (const item of report.items) {
         const index = usageIndex(item, usage);
         if (index >= 0) {
-            return { item, bit: bit + index * item.reportSize };
+            return { item, bit: bit + index * item.reportSize, count: item.reportCount - index };
         }
         bit += item.reportSize * item.reportCount;
     }
@@ -47,11 +47,13 @@ function readLayout(report) {
         return null;
     }
     const symbology = findField(report, SYMBOLOGY_IDENTIFIER);
+    const bits = report.items.reduce((sum, item) => sum + item.reportSize * item.reportCount, 0);
     return {
         reportId: report.reportId,
+        size: Math.ceil(bits / 8),
         hasLength: Math.min(symbology?.bit ?? text.bit, text.bit) > 0,
         textStart: text.bit / 8,
-        textSize: text.item.reportCount,
+        textSize: text.count,
         continuedBit: findField(report, DATA_CONTINUED)?.bit ?? null,
     };
 }
@@ -74,9 +76,6 @@ export function findScanLayout(collections) {
 }
 
 function readText(layout, data) {
-    if (data.byteLength < layout.textStart + layout.textSize) {
-        return null;
-    }
     const field = new Uint8Array(data.buffer, data.byteOffset + layout.textStart, layout.textSize);
     const length = layout.hasLength ? data.getUint8(0) : lengthBeforePadding(field);
     const text = field.slice(0, length);
@@ -92,11 +91,10 @@ function lengthBeforePadding(field) {
 }
 
 function isContinued(layout, data) {
-    const position = Math.floor(layout.continuedBit / 8);
-    if (layout.continuedBit === null || position >= data.byteLength) {
+    if (layout.continuedBit === null) {
         return false;
     }
-    const byte = data.getUint8(position);
+    const byte = data.getUint8(Math.floor(layout.continuedBit / 8));
     return Boolean(byte & (1 << layout.continuedBit % 8));
 }
 
@@ -128,10 +126,14 @@ export class ScanAssembler {
         if (this.lastPartAt !== null && now - this.lastPartAt > LONGEST_PAUSE_IN_MS) {
             this.refused = REFUSED.cutOff;
         }
+        this.lastPartAt = now;
+        if (data.byteLength < this.layout.size) {
+            this.refused = REFUSED.unreadable;
+            return { refused: this.refused };
+        }
         const text = readText(this.layout, data);
         this.refused ||= refusal || (text ? null : REFUSED.unreadable);
         this.parts.push(...(text || []));
-        this.lastPartAt = now;
         if (isContinued(this.layout, data)) {
             return null;
         }
@@ -142,6 +144,11 @@ export class ScanAssembler {
 }
 
 function readCode(bytes) {
-    const code = new TextDecoder().decode(new Uint8Array(bytes)).replace(/[\r\n]+$/, "");
-    return code ? { code } : { refused: REFUSED.unreadable };
+    try {
+        const text = new TextDecoder("utf-8", { fatal: true }).decode(new Uint8Array(bytes));
+        const code = text.replace(/[\r\n]+$/, "");
+        return code ? { code } : { refused: REFUSED.unreadable };
+    } catch {
+        return { refused: REFUSED.unreadable };
+    }
 }

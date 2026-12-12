@@ -31,5 +31,7 @@ class TestDirectScanner(HttpCase):
         match = ScanMatch("shelf 1G07C02", {"type": "ir.actions.act_window_close"})
         with patch.object(type(scanner), "_find_matches", return_value=[match]):
             self.assertEqual(scanner.with_user(self.staff).find("1G07C02"), [{"label": match.label, "action": match.action}])
+            for empty in ("", " ", False, None):
+                self.assertEqual(scanner.with_user(self.staff).find(empty), [])
             with self.assertRaises(AccessError):
                 scanner.with_user(self.portal).find("1G07C02")

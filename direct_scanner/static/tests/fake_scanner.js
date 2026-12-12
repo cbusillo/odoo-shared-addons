@@ -2,23 +2,24 @@ import { patchWithCleanup } from "@web/../tests/web_test_helpers";
 import { session } from "@web/session";
 
 const PAGE = 0x8c0000;
-const TEXT_SIZE = 56;
 
 function field(usages, reportSize, reportCount) {
     return { usages: usages.map((id) => PAGE + id), isRange: false, reportSize, reportCount };
 }
 
 const SYMBOLOGY = field([0xfb, 0xfc, 0xfd], 8, 3);
-const TEXT = field([0xfe], 8, TEXT_SIZE);
 const CONTINUED = field([0xff], 1, 8);
 
 export const HONEYWELL_REPORT = {
     reportId: 2,
-    items: [field([], 8, 1), SYMBOLOGY, TEXT, field([], 8, 2), CONTINUED],
+    items: [field([], 8, 1), SYMBOLOGY, field([0xfe], 8, 56), field([], 8, 2), CONTINUED],
 };
 
 // https://www.usb.org/sites/default/files/pos1_03.pdf#page=37
-export const USB_STANDARD_REPORT = { reportId: 2, items: [SYMBOLOGY, TEXT, CONTINUED] };
+export const USB_STANDARD_REPORT = {
+    reportId: 2,
+    items: [SYMBOLOGY, field([0xfe], 8, 50), CONTINUED],
+};
 
 export function honeywellReport(text, { continued = false, length = text.length } = {}) {
     const bytes = new Uint8Array(63);
@@ -30,7 +31,7 @@ export function honeywellReport(text, { continued = false, length = text.length 
 }
 
 export function usbStandardReport(text) {
-    const bytes = new Uint8Array(60);
+    const bytes = new Uint8Array(54);
     bytes.set(new TextEncoder().encode(`]Q3${text}`));
     return new DataView(bytes.buffer);
 }

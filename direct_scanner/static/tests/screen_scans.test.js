@@ -59,6 +59,7 @@ class Line extends models.Model {
 class Order extends models.Model {
     _name = "order";
     part_id = fields.Many2one({ relation: "part" });
+    supplier_id = fields.Many2one({ relation: "unit" });
     note = fields.Char();
     line_ids = fields.One2many({ relation: "line" });
     _records = [
@@ -69,7 +70,7 @@ class Order extends models.Model {
     ];
     _views = {
         form: `<form>
-            <field name="part_id" domain="[('id', '!=', 2)]"/><field name="note"/>
+            <field name="part_id" domain="[('id', '!=', 2)]"/><field name="supplier_id"/><field name="note"/>
             <field name="line_ids"><list editable="bottom" limit="1">
                 <field name="product_id"/><field name="uom_id"/><field name="quantity"/>
             </list></field>
@@ -220,6 +221,7 @@ test("a code the screen can't use is looked up", async () => {
 test.tags("desktop");
 test("an order opened during the lookup doesn't get the last order's part", async () => {
     const scan = await openOrder(1, { resIds: [1, 4] });
+    await contains("[name=supplier_id] input").click();
     const { promise, resolve } = Promise.withResolvers();
     lookup = promise;
     await scan("KEYBOARD");

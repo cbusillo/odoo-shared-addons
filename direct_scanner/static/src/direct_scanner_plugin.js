@@ -260,8 +260,12 @@ export class DirectScannerPlugin extends Plugin {
 
     /** @private */
     async giveToScreen(code) {
-        for (const handler of this.handlersInOrder()) {
-            const result = await handler.onScan(code);
+        const handlers = this.handlersInOrder().map(({ onScan, atArrival }) => ({
+            onScan,
+            arrival: atArrival?.(),
+        }));
+        for (const { onScan, arrival } of handlers) {
+            const result = await onScan(code, arrival);
             if (result !== false) {
                 return typeof result === "string" ? result : "";
             }
@@ -337,17 +341,17 @@ services.add(DirectScannerPlugin);
 
 /**
  * @param {() => HTMLElement | null} element
- * @param {(code: string) => Promise<string | boolean | void> | string | boolean | void} onScan
- * @param {{ onlyFocused?: boolean }} [options]
+ * @param {(code: string, arrival: any) => Promise<string | boolean | void> | string | boolean | void} onScan
+ * @param {{ onlyFocused?: boolean, atArrival?: () => any }} [options]
  */
-export function useDirectScan(element, onScan, { onlyFocused = false } = {}) {
+export function useDirectScan(element, onScan, { onlyFocused = false, atArrival } = {}) {
     if (!canUseDirectScanner()) {
         return;
     }
     const scanner = usePlugin(DirectScannerPlugin);
     let stop;
     onMounted(() => {
-        stop = scanner.addScreenHandler({ element, onScan, onlyFocused });
+        stop = scanner.addScreenHandler({ element, onScan, onlyFocused, atArrival });
     });
     onWillUnmount(() => stop?.());
 }

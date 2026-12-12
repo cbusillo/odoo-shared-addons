@@ -20,15 +20,21 @@ function useScreenHandler(controller, viewType) {
         return;
     }
     const scanner = usePlugin(DirectScannerPlugin);
-    useDirectScan(controller.rootRef, (code) => {
-        const { root } = controller.model;
-        const { resId } = root;
-        const isStillOpen = () =>
-            Boolean(controller.rootRef()?.isConnected) &&
-            controller.model.root === root &&
-            root.resId === resId;
-        return handler({ controller, root, scanner, code, isStillOpen });
-    });
+    useDirectScan(
+        controller.rootRef,
+        (code, opened) => handler({ controller, scanner, code, ...opened }),
+        { atArrival: () => whatIsOpen(controller) }
+    );
+}
+
+function whatIsOpen(controller) {
+    const { root } = controller.model;
+    const { resId } = root;
+    const isStillOpen = () =>
+        Boolean(controller.rootRef()?.isConnected) &&
+        controller.model.root === root &&
+        root.resId === resId;
+    return { root, isStillOpen };
 }
 
 patch(FormController.prototype, {

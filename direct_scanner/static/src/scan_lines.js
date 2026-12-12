@@ -26,6 +26,9 @@ export async function addOneToLines({ root, scanner, isStillOpen }, target) {
     if (list.count > list.records.length) {
         await list.load({ limit: list.count, offset: 0 });
     }
+    if (!isStillOpen()) {
+        return;
+    }
     const isForPart = ({ data }) => data.product_id?.id === part.id;
     const [line, ...others] = list.records.filter(isForPart);
     if (!line) {

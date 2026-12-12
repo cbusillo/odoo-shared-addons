@@ -218,7 +218,7 @@ export class DirectScannerPlugin extends Plugin {
         const scan = assembler.add(data, this.refusal, timeStamp);
         if (scan?.code) {
             await this.whileBusy(() => this.accept(scan.code));
-        } else if (scan && REFUSAL_MESSAGES[scan.refused]) {
+        } else if (scan && document.hasFocus() && REFUSAL_MESSAGES[scan.refused]) {
             this.notification.add(REFUSAL_MESSAGES[scan.refused], { type: "warning" });
         }
     }

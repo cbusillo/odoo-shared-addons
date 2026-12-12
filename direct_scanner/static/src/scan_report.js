@@ -146,7 +146,7 @@ export class ScanAssembler {
 function readCode(bytes) {
     try {
         const text = new TextDecoder("utf-8", { fatal: true }).decode(new Uint8Array(bytes));
-        const code = text.replace(/[\r\n]+$/, "");
+        const code = text.trim();
         return code ? { code } : { refused: REFUSED.unreadable };
     } catch {
         return { refused: REFUSED.unreadable };

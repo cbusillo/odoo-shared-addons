@@ -20,7 +20,7 @@ class DirectScanner(models.AbstractModel):
             raise AccessError(self.env._("Scanning needs a staff account."))
         if not isinstance(code, str) or not code.strip():
             return []
-        return [asdict(match) for match in self._find_matches(code.strip())]
+        return [asdict(match) for match in self._find_matches(code)]
 
     # noinspection PyMethodMayBeStatic,PyUnusedLocal
     @api.model

@@ -20,7 +20,7 @@ test("a code reads the same from Honeywell's layout and the USB standard's layou
 });
 
 test("a scanner's added line ending is not part of the code", () => {
-    const scan = assemblerFor(HONEYWELL_REPORT).add(honeywellReport("1G07C02\r\n"), null, 0);
+    const scan = assemblerFor(HONEYWELL_REPORT).add(honeywellReport(" 1G07C02\r\n"), null, 0);
     expect(scan).toEqual({ code: "1G07C02" });
 });
 

@@ -97,7 +97,7 @@ test("Odoo asks before opening a record and leaves typed text and the cursor alo
     await animationFrame();
     await animationFrame();
     expect.verifySteps(["1G07C02"]);
-    expect(".o_notification").toHaveText(/1G07C02.*shelf 1G07C02/s);
+    expect(".o_notification").toHaveText(new RegExp(SHELF.label));
     expect(note).toHaveValue("half a note");
     expect(note).toBeFocused();
     await contains(".o_notification .btn-primary").click();
@@ -115,6 +115,8 @@ test("two matches become a choice, and no match opens nothing", async () => {
     await animationFrame();
     await animationFrame();
     expect(".o_notification_buttons button").toHaveCount(2);
+    await contains(".o_notification_buttons button:contains(part)").click();
+    expect.verifySteps(["part"]);
     scanner.scan("UNKNOWN");
     await animationFrame();
     await animationFrame();
@@ -128,6 +130,7 @@ test("a scan in the background is gone for good, even when it ends back in Odoo"
     const { focus, scanner } = await openOdoo();
     focus.inOdoo = false;
     scanner.scan("BACKGROUND");
+    scanner.send(honeywellReport("UNREADABLE", { length: 60 }));
     scanner.send(honeywellReport("HALF", { continued: true }));
     focus.inOdoo = true;
     scanner.send(honeywellReport("TAIL"));

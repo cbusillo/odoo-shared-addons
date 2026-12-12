@@ -87,6 +87,10 @@ export class DirectScannerPlugin extends Plugin {
     isBusy = false;
     /** @private */
     closeQuestion = () => {};
+    /** @private */
+    scanTitle = "";
+    /** @private */
+    hasAnswered = false;
 
     setup() {
         if (!canUseDirectScanner()) {
@@ -237,17 +241,20 @@ export class DirectScannerPlugin extends Plugin {
 
     /** @private */
     async accept(code) {
-        const title = _t("Scanned %s", code);
+        this.scanTitle = _t("Scanned %s", code);
+        this.hasAnswered = false;
         const taken = await this.giveToScreen(code);
         if (taken !== false) {
-            this.notification.add(taken || title, { type: "info" });
+            if (!this.hasAnswered) {
+                this.notification.add(taken || this.scanTitle, {
+                    title: taken && this.scanTitle,
+                    type: "info",
+                });
+            }
         } else if (this.ui.activeElement() !== document) {
-            this.notification.add(
-                _t("This window doesn't take scans. Close it, then scan again."),
-                { title, type: "warning" }
-            );
+            this.warn(_t("This window doesn't take scans. Close it, then scan again."));
         } else {
-            this.offer(title, await this.orm.call("direct.scanner", "find", [code]));
+            this.offer(await this.orm.call("direct.scanner", "find", [code]));
         }
     }
 
@@ -280,17 +287,18 @@ export class DirectScannerPlugin extends Plugin {
     }
 
     warn(message) {
-        this.notification.add(message, { type: "warning" });
+        this.hasAnswered = true;
+        this.notification.add(message, { title: this.scanTitle, type: "warning" });
     }
 
     /**
      * @param {string} question
      * @param {{ label: string, isMain?: boolean, onChoose: () => any }[]} choices
-     * @param {string} [title]
      */
-    ask(question, choices, title) {
+    ask(question, choices) {
+        this.hasAnswered = true;
         this.closeQuestion = this.notification.add(question, {
-            title,
+            title: this.scanTitle,
             type: "info",
             className: "o_direct_scanner_question",
             sticky: true,
@@ -303,9 +311,9 @@ export class DirectScannerPlugin extends Plugin {
     }
 
     /** @private */
-    offer(title, matches) {
+    offer(matches) {
         if (!matches.length) {
-            this.notification.add(_t("Odoo doesn't know this code."), { title, type: "warning" });
+            this.warn(_t("Odoo doesn't know this code."));
             return;
         }
         const [first, ...others] = matches;
@@ -316,13 +324,12 @@ export class DirectScannerPlugin extends Plugin {
         if (others.length) {
             this.ask(
                 _t("This code matches more than one record. Which one do you want?"),
-                matches.map(open),
-                title
+                matches.map(open)
             );
             return;
         }
         const main = { ...open(first), label: _t("Open"), isMain: true };
-        this.ask(_t("Open %s?", first.label), [main, ...(first.related || []).map(open)], title);
+        this.ask(_t("Open %s?", first.label), [main, ...(first.related || []).map(open)]);
     }
 }
 

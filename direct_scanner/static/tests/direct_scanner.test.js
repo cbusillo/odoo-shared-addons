@@ -122,7 +122,12 @@ test("the panel shows the codes for the other mode, and keeps them while staff s
 });
 
 test("a company with two scanner models chooses whose codes to show", async () => {
-    const other = { ...GUIDE, id: 2, name: "Other", direct: [{ name: "Other mode", image: "data:," }] };
+    const other = {
+        ...GUIDE,
+        id: 2,
+        name: "Other",
+        direct: [{ name: "Other mode", image: "data:," }],
+    };
     onRpc("direct.scanner", "setup_guides", () => [GUIDE, other]);
     await openOdoo({ allowed: [] });
     await contains(BUTTON).click();

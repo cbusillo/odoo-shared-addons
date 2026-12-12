@@ -1,4 +1,4 @@
-import { animationFrame, expect, queryAllTexts, test } from "@odoo/hoot";
+import { animationFrame, beforeEach, expect, queryAllTexts, test } from "@odoo/hoot";
 import { addOneToLines } from "@direct_scanner/scan_lines";
 import {
     contains,
@@ -9,6 +9,7 @@ import {
     mountWithCleanup,
     onRpc,
 } from "@web/../tests/web_test_helpers";
+import { Domain } from "@web/core/domain";
 import { registry } from "@web/core/registry";
 import { WebClient } from "@web/webclient/webclient";
 import { FakeScanner, useFakeHid } from "./fake_scanner";
@@ -18,6 +19,11 @@ const CARTON = 2;
 const KEYBOARD = { id: 1, display_name: "Keyboard", uom_id: PIECE };
 const SCREEN = { id: 2, display_name: "Screen", uom_id: PIECE };
 const PARTS = { KEYBOARD, SCREEN };
+let lookup;
+
+beforeEach(() => {
+    lookup = null;
+});
 
 class Part extends models.Model {
     _name = "part";
@@ -63,7 +69,7 @@ class Order extends models.Model {
     ];
     _views = {
         form: `<form>
-            <field name="part_id"/><field name="note"/>
+            <field name="part_id" domain="[('id', '!=', 2)]"/><field name="note"/>
             <field name="line_ids"><list editable="bottom" limit="1">
                 <field name="product_id"/><field name="uom_id"/><field name="quantity"/>
             </list></field>
@@ -72,33 +78,45 @@ class Order extends models.Model {
 }
 defineModels([Part, Unit, Line, Order]);
 
-async function openOrder(resId) {
+async function openOrder(resId, { enabled = true, resIds = [resId] } = {}) {
     registry.category("direct_scanner.screens").add(
         "order/form",
         async (scan) => {
+            await lookup;
             const part = PARTS[scan.code];
             return part
-                ? addOneToLines(scan, { lines: "line_ids", quantity: "quantity", part })
+                ? addOneToLines(scan, {
+                      lines: "line_ids",
+                      quantity: "quantity",
+                      unit: "uom_id",
+                      part,
+                  })
                 : false;
         },
         { force: true }
     );
-    onRpc("direct.scanner", "find_for_field", ({ args: [relation, code] }) =>
-        relation === "part" && PARTS[code] ? { ...PARTS[code], fits: code !== "SCREEN" } : null
-    );
+    onRpc("direct.scanner", "find_for_field", async ({ args: [relation, code, domain] }) => {
+        await lookup;
+        const part = relation === "part" && PARTS[code];
+        return part ? { ...part, fits: new Domain(domain).contains(part) } : false;
+    });
+    onRpc("web_save", () => expect.step("saved"));
     onRpc("direct.scanner", "find", ({ args }) => {
         expect.step(`find ${args[0]}`);
         return [];
     });
     const scanner = new FakeScanner();
-    useFakeHid({ allowed: [scanner] });
+    useFakeHid({ allowed: [scanner], enabled });
     await mountWithCleanup(WebClient);
-    await getService("action").doAction({
-        type: "ir.actions.act_window",
-        res_model: "order",
-        res_id: resId,
-        views: [[false, "form"]],
-    });
+    await getService("action").doAction(
+        {
+            type: "ir.actions.act_window",
+            res_model: "order",
+            res_id: resId,
+            views: [[false, "form"]],
+        },
+        { props: { resIds } }
+    );
     return async (code) => {
         scanner.scan(code);
         await animationFrame();
@@ -120,6 +138,7 @@ test("a part on the order gets 1 more, and typing in another field carries on", 
     expect(".o_notification:contains(Keyboard: 6)").toHaveCount(1);
     expect("[name=note] input").toHaveValue("half");
     expect("[name=note] input").toBeFocused();
+    expect.verifySteps([]);
 });
 
 test.tags("desktop");
@@ -195,5 +214,54 @@ test("a code the screen can't use is looked up", async () => {
     const scan = await openOrder(1);
     await scan("1G07C02");
     expect.verifySteps(["find 1G07C02"]);
+    expect(lines()).toEqual(["Keyboard Piece 5.00"]);
+});
+
+test.tags("desktop");
+test("an order opened during the lookup doesn't get the last order's part", async () => {
+    const scan = await openOrder(1, { resIds: [1, 4] });
+    const { promise, resolve } = Promise.withResolvers();
+    lookup = promise;
+    await scan("KEYBOARD");
+    await contains(".o_pager_next").click();
+    expect(lines()).toEqual(["Screen Piece 9.00"]);
+    resolve();
+    await animationFrame();
+    await animationFrame();
+    expect(lines()).toEqual(["Screen Piece 9.00"]);
+    expect.verifySteps([]);
+});
+
+test.tags("desktop");
+test("a part chosen by hand during the lookup stays", async () => {
+    const scan = await openOrder(1);
+    const { promise, resolve } = Promise.withResolvers();
+    lookup = promise;
+    await contains("[name=part_id] input").click();
+    await scan("KEYBOARD");
+    await contains("[name=note] input").click();
+    resolve();
+    await animationFrame();
+    await animationFrame();
+    expect("[name=part_id] input").toHaveValue("");
+    expect(".o_notification:contains(Scan again)").toHaveCount(1);
+});
+
+test.tags("desktop");
+test("a removed line can't be chosen from an old question", async () => {
+    const scan = await openOrder(2);
+    await scan("KEYBOARD");
+    await contains("[name=line_ids] .o_data_row:eq(1) .o_list_record_remove button").click();
+    await contains(".o_notification_buttons button:contains(Line 2)").click();
+    await animationFrame();
+    expect(lines()).toEqual(["Keyboard Piece 5.00"]);
+});
+
+test.tags("desktop");
+test("with the setting off, forms and part fields work without the scanner", async () => {
+    const scan = await openOrder(1, { enabled: false });
+    await contains("[name=part_id] input").click();
+    await scan("KEYBOARD");
+    expect("[name=part_id] input").toHaveValue("");
     expect(lines()).toEqual(["Keyboard Piece 5.00"]);
 });

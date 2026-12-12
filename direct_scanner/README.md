@@ -101,14 +101,18 @@ field's own domain still applies.
 A product registers a handler for a standard form or list that has one clear
 place for a code. Return `false` when it hasn't. Return a message to show it.
 `addOneToLines` adds 1 to the part's line or adds a line, asks when the part is
-on several, and saves nothing.
+on several, and saves nothing. Name the line's `unit` field: a line in another
+unit is left alone. When the view has no unit field, the line is taken to be in
+the part's own unit, as Odoo shows it. `scan.root` is the record or list that was
+open when the code arrived; check `scan.isStillOpen()` after each wait before
+you change anything else.
 
 ```js
 import { addOneToLines } from "@direct_scanner/scan_lines";
 
 registry.category("direct_scanner.screens").add("purchase.order/form", async (scan) => {
     const part = await findPart(scan.code);
-    return part ? addOneToLines(scan, { lines: "order_line", quantity: "product_qty", part }) : false;
+    return part ? addOneToLines(scan, { lines: "order_line", quantity: "product_qty", unit: "uom_id", part }) : false;
 });
 ```
 

@@ -26,6 +26,11 @@ class TestDirectScanner(HttpCase):
         self.env["res.config.settings"].create({"direct_scanner_enabled": True}).execute()
         self.assertTrue(self._enabled_in_browser())
 
+    def test_record_match_opens_that_record(self) -> None:
+        action = ScanMatch.for_record("staff contact", self.staff.partner_id).action
+        self.assertEqual(self.env[action["res_model"]].browse(action["res_id"]), self.staff.partner_id)
+        self.assertEqual([view_type for _view, view_type in action["views"]], ["form"])
+
     def test_lookup_returns_product_matches_to_staff_only(self) -> None:
         scanner = self.env["direct.scanner"]
         match = ScanMatch("shelf 1G07C02", {"type": "ir.actions.act_window_close"})

@@ -41,7 +41,9 @@ barcode listener, so a scanned command code can't save or discard a form.
 ## Add a product's codes
 
 Depend on `direct_scanner` and extend its lookup. Return every match, with the
-noun staff use for it. Searches run with the user's own access.
+noun staff use for it. `ScanMatch.for_record` opens the record's form. To open
+anything else, such as a filtered list, pass `ScanMatch` an action. Searches run
+with the user's own access.
 
 ```python
 from odoo import api, models
@@ -54,9 +56,7 @@ class DirectScanner(models.AbstractModel):
     @api.model
     def _find_matches(self, code: str) -> list[ScanMatch]:
         shelves = self.env["stock.location"].search([("barcode", "=", code)])
-        return super()._find_matches(code) + [
-            ScanMatch(self.env._("shelf %s", shelf.name), shelf.get_formview_action()) for shelf in shelves
-        ]
+        return super()._find_matches(code) + [ScanMatch.for_record(self.env._("shelf %s", shelf.name), shelf) for shelf in shelves]
 ```
 
 A screen that uses scans itself calls the hook with its element. Return `false`

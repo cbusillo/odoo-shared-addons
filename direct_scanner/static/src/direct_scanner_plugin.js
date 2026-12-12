@@ -272,6 +272,7 @@ export class DirectScannerPlugin extends Plugin {
         this.closeQuestion = this.notification.add(question, {
             title,
             type: "info",
+            className: "o_direct_scanner_question",
             sticky: true,
             buttons: matches.map(({ label, action }) => ({
                 name: others.length ? label : _t("Open"),

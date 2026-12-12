@@ -1,0 +1,30 @@
+.o_direct_scanner:not(.o_direct_scanner_connected) .oi {
+    opacity: 0.5;
+}
+
+.o_direct_scanner_question {
+    .o_notification_body {
+        flex-direction: column;
+        gap: map-get($spacers, 2);
+    }
+
+    .o_notification_content {
+        width: 100% !important;
+        -webkit-line-clamp: unset;
+    }
+
+    .o_notification_buttons {
+        flex-wrap: wrap !important;
+        justify-content: start !important;
+        margin-left: 0 !important;
+
+        .btn {
+            text-align: start;
+            white-space: normal !important;
+        }
+
+        .btn-primary {
+            padding: map-get($spacers, 1) map-get($spacers, 3) !important;
+        }
+    }
+}

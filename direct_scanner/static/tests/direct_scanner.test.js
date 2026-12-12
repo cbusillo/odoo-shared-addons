@@ -15,7 +15,7 @@ import { WebClient } from "@web/webclient/webclient";
 import { FakeScanner, honeywellReport, useFakeHid } from "./fake_scanner";
 
 const BUTTON = ".o_menu_systray .o_direct_scanner";
-const CONNECTED = `${BUTTON}.text-success`;
+const CONNECTED = `${BUTTON}.o_direct_scanner_connected`;
 const SHELF = { label: "shelf 1G07C02", action: { type: "ir.actions.client", tag: "shelf" } };
 
 async function openOdoo(options) {

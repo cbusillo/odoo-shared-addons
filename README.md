@@ -151,6 +151,9 @@ files without starting Odoo.
   separate provider policy.
 - [`disable_odoo_online`](disable_odoo_online/README.md): skip the publisher-warranty
   phone-home call on self-hosted Odoo 20 Community.
+- [`direct_scanner`](direct_scanner/README.md): off by default; sends scans from a
+  USB scanner in HID POS mode straight to Odoo instead of typing them. Product
+  addons add their code types and screens.
 - `discuss_record_links`: Discuss/Chatter shortcuts for linking to business
   records.
 - [`device_history`](device_history/README.md): preserve historical parsed

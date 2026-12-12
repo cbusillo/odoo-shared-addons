@@ -1,0 +1,17 @@
+<odoo>
+    <record id="res_config_settings_view_form" model="ir.ui.view">
+        <field name="name">res.config.settings.view.form.inherit.direct.scanner</field>
+        <field name="model">res.config.settings</field>
+        <field name="inherit_id" ref="base_setup.res_config_settings_view_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//app[@name='general_settings']" position="inside">
+                <block title="Barcode Scanners" name="direct_scanner_setting_container">
+                    <setting id="direct_scanner_setting"
+                             help="Let staff connect a USB scanner that sends scans straight to Odoo. Scanners that type keep working.">
+                        <field name="direct_scanner_enabled"/>
+                    </setting>
+                </block>
+            </xpath>
+        </field>
+    </record>
+</odoo>

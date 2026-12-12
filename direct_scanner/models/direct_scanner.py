@@ -1,4 +1,4 @@
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from typing import Self
 
 from odoo import api, fields, models
@@ -9,15 +9,15 @@ from odoo.exceptions import AccessError
 class ScanMatch:
     label: str
     action: dict
-    related: tuple[Self, ...] = ()
+    related: list["ScanMatch"] = field(default_factory=list)
 
     @classmethod
-    def for_record(cls, label: str, record: "odoo.models.BaseModel", related: tuple[Self, ...] = ()) -> Self:
+    def for_record(cls, label: str, record: models.BaseModel, related: list["ScanMatch"] | None = None) -> Self:
         record.ensure_one()
         return cls(
             label,
             {"type": "ir.actions.act_window", "res_model": record._name, "res_id": record.id, "views": [(False, "form")]},
-            related,
+            related or [],
         )
 
 
@@ -53,7 +53,7 @@ class DirectScanner(models.AbstractModel):
 
     # noinspection PyMethodMayBeStatic,PyUnusedLocal
     @api.model
-    def _find_field_record(self, res_model: str, code: str) -> "odoo.models.BaseModel | None":
+    def _find_field_record(self, res_model: str, code: str) -> models.BaseModel | None:
         return None
 
     @api.model

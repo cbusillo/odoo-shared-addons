@@ -43,14 +43,14 @@ class TestDirectScanner(HttpCase):
         match = ScanMatch("shelf 1G07C02", {"type": "ir.actions.act_window_close"})
         with patch.object(type(scanner), "_find_matches", return_value=[match]):
             self.assertEqual(
-                scanner.with_user(self.staff).find("1G07C02"), [{"label": match.label, "action": match.action, "related": ()}]
+                scanner.with_user(self.staff).find("1G07C02"), [{"label": match.label, "action": match.action, "related": []}]
             )
             for empty in ("", " ", False, None):
                 self.assertEqual(scanner.with_user(self.staff).find(empty), [])
             with self.assertRaises(AccessError):
                 scanner.with_user(self.portal).find("1G07C02")
 
-    def test_setup_guides_cover_the_companys_scanners_with_the_primary_first(self) -> None:
+    def test_setup_guides_list_the_scanners_of_the_company_with_the_primary_first(self) -> None:
         primary, other, unused = self.env["direct.scanner.model"].create([{"name": name} for name in ("Z", "A", "B")])
         self.env["direct.scanner.setup.code"].create(
             [{"model_id": primary.id, "mode": mode, "name": mode, "value": "PAP."} for mode in ("direct", "keyboard")]
@@ -70,7 +70,8 @@ class TestDirectScanner(HttpCase):
                 self.assertEqual((start, programming), (CODE_B_START, CODE_B_FNC3))
                 self.assertEqual("".join(chr(symbol + 32) for symbol in text), code.value)
 
-    def _symbols_drawn(self, image: str) -> list[int]:
+    @staticmethod
+    def _symbols_drawn(image: str) -> list[int]:
         svg = etree.fromstring(b64decode(image.partition(",")[2]))
         bars = [rect for rect in svg.iter("{*}rect") if "fill: rgb(0%,0%,0%)" in rect.get("style", "")]
         edges = [edge for bar in bars for edge in (float(bar.get("x")), float(bar.get("x")) + float(bar.get("width")))]
@@ -83,8 +84,9 @@ class TestDirectScanner(HttpCase):
         scanner, partner = self.env["direct.scanner"], self.staff.partner_id
         with patch.object(type(scanner), "_find_field_record", return_value=partner):
             find = scanner.with_user(self.staff).find_for_field
-            self.assertTrue(find("res.partner", "CODE", [])["fits"])
-            self.assertFalse(find("res.partner", "CODE", [["id", "!=", partner.id]])["fits"])
+            found = {"id": partner.id, "display_name": partner.display_name}
+            self.assertEqual(find("res.partner", "CODE", []), found | {"fits": True})
+            self.assertEqual(find("res.partner", "CODE", [["id", "!=", partner.id]]), found | {"fits": False})
             with self.assertRaises(AccessError):
                 scanner.with_user(self.portal).find_for_field("res.partner", "CODE", [])
         self.assertIsNone(scanner.with_user(self.staff).find_for_field("res.partner", "CODE", []))

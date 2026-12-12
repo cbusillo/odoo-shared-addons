@@ -1,0 +1,147 @@
+export const BARCODE_SCANNER_PAGE = 0x8c;
+
+const SYMBOLOGY_IDENTIFIER = scannerUsage(0xfb);
+const DECODED_DATA = scannerUsage(0xfe);
+const DATA_CONTINUED = scannerUsage(0xff);
+const LONGEST_PAUSE_IN_MS = 1000;
+
+export const REFUSED = {
+    background: "background",
+    busy: "busy",
+    cutOff: "cut_off",
+    unreadable: "unreadable",
+};
+
+/**
+ * @typedef {{ reportId: number, hasLength: boolean, textStart: number, textSize: number, continuedBit: number | null }} ScanLayout
+ */
+
+function scannerUsage(id) {
+    return BARCODE_SCANNER_PAGE * 0x10000 + id;
+}
+
+function usageIndex(item, usage) {
+    if (item.isRange) {
+        const isInside = usage >= item.usageMinimum && usage <= item.usageMaximum;
+        return isInside ? usage - item.usageMinimum : -1;
+    }
+    return (item.usages || []).indexOf(usage);
+}
+
+function findField(report, usage) {
+    let bit = 0;
+    for (const item of report.items) {
+        const index = usageIndex(item, usage);
+        if (index >= 0) {
+            return { item, bit: bit + index * item.reportSize };
+        }
+        bit += item.reportSize * item.reportCount;
+    }
+    return null;
+}
+
+/** @returns {ScanLayout | null} */
+function readLayout(report) {
+    const text = findField(report, DECODED_DATA);
+    if (!text || text.item.reportSize !== 8 || text.bit % 8) {
+        return null;
+    }
+    const symbology = findField(report, SYMBOLOGY_IDENTIFIER);
+    return {
+        reportId: report.reportId,
+        hasLength: Math.min(symbology?.bit ?? text.bit, text.bit) > 0,
+        textStart: text.bit / 8,
+        textSize: text.item.reportCount,
+        continuedBit: findField(report, DATA_CONTINUED)?.bit ?? null,
+    };
+}
+
+/** @returns {ScanLayout | null} */
+export function findScanLayout(collections) {
+    for (const collection of collections) {
+        for (const report of collection.inputReports || []) {
+            const layout = readLayout(report);
+            if (layout) {
+                return layout;
+            }
+        }
+        const nested = findScanLayout(collection.children || []);
+        if (nested) {
+            return nested;
+        }
+    }
+    return null;
+}
+
+function readText(layout, data) {
+    if (data.byteLength < layout.textStart + layout.textSize) {
+        return null;
+    }
+    const field = new Uint8Array(data.buffer, data.byteOffset + layout.textStart, layout.textSize);
+    const length = layout.hasLength ? data.getUint8(0) : lengthBeforePadding(field);
+    const text = field.slice(0, length);
+    return length > 0 && length <= field.length && !text.includes(0) ? text : null;
+}
+
+function lengthBeforePadding(field) {
+    const firstEmpty = field.indexOf(0);
+    if (firstEmpty < 0) {
+        return field.length;
+    }
+    return field.subarray(firstEmpty).some(Boolean) ? 0 : firstEmpty;
+}
+
+function isContinued(layout, data) {
+    const position = Math.floor(layout.continuedBit / 8);
+    if (layout.continuedBit === null || position >= data.byteLength) {
+        return false;
+    }
+    const byte = data.getUint8(position);
+    return Boolean(byte & (1 << layout.continuedBit % 8));
+}
+
+export class ScanAssembler {
+    constructor(layout) {
+        this.layout = layout;
+        this.restart();
+    }
+
+    restart() {
+        this.parts = [];
+        this.refused = null;
+        this.lastPartAt = null;
+    }
+
+    interrupt(reason) {
+        if (this.lastPartAt !== null) {
+            this.refused ||= reason;
+        }
+    }
+
+    /**
+     * @param {DataView} data
+     * @param {string | null} refusal
+     * @param {number} now
+     * @returns {{ code?: string, refused?: string } | null}
+     */
+    add(data, refusal, now) {
+        if (this.lastPartAt !== null && now - this.lastPartAt > LONGEST_PAUSE_IN_MS) {
+            this.refused = REFUSED.cutOff;
+        }
+        const text = readText(this.layout, data);
+        this.refused ||= refusal || (text ? null : REFUSED.unreadable);
+        this.parts.push(...(text || []));
+        this.lastPartAt = now;
+        if (isContinued(this.layout, data)) {
+            return null;
+        }
+        const { parts, refused } = this;
+        this.restart();
+        return refused ? { refused } : readCode(parts);
+    }
+}
+
+function readCode(bytes) {
+    const code = new TextDecoder().decode(new Uint8Array(bytes)).replace(/[\r\n]+$/, "");
+    return code ? { code } : { refused: REFUSED.unreadable };
+}

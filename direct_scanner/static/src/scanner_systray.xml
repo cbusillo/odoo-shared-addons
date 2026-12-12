@@ -1,0 +1,12 @@
+<templates xml:space="preserve">
+    <t t-name="direct_scanner.ScannerSystray">
+        <button class="o_nav_entry o_direct_scanner"
+                t-att-class="{ 'text-success': this.isConnected }"
+                t-att-aria-label="this.label"
+                t-att-data-tooltip="this.details"
+                t-on-click="() => this.scanner.connect()">
+            <i class="oi" data-icon="barcode" role="img" aria-hidden="true"/>
+            <span t-if="!this.ui.isSmall()" class="ms-1" t-out="this.label"/>
+        </button>
+    </t>
+</templates>

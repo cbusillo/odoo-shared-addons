@@ -1,0 +1,64 @@
+import { expect, test } from "@odoo/hoot";
+import { REFUSED, ScanAssembler, findScanLayout } from "@direct_scanner/scan_report";
+import {
+    HONEYWELL_REPORT,
+    USB_STANDARD_REPORT,
+    honeywellReport,
+    usbStandardReport,
+} from "./fake_scanner";
+
+function assemblerFor(report) {
+    return new ScanAssembler(findScanLayout([{ inputReports: [report], children: [] }]));
+}
+
+test("a code reads the same from Honeywell's layout and the USB standard's layout", () => {
+    const code = "9141941951/R5321";
+    expect(assemblerFor(HONEYWELL_REPORT).add(honeywellReport(code), null, 0)).toEqual({ code });
+    expect(assemblerFor(USB_STANDARD_REPORT).add(usbStandardReport(code), null, 0)).toEqual({
+        code,
+    });
+});
+
+test("a scanner's added line ending is not part of the code", () => {
+    const scan = assemblerFor(HONEYWELL_REPORT).add(honeywellReport("1G07C02\r\n"), null, 0);
+    expect(scan).toEqual({ code: "1G07C02" });
+});
+
+test("a long code arrives once, whole", () => {
+    const assembler = assemblerFor(HONEYWELL_REPORT);
+    expect(assembler.add(honeywellReport("A".repeat(56), { continued: true }), null, 0)).toBe(null);
+    expect(assembler.add(honeywellReport("B"), null, 5)).toEqual({ code: `${"A".repeat(56)}B` });
+});
+
+test("a pause, a lost focus or an unreadable part drops the whole scan and not the next one", () => {
+    const first = honeywellReport("FIRST", { continued: true });
+    const tail = honeywellReport("TAIL");
+    const unreadable = honeywellReport("FIRST", { continued: true, length: 60 });
+    const cases = [
+        { part: first, refusal: null, tailAt: 5000, refused: REFUSED.cutOff },
+        { part: first, refusal: REFUSED.background, tailAt: 5, refused: REFUSED.background },
+        { part: unreadable, refusal: null, tailAt: 5, refused: REFUSED.unreadable },
+    ];
+    for (const { part, refusal, tailAt, refused } of cases) {
+        const assembler = assemblerFor(HONEYWELL_REPORT);
+        expect(assembler.add(part, refusal, 0)).toBe(null);
+        expect(assembler.add(tail, null, tailAt)).toEqual({ refused });
+        expect(assembler.add(honeywellReport("NEXT"), null, tailAt + 1)).toEqual({ code: "NEXT" });
+    }
+});
+
+test("text that does not match the declared layout is refused, not guessed", () => {
+    const assembler = assemblerFor(USB_STANDARD_REPORT);
+    expect(assembler.add(usbStandardReport("OLD\0TEXT"), null, 0)).toEqual({
+        refused: REFUSED.unreadable,
+    });
+    expect(assembler.add(new DataView(new ArrayBuffer(4)), null, 1)).toEqual({
+        refused: REFUSED.unreadable,
+    });
+});
+
+test("a device without decoded barcode data has no layout", () => {
+    expect(findScanLayout([{ inputReports: [{ reportId: 1, items: [] }], children: [] }])).toBe(
+        null
+    );
+});

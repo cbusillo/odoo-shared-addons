@@ -1,0 +1,223 @@
+import { Component, signal, xml } from "@odoo/owl";
+import { animationFrame, expect, test } from "@odoo/hoot";
+import { DirectScannerPlugin, useDirectScan } from "@direct_scanner/direct_scanner_plugin";
+import {
+    contains,
+    getService,
+    mockService,
+    mountWithCleanup,
+    onRpc,
+    patchWithCleanup,
+} from "@web/../tests/web_test_helpers";
+import { ConfirmationDialog } from "@web/core/confirmation_dialog/confirmation_dialog";
+import { WebClient } from "@web/webclient/webclient";
+import { FakeScanner, honeywellReport, useFakeHid } from "./fake_scanner";
+
+const BUTTON = ".o_menu_systray .o_direct_scanner";
+const SHELF = { label: "shelf 1G07C02", action: { type: "ir.actions.client", tag: "shelf" } };
+
+async function openOdoo(options) {
+    const scanner = new FakeScanner();
+    const browser = useFakeHid({ allowed: [scanner], ...options });
+    await mountWithCleanup(WebClient);
+    await animationFrame();
+    return { scanner, ...browser };
+}
+
+function answerWith(...matches) {
+    onRpc("direct.scanner", "find", ({ args }) => {
+        expect.step(args[0]);
+        return matches;
+    });
+}
+
+test("with the setting off, Odoo never touches the browser's device access", async () => {
+    const { hid } = useFakeHid({ enabled: false });
+    patchWithCleanup(hid, { getDevices: () => expect.step("getDevices") });
+    await mountWithCleanup(WebClient);
+    await animationFrame();
+    expect(BUTTON).toHaveCount(0);
+    expect.verifySteps([]);
+});
+
+test.tags("desktop");
+test("an allowed scanner reconnects by itself, and the button follows the plug", async () => {
+    const { hid, scanner } = await openOdoo();
+    expect(BUTTON).toHaveText("Scanner connected");
+    hid.notify("disconnect", scanner);
+    await animationFrame();
+    expect(BUTTON).toHaveText("Connect scanner");
+    hid.notify("connect", new FakeScanner());
+    await animationFrame();
+    await animationFrame();
+    expect(BUTTON).toHaveText("Scanner connected");
+});
+
+test.tags("desktop");
+test("staff choose the scanner once from the button", async () => {
+    const { hid } = await openOdoo({ allowed: [] });
+    await contains(BUTTON).click();
+    expect(".o_notification").toHaveCount(1);
+    expect(BUTTON).toHaveText("Connect scanner");
+    hid.choices = [new FakeScanner()];
+    await contains(BUTTON).click();
+    await animationFrame();
+    expect(BUTTON).toHaveText("Scanner connected");
+});
+
+test.tags("desktop");
+test("a scanner the browser refuses to open stays disconnected", async () => {
+    const { hid } = await openOdoo({ allowed: [] });
+    const scanner = new FakeScanner();
+    patchWithCleanup(console, { warn: () => expect.step("warned") });
+    scanner.open = async () => {
+        throw new DOMException("Failed to open the device.", "NotAllowedError");
+    };
+    hid.choices = [scanner];
+    await contains(BUTTON).click();
+    await animationFrame();
+    expect.verifySteps(["warned"]);
+    expect(".o_notification").toHaveCount(1);
+    expect(BUTTON).toHaveText("Connect scanner");
+});
+
+test("Odoo asks before opening a record and leaves typed text and the cursor alone", async () => {
+    answerWith(SHELF);
+    mockService("action", { doAction: (action) => expect.step(action.tag) });
+    const { scanner } = await openOdoo();
+    const note = document.createElement("textarea");
+    note.value = "half a note";
+    document.querySelector(".o_web_client, body").append(note);
+    note.focus();
+    scanner.scan("1G07C02");
+    await animationFrame();
+    await animationFrame();
+    expect.verifySteps(["1G07C02"]);
+    expect(".o_notification").toHaveText(/Scanned 1G07C02.*Open shelf 1G07C02\?/s);
+    expect(note).toHaveValue("half a note");
+    expect(note).toBeFocused();
+    await contains(".o_notification .btn-primary").click();
+    expect.verifySteps(["shelf"]);
+    expect(".o_notification").toHaveCount(0);
+    note.remove();
+});
+
+test("two matches become a choice, and no match opens nothing", async () => {
+    const matches = [SHELF, { label: "part 1G07C02", action: { tag: "part" } }];
+    onRpc("direct.scanner", "find", ({ args }) => (args[0] === "1G07C02" ? matches : []));
+    mockService("action", { doAction: (action) => expect.step(action.tag) });
+    const { scanner } = await openOdoo();
+    scanner.scan("1G07C02");
+    await animationFrame();
+    await animationFrame();
+    expect(".o_notification_buttons button").toHaveCount(2);
+    scanner.scan("UNKNOWN");
+    await animationFrame();
+    await animationFrame();
+    expect(".o_notification").toHaveCount(1);
+    expect(".o_notification_buttons button").toHaveCount(0);
+    expect.verifySteps([]);
+});
+
+test("a scan in the background is gone for good, even when it ends back in Odoo", async () => {
+    answerWith(SHELF);
+    const { focus, scanner } = await openOdoo();
+    focus.inOdoo = false;
+    scanner.scan("BACKGROUND");
+    scanner.send(honeywellReport("HALF", { continued: true }));
+    focus.inOdoo = true;
+    scanner.send(honeywellReport("TAIL"));
+    await animationFrame();
+    expect(".o_notification").toHaveCount(0);
+
+    scanner.send(honeywellReport("HALF", { continued: true }));
+    focus.inOdoo = false;
+    window.dispatchEvent(new Event("blur"));
+    focus.inOdoo = true;
+    scanner.send(honeywellReport("TAIL"));
+    await animationFrame();
+    expect.verifySteps([]);
+
+    scanner.scan("1G07C02");
+    await animationFrame();
+    expect.verifySteps(["1G07C02"]);
+});
+
+test("a scan during the last one's lookup is dropped with a message", async () => {
+    const { promise: lookup, resolve: answer } = Promise.withResolvers();
+    onRpc("direct.scanner", "find", ({ args }) => {
+        expect.step(args[0]);
+        return lookup;
+    });
+    const { scanner } = await openOdoo();
+    scanner.scan("FIRST");
+    await animationFrame();
+    scanner.scan("SECOND");
+    await animationFrame();
+    expect(".o_notification").toHaveCount(1);
+    answer([]);
+    await animationFrame();
+    await animationFrame();
+    expect.verifySteps(["FIRST"]);
+});
+
+test("unplugging mid-scan leaves nothing for the next connection", async () => {
+    answerWith(SHELF);
+    const { hid, scanner } = await openOdoo();
+    scanner.send(honeywellReport("HALF", { continued: true }));
+    hid.notify("disconnect", scanner);
+    scanner.send(honeywellReport("TAIL"));
+    const replugged = new FakeScanner();
+    hid.notify("connect", replugged);
+    await animationFrame();
+    replugged.scan("1G07C02");
+    await animationFrame();
+    expect.verifySteps(["1G07C02"]);
+});
+
+class ScanBox extends Component {
+    static template = xml`<div t-ref="this.root" class="scan-box"/>`;
+    root = signal.ref();
+
+    setup() {
+        useDirectScan(this.root, (code) => {
+            expect.step(`screen ${code}`);
+            return code !== "ELSEWHERE";
+        });
+    }
+}
+
+test("the open screen gets the scan first, and a scan it can't use is looked up", async () => {
+    answerWith(SHELF);
+    const { scanner } = await openOdoo();
+    await mountWithCleanup(ScanBox);
+    scanner.scan("PART");
+    await animationFrame();
+    expect(".o_notification").toHaveText(/Scanned PART/);
+    expect.verifySteps(["screen PART"]);
+    scanner.scan("ELSEWHERE");
+    await animationFrame();
+    expect.verifySteps(["screen ELSEWHERE", "ELSEWHERE"]);
+});
+
+test("an open window that takes no scans keeps them from the screen behind it", async () => {
+    answerWith(SHELF);
+    const { scanner } = await openOdoo();
+    await mountWithCleanup(ScanBox);
+    getService("dialog").add(ConfirmationDialog, { body: "Waiting for an answer" });
+    await animationFrame();
+    scanner.scan("PART");
+    await animationFrame();
+    expect(".o_dialog").toHaveCount(1);
+    expect(".o_notification").toHaveText(/Scanned PART/);
+    expect.verifySteps([]);
+});
+
+test("a closed screen stops taking scans", async () => {
+    await openOdoo();
+    const plugin = getService(DirectScannerPlugin);
+    const stop = plugin.addScreenHandler({ element: () => document.body, onScan: () => {} });
+    expect(await plugin.giveToScreen("PART")).toBe(true);
+    stop();
+    expect(await plugin.giveToScreen("PART")).toBe(false);
+});

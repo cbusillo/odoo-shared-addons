@@ -1,7 +1,8 @@
 # Direct scanner
 
 Inherit the root repository instructions. Read [README.md](README.md) before
-changing the `_find_matches` or `useDirectScan` contract; products build on both.
+changing the `_find_matches`, `_find_field_record`, `useDirectScan` or
+`direct_scanner.screens` contract; products build on all four.
 
 This addon owns the device connection, scan assembly, focus rules and the
 question before opening a record. Products own code types, record access and

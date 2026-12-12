@@ -1,12 +1,34 @@
 <templates xml:space="preserve">
     <t t-name="direct_scanner.ScannerSystray">
-        <button class="o_nav_entry o_direct_scanner"
-                t-att-class="{ 'o_direct_scanner_connected': this.isConnected }"
-                t-att-aria-label="this.label"
-                t-att-data-tooltip="this.details"
-                t-on-click="() => this.scanner.connect()">
-            <i class="oi" data-icon="barcode" role="img" aria-hidden="true"/>
-            <span t-if="!this.ui.isSmall()" class="ms-1" t-out="this.label"/>
-        </button>
+        <Dropdown menuClass="'o_direct_scanner_panel p-3'">
+            <button class="o_nav_entry o_direct_scanner"
+                    t-att-class="{ 'o_direct_scanner_connected': this.isConnected }"
+                    t-att-aria-label="this.label">
+                <i class="oi" data-icon="barcode" role="img" aria-hidden="true"/>
+                <span t-if="!this.ui.isSmall()" class="ms-1" t-out="this.label"/>
+            </button>
+            <t t-set-slot="content">
+                <ScannerPanel/>
+            </t>
+        </Dropdown>
+    </t>
+
+    <t t-name="direct_scanner.ScannerPanel">
+        <div class="fw-bold mb-2" t-out="this.status"/>
+        <select t-if="this.state.guides.length > 1" class="form-select mb-2" aria-label="Scanner model"
+                t-on-change="(ev) => this.chooseModel(ev)">
+            <option t-foreach="this.state.guides" t-as="guide" t-key="guide.id" t-att-value="guide.id"
+                    t-att-selected="guide.id === this.state.chosenId" t-out="guide.name"/>
+        </select>
+        <div t-elif="this.state.guides.length" class="text-muted mb-2" t-out="this.state.guides[0].name"/>
+        <div t-else="" class="mb-2">An administrator can choose this company's scanner in Settings, under Barcode Scanners.</div>
+        <t t-if="this.steps.length">
+            <div class="mb-2" t-out="this.intro"/>
+            <figure t-foreach="this.steps" t-as="step" t-key="step.name" class="mb-3">
+                <figcaption t-out="`${step_index + 1}. ${step.name}`"/>
+                <img class="o_direct_scanner_code" t-att-src="step.image" t-att-alt="step.name"/>
+            </figure>
+        </t>
+        <button t-if="!this.isConnected" class="btn btn-primary w-100" t-on-click="() => this.scanner.connect()">Connect scanner</button>
     </t>
 </templates>

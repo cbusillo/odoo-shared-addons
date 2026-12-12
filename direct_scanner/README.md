@@ -15,25 +15,47 @@ The setting is off by default. While it's off, Odoo shows no scanner button and
 never asks the browser about devices. An administrator turns it on in
 **Settings > General Settings > Barcode Scanners**.
 
+In the same place, choose the company's **primary** scanner model and any
+**others** it uses. Each company has its own choice.
+
 Then, once on each computer and browser profile:
 
-1. Put the scanner in HID POS mode with its maker's setup code.
-2. Click **Connect scanner** at the top right and choose the scanner.
+1. Click **Connect scanner** at the top right. The panel shows the setup codes
+   for the company's scanner. Scan them off the screen, in order.
+2. Click **Connect scanner** in the panel and choose the scanner.
 
 The button changes to **Scanner connected**. Odoo reconnects by itself while
 the browser still allows that scanner. The browser may ask again after a swap,
 or after unplugging a scanner that reports no serial number.
+
+While a scanner is connected, the panel shows the codes that make it type like a
+keyboard again. An open panel keeps its codes until it's closed, so the list
+doesn't change between one code and the next.
+
+## Scanner models
+
+`data/scanner_models.xml` holds the models and their codes. Copy each code from
+the maker's guide, decode the guide's own barcode to check it, and keep one
+barcode per step. Every code is drawn as Code 128 with a leading FNC3, the mark
+that tells a scanner to program itself.
+
+| Model | Straight to Odoo | Like a keyboard |
+| --- | --- | --- |
+| Honeywell Voyager 1472g ([guide](https://www.posnet.com.pl/files/products_download/385/vg147x-ug1.pdf), pages 14, 15, 78 and 79) | USB HID Bar Code Scanner, then Presentation Mode | USB Keyboard (PC), then Manual Trigger - Normal |
 
 ## What happens to a scan
 
 Odoo takes a scan only when it arrives whole, in the focused Odoo window, while
 no other scan is being handled. Anything else is dropped and never replayed.
 
-1. The open screen gets it first, if that screen takes scans.
-2. If a dialog is open that takes no scans, Odoo asks to close it first.
-3. Otherwise Odoo looks the code up and asks, for example, **Open shelf
-   1G07C02?** Nothing opens until someone clicks **Open**. If several records
-   match, Odoo lists them and opens none by itself.
+1. An empty field with the cursor takes the code if it names a record for that
+   field. A field that already has a value is never replaced.
+2. Otherwise the open screen gets it, if that screen takes scans.
+3. If a dialog is open that takes no scans, Odoo asks to close it first.
+4. Otherwise Odoo looks the code up and asks, for example, **Open shelf
+   1G07C02?**, with a few related documents below it. Nothing opens until
+   someone chooses. If several records match, Odoo lists them and opens none by
+   itself.
 
 Every accepted scan shows its code. A direct scan never reaches Odoo's own
 barcode listener, so a scanned command code can't save or discard a form.
@@ -42,7 +64,8 @@ barcode listener, so a scanned command code can't save or discard a form.
 
 Depend on `direct_scanner` and extend its lookup. Return every match, with the
 noun staff use for it. `ScanMatch.for_record` opens the record's form. To open
-anything else, such as a filtered list, pass `ScanMatch` an action. Searches run
+anything else, such as a filtered list, pass `ScanMatch` an action. Put a short
+list of other matches in `related` to offer them under the record. Searches run
 with the user's own access.
 
 ```python
@@ -70,6 +93,28 @@ useDirectScan(this.input, (code) => this.submitScan(code));
 
 A screen gets a scan only while its element is in the active window, so a
 dialog's handler wins over the page behind it.
+
+To let a focused many2one field take a code, override
+`_find_field_record(res_model, code)` and return that model's record. The
+field's own domain still applies.
+
+A product registers a handler for a standard form or list that has one clear
+place for a code. Return `false` when it hasn't. Return a message to show it.
+`addOneToLines` adds 1 to the part's line or adds a line, asks when the part is
+on several, and saves nothing. Name the line's `unit` field: a line in another
+unit is left alone. When the view has no unit field, the line is taken to be in
+the part's own unit, as Odoo shows it. `scan.root` is the record or list that was
+open when the code arrived; check `scan.isStillOpen()` after each wait before
+you change anything else.
+
+```js
+import { addOneToLines } from "@direct_scanner/scan_lines";
+
+registry.category("direct_scanner.screens").add("purchase.order/form", async (scan) => {
+    const part = await findPart(scan.code);
+    return part ? addOneToLines(scan, { lines: "order_line", quantity: "product_qty", unit: "uom_id", part }) : false;
+});
+```
 
 ## Scanner formats
 

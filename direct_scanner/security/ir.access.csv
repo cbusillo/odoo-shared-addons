@@ -1,0 +1,5 @@
+id,name,model_id:id,group_id:id,operation
+scanner_model_user,Scanner models,model_direct_scanner_model,base.group_user,r
+scanner_model_admin,Manage scanner models,model_direct_scanner_model,base.group_system,crud
+scanner_setup_code_user,Scanner setup codes,model_direct_scanner_setup_code,base.group_user,r
+scanner_setup_code_admin,Manage scanner setup codes,model_direct_scanner_setup_code,base.group_system,crud

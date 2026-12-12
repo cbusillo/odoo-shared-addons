@@ -87,6 +87,10 @@ export class DirectScannerPlugin extends Plugin {
     isBusy = false;
     /** @private */
     closeQuestion = () => {};
+    /** @private */
+    scanTitle = "";
+    /** @private */
+    hasAnswered = false;
 
     setup() {
         if (!canUseDirectScanner()) {
@@ -237,49 +241,99 @@ export class DirectScannerPlugin extends Plugin {
 
     /** @private */
     async accept(code) {
-        const title = _t("Scanned %s", code);
-        if (await this.giveToScreen(code)) {
-            this.notification.add(title, { type: "info" });
+        this.scanTitle = _t("Scanned %s", code);
+        this.hasAnswered = false;
+        const taken = await this.giveToScreen(code);
+        if (taken !== false) {
+            if (!this.hasAnswered) {
+                this.notification.add(taken || this.scanTitle, {
+                    title: taken && this.scanTitle,
+                    type: "info",
+                });
+            }
         } else if (this.ui.activeElement() !== document) {
-            this.notification.add(
-                _t("This window doesn't take scans. Close it, then scan again."),
-                { title, type: "warning" }
-            );
+            this.warn(_t("This window doesn't take scans. Close it, then scan again."));
         } else {
-            this.offer(title, await this.orm.call("direct.scanner", "find", [code]));
+            this.offer(await this.orm.call("direct.scanner", "find", [code]));
         }
     }
 
     /** @private */
     async giveToScreen(code) {
-        const active = this.ui.activeElement();
-        const handler = [...this.screenHandlers].findLast(({ element }) =>
-            active.contains(element())
-        );
-        return Boolean(handler) && (await handler.onScan(code)) !== false;
+        const handlers = this.handlersInOrder().map(({ onScan, atArrival }) => ({
+            onScan,
+            arrival: atArrival?.(),
+        }));
+        for (const { onScan, arrival } of handlers) {
+            const result = await onScan(code, arrival);
+            if (result !== false) {
+                return typeof result === "string" ? result : "";
+            }
+        }
+        return false;
     }
 
     /** @private */
-    offer(title, matches) {
-        if (!matches.length) {
-            this.notification.add(_t("Odoo doesn't know this code."), { title, type: "warning" });
-            return;
-        }
-        const [first, ...others] = matches;
-        const question = others.length
-            ? _t("This code matches more than one record. Which one do you want?")
-            : _t("Open %s?", first.label);
+    handlersInOrder() {
+        const active = this.ui.activeElement();
+        const onScreen = [...this.screenHandlers].filter(({ element }) =>
+            active.contains(element())
+        );
+        const focusedField = onScreen.findLast(
+            ({ element, onlyFocused }) => onlyFocused && element().contains(document.activeElement)
+        );
+        const screen = onScreen.findLast(({ onlyFocused }) => !onlyFocused);
+        return [focusedField, screen].filter(Boolean);
+    }
+
+    findForField(resModel, code, domain) {
+        return this.orm.call("direct.scanner", "find_for_field", [resModel, code, domain]);
+    }
+
+    warn(message) {
+        this.hasAnswered = true;
+        this.notification.add(message, { title: this.scanTitle, type: "warning" });
+    }
+
+    /**
+     * @param {string} question
+     * @param {{ label: string, isMain?: boolean, onChoose: () => any }[]} choices
+     */
+    ask(question, choices) {
+        this.hasAnswered = true;
         this.closeQuestion = this.notification.add(question, {
-            title,
+            title: this.scanTitle,
             type: "info",
             className: "o_direct_scanner_question",
             sticky: true,
-            buttons: matches.map(({ label, action }) => ({
-                name: others.length ? label : _t("Open"),
-                primary: !others.length,
-                onClick: () => this.whileBusy(() => this.action.doAction(action)),
+            buttons: choices.map(({ label, isMain, onChoose }) => ({
+                name: label,
+                primary: Boolean(isMain),
+                onClick: () => this.whileBusy(onChoose),
             })),
         });
+    }
+
+    /** @private */
+    offer(matches) {
+        if (!matches.length) {
+            this.warn(_t("Odoo doesn't know this code."));
+            return;
+        }
+        const [first, ...others] = matches;
+        const open = ({ label, action }) => ({
+            label,
+            onChoose: () => this.action.doAction(action),
+        });
+        if (others.length) {
+            this.ask(
+                _t("This code matches more than one record. Which one do you want?"),
+                matches.map(open)
+            );
+            return;
+        }
+        const main = { ...open(first), label: _t("Open"), isMain: true };
+        this.ask(_t("Open %s?", first.label), [main, ...(first.related || []).map(open)]);
     }
 }
 
@@ -287,13 +341,17 @@ services.add(DirectScannerPlugin);
 
 /**
  * @param {() => HTMLElement | null} element
- * @param {(code: string) => Promise<boolean | void> | boolean | void} onScan
+ * @param {(code: string, arrival: any) => Promise<string | boolean | void> | string | boolean | void} onScan
+ * @param {{ onlyFocused?: boolean, atArrival?: () => any }} [options]
  */
-export function useDirectScan(element, onScan) {
+export function useDirectScan(element, onScan, { onlyFocused = false, atArrival } = {}) {
+    if (!canUseDirectScanner()) {
+        return;
+    }
     const scanner = usePlugin(DirectScannerPlugin);
     let stop;
     onMounted(() => {
-        stop = scanner.addScreenHandler({ element, onScan });
+        stop = scanner.addScreenHandler({ element, onScan, onlyFocused, atArrival });
     });
-    onWillUnmount(() => stop());
+    onWillUnmount(() => stop?.());
 }

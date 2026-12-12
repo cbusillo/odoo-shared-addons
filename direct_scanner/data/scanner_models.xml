@@ -1,0 +1,34 @@
+<odoo>
+    <record id="honeywell_voyager_1472g" model="direct.scanner.model">
+        <field name="name">Honeywell Voyager 1472g</field>
+        <field name="guide_url">https://www.posnet.com.pl/files/products_download/385/vg147x-ug1.pdf</field>
+    </record>
+    <record id="honeywell_voyager_1472g_hid_pos" model="direct.scanner.setup.code">
+        <field name="model_id" ref="honeywell_voyager_1472g"/>
+        <field name="mode">direct</field>
+        <field name="sequence">1</field>
+        <field name="name">HID POS mode</field>
+        <field name="value">PAP131.</field>
+    </record>
+    <record id="honeywell_voyager_1472g_presentation" model="direct.scanner.setup.code">
+        <field name="model_id" ref="honeywell_voyager_1472g"/>
+        <field name="mode">direct</field>
+        <field name="sequence">2</field>
+        <field name="name">Presentation Mode</field>
+        <field name="value">PAPPST.</field>
+    </record>
+    <record id="honeywell_voyager_1472g_keyboard" model="direct.scanner.setup.code">
+        <field name="model_id" ref="honeywell_voyager_1472g"/>
+        <field name="mode">keyboard</field>
+        <field name="sequence">1</field>
+        <field name="name">Keyboard mode</field>
+        <field name="value">PAP124.</field>
+    </record>
+    <record id="honeywell_voyager_1472g_trigger" model="direct.scanner.setup.code">
+        <field name="model_id" ref="honeywell_voyager_1472g"/>
+        <field name="mode">keyboard</field>
+        <field name="sequence">2</field>
+        <field name="name">Scan only with the trigger</field>
+        <field name="value">PAPHHF.</field>
+    </record>
+</odoo>

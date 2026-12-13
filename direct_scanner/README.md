@@ -36,7 +36,11 @@ or after unplugging a scanner that reports no serial number.
 While a scanner is connected, Odoo picks its model from the scanner's USB vendor
 and product ID, and the panel shows the codes that make it type like a keyboard
 again. Each browser remembers the model chosen last, so the panel opens on it
-next time. An open panel keeps its codes until it's closed, so the list
+next time.
+
+**Print setup card** in the panel prints the chosen model's codes for both
+modes, to keep at the desk. Administrators print it from the model under
+**Scanner Models**, from the **Print** menu. An open panel keeps its codes until it's closed, so the list
 doesn't change between one code and the next.
 
 ## Scanner models

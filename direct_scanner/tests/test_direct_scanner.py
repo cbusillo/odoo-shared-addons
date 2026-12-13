@@ -4,6 +4,7 @@ from itertools import pairwise
 from unittest.mock import patch
 
 from lxml import etree
+from odoo import Command
 from odoo.addons.direct_scanner.models.direct_scanner import ScanMatch
 from odoo.exceptions import AccessError, ValidationError
 from odoo.tests import HttpCase, new_test_user, tagged
@@ -103,6 +104,32 @@ class TestDirectScanner(HttpCase):
         widths = "".join(str(round((after - before) / module)) for before, after in pairwise(edges))
         symbols = {"".join(str(" abcd".index(width)) for width in pattern.lower()): symbol for symbol, pattern in _patterns.items()}
         return [symbols[widths[start : start + 6]] for start in range(0, len(widths) - 7, 6)] + [symbols[widths[-7:]]]
+
+    def _setup_card(self, scanner_model: "odoo.model.direct_scanner_model") -> etree._Element:
+        self.authenticate(self.staff.login, self.staff.login)
+        response = self.url_open(f"/report/html/direct_scanner.setup_card/{scanner_model.id}")
+        response.raise_for_status()
+        return etree.fromstring(response.content, etree.HTMLParser())
+
+    def test_setup_card_prints_each_mode_codes_in_order(self) -> None:
+        scanner_model = self.env.ref("direct_scanner.honeywell_voyager_1472g")
+        card = self._setup_card(scanner_model)
+        for mode in ("direct", "keyboard"):
+            with self.subTest(mode=mode):
+                printed = card.xpath(f"//section[@data-mode='{mode}']//img/@src")
+                codes = scanner_model.setup_code_ids.filtered(lambda code, wanted=mode: code.mode == wanted)
+                self.assertTrue(codes)
+                self.assertEqual(printed, [code._image() for code in codes])
+
+    def test_setup_card_of_a_keyboard_only_model_prints_no_codes(self) -> None:
+        scanner_model = self.env["direct.scanner.model"].create(
+            {
+                "name": "Typer",
+                "supports_hid_pos": False,
+                "setup_code_ids": [Command.create({"mode": "keyboard", "name": "Trigger", "value": "PAP."})],
+            }
+        )
+        self.assertFalse(self._setup_card(scanner_model).xpath("//img[starts-with(@src, 'data:image/svg')]"))
 
     def test_field_lookup_says_whether_the_field_allows_the_record(self) -> None:
         scanner, partner = self.env["direct.scanner"], self.staff.partner_id

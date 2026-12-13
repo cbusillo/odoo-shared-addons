@@ -1,6 +1,6 @@
 {
     "name": "Direct Scanner",
-    "version": "20.0.1.2.0",
+    "version": "20.0.1.3.0",
     "summary": "Send scans straight to Odoo from a USB scanner in HID POS mode",
     "author": "Shiny Computers",
     "license": "LGPL-3",
@@ -9,6 +9,7 @@
         "security/ir.access.csv",
         "data/scanner_models.xml",
         "views/direct_scanner_model_views.xml",
+        "report/setup_card.xml",
         "views/res_config_settings_views.xml",
     ],
     "assets": {

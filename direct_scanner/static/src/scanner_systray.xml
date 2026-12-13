@@ -37,6 +37,8 @@
                 </figure>
             </t>
             <button t-if="!this.isConnected" class="btn btn-primary w-100" t-on-click="() => this.scanner.connect()">Connect scanner</button>
+            <a t-if="this.chosenGuide" class="o_direct_scanner_card btn btn-link w-100 mt-1" target="_blank"
+               t-att-href="`/report/pdf/direct_scanner.setup_card/${this.chosenGuide.id}`">Print setup card</a>
         </t>
     </t>
 </templates>

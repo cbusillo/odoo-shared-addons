@@ -1,0 +1,41 @@
+<odoo>
+    <record id="action_setup_card" model="ir.actions.report">
+        <field name="name">Setup Card</field>
+        <field name="model">direct.scanner.model</field>
+        <field name="report_type">qweb-pdf</field>
+        <field name="report_name">direct_scanner.setup_card</field>
+        <field name="print_report_name">'Setup card - %s' % object.name</field>
+        <field name="binding_model_id" ref="model_direct_scanner_model"/>
+        <field name="binding_type">report</field>
+    </record>
+
+    <template id="setup_card">
+        <t t-foreach="docs" t-as="doc">
+            <t t-set="guide" t-value="doc._setup_steps()"/>
+            <t t-call="web.basic_layout">
+                <div class="page">
+                    <h2 t-out="doc.name"/>
+                    <p t-if="not doc.supports_hid_pos">This scanner types like a keyboard. It works in any field without setup.</p>
+                    <t t-else="">
+                        <section t-if="guide['direct']" data-mode="direct" class="mb-5">
+                            <h3>Send scans straight to Odoo</h3>
+                            <p>Scan these in order.</p>
+                            <figure t-foreach="guide['direct']" t-as="step" class="mb-4" style="page-break-inside: avoid;">
+                                <figcaption class="mb-2"><t t-out="step_index + 1"/>. <t t-out="step['name']"/></figcaption>
+                                <img t-att-src="step['image']" t-att-alt="step['name']" style="height: 20mm;"/>
+                            </figure>
+                        </section>
+                        <section t-if="guide['keyboard']" data-mode="keyboard" class="mb-5">
+                            <h3>Type like a keyboard</h3>
+                            <p>Scan these in order.</p>
+                            <figure t-foreach="guide['keyboard']" t-as="step" class="mb-4" style="page-break-inside: avoid;">
+                                <figcaption class="mb-2"><t t-out="step_index + 1"/>. <t t-out="step['name']"/></figcaption>
+                                <img t-att-src="step['image']" t-att-alt="step['name']" style="height: 20mm;"/>
+                            </figure>
+                        </section>
+                    </t>
+                </div>
+            </t>
+        </t>
+    </template>
+</odoo>

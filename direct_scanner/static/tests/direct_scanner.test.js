@@ -135,8 +135,11 @@ test("a company with two scanner models chooses whose codes to show", async () =
     await openOdoo({ allowed: [] });
     await contains(BUTTON).click();
     expect(`${PANEL} figure`).toHaveCount(2);
+    const card = `${PANEL} a.o_direct_scanner_card`;
+    expect(card).toHaveAttribute("href", "/report/pdf/direct_scanner.setup_card/1");
     await contains(`${PANEL} select`).select("2");
     expect(queryAllTexts(`${PANEL} figcaption`)).toEqual(["1. Other mode"]);
+    expect(card).toHaveAttribute("href", "/report/pdf/direct_scanner.setup_card/2");
 });
 
 function guide(id, name, values = {}) {

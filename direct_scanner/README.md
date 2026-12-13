@@ -42,6 +42,11 @@ With a scanner connected, **Test scan** waits up to 10 seconds for one scan and
 says whether it arrived straight to Odoo. The test scan isn't used anywhere.
 If nothing arrives, the scanner is probably typing like a keyboard.
 
+When a scanner types a code like a keyboard while the setting is on, Odoo
+notices from the typing speed and offers once per page to switch it, with the
+setup codes on screen. The typed code still goes where it was typed. A desk that
+switches modes on purpose can choose **Don't ask on this computer**.
+
 **Print setup card** in the panel prints the chosen model's codes for both
 modes, to keep at the desk. Administrators print it from the model under
 **Scanner Models**, from the **Print** menu. An open panel keeps its codes until it's closed, so the list

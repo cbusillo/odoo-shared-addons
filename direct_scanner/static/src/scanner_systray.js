@@ -1,16 +1,31 @@
-import { Component, onWillDestroy, onWillStart, proxy, usePlugin } from "@odoo/owl";
+import {
+    Component,
+    onWillDestroy,
+    onWillStart,
+    proxy,
+    t,
+    useListener,
+    usePlugin,
+    useProps,
+    xml,
+} from "@odoo/owl";
 import { isMobileOS } from "@web/core/browser/feature_detection";
+import { Dialog } from "@web/core/dialog/dialog";
+import { DialogPlugin } from "@web/core/dialog/dialog_plugin";
 import { Dropdown } from "@web/core/dropdown/dropdown";
 import { _t } from "@web/core/l10n/translation";
+import { NotificationPlugin } from "@web/core/notifications/notification_plugin";
 import { ORM } from "@web/core/orm_plugin";
 import { registry } from "@web/core/registry";
 import { UIPlugin } from "@web/core/ui/ui_plugin";
 import { session } from "@web/session";
 import { DirectScannerPlugin, canUseDirectScanner } from "./direct_scanner_plugin";
+import { KeyboardScanDetector } from "./keyboard_scans";
 
 const { DateTime } = luxon;
 
 const CHOSEN_MODEL_KEY = "direct_scanner.model_id";
+export const NO_SWITCH_OFFER_KEY = "direct_scanner.no_switch_offer";
 
 function isMadeBy(guide, device) {
     return (
@@ -34,12 +49,13 @@ function canShowBrowserHint() {
 
 class ScannerPanel extends Component {
     static template = "direct_scanner.ScannerPanel";
+    props = useProps({ mode: t.string().optional() });
 
     setup() {
         this.scanner = usePlugin(DirectScannerPlugin);
         this.orm = usePlugin(ORM);
         this.hasWebHid = canUseDirectScanner();
-        this.mode = this.isConnected ? "keyboard" : "direct";
+        this.mode = this.props.mode || (this.isConnected ? "keyboard" : "direct");
         this.state = proxy({ guides: [], chosenId: null, test: null });
         onWillDestroy(() => this.stopTest?.());
         onWillStart(async () => {
@@ -155,6 +171,15 @@ class ScannerPanel extends Component {
     }
 }
 
+class ScannerSetupDialog extends Component {
+    static components = { Dialog, ScannerPanel };
+    static template = xml`
+        <Dialog title="this.title" size="'sm'" footer="false">
+            <div class="o_direct_scanner_panel"><ScannerPanel mode="'direct'"/></div>
+        </Dialog>`;
+    title = _t("Send scans straight to Odoo");
+}
+
 export class ScannerSystray extends Component {
     static template = "direct_scanner.ScannerSystray";
     static components = { Dropdown, ScannerPanel };
@@ -162,6 +187,56 @@ export class ScannerSystray extends Component {
     setup() {
         this.scanner = usePlugin(DirectScannerPlugin);
         this.ui = usePlugin(UIPlugin);
+        if (canUseDirectScanner()) {
+            this.dialog = usePlugin(DialogPlugin);
+            this.notification = usePlugin(NotificationPlugin);
+            const typedScans = new KeyboardScanDetector();
+            useListener(
+                window,
+                "keydown",
+                (event) => {
+                    if (typedScans.add(event, Date.now())) {
+                        this.offerDirectMode();
+                    }
+                },
+                { capture: true, passive: true }
+            );
+        }
+    }
+
+    offerDirectMode() {
+        if (this.hasOffered || localStorage.getItem(NO_SWITCH_OFFER_KEY)) {
+            return;
+        }
+        this.hasOffered = true;
+        const close = this.notification.add(
+            _t(
+                "A scanner typed that code like a keyboard. It can send scans straight to Odoo instead, so a code never lands in the wrong field."
+            ),
+            {
+                title: _t("Switch the scanner?"),
+                type: "info",
+                sticky: true,
+                buttons: [
+                    {
+                        name: _t("Show the codes"),
+                        primary: true,
+                        onClick: () => {
+                            close();
+                            this.dialog.add(ScannerSetupDialog);
+                        },
+                    },
+                    { name: _t("Not now"), onClick: () => close() },
+                    {
+                        name: _t("Don't ask on this computer"),
+                        onClick: () => {
+                            localStorage.setItem(NO_SWITCH_OFFER_KEY, "1");
+                            close();
+                        },
+                    },
+                ],
+            }
+        );
     }
 
     get isConnected() {

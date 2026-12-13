@@ -19,6 +19,7 @@ const CONNECTED = `${BUTTON}.o_direct_scanner_connected`;
 const SHELF = { label: "shelf 1G07C02", action: { type: "ir.actions.client", tag: "shelf" } };
 
 const PANEL = ".o_direct_scanner_panel";
+const step = (name) => ({ id: name, name, image: "data:," });
 const GUIDE = {
     id: 1,
     name: "Voyager",
@@ -26,11 +27,8 @@ const GUIDE = {
     usb_vendor_id: null,
     usb_product_id: null,
     supports_hid_pos: true,
-    direct: [
-        { name: "HID POS mode", image: "data:," },
-        { name: "Presentation Mode", image: "data:," },
-    ],
-    keyboard: [{ name: "Keyboard mode", image: "data:," }],
+    direct: [step("HID POS mode"), step("Presentation Mode")],
+    keyboard: [step("Keyboard mode")],
 };
 
 beforeEach(() => {
@@ -130,7 +128,7 @@ test("a company with two scanner models chooses whose codes to show", async () =
         ...GUIDE,
         id: 2,
         name: "Other",
-        direct: [{ name: "Other mode", image: "data:," }],
+        direct: [step("Other mode")],
     };
     onRpc("direct.scanner", "setup_guides", () => [GUIDE, other]);
     await openOdoo({ allowed: [] });
@@ -141,7 +139,7 @@ test("a company with two scanner models chooses whose codes to show", async () =
 });
 
 function guide(id, name, values = {}) {
-    return { ...GUIDE, id, name, direct: [{ name: `${name} mode`, image: "data:," }], ...values };
+    return { ...GUIDE, id, name, direct: [step(`${name} mode`)], ...values };
 }
 
 const chosenSteps = () => queryAllTexts(`${PANEL} figcaption`);
@@ -168,7 +166,7 @@ test("a connected scanner picks its own model by USB ID, before a maker-wide mat
             is_company_model: false,
             usb_vendor_id: scanner.vendorId,
             usb_product_id: scanner.productId,
-            keyboard: [{ name: "Exact keyboard", image: "data:," }],
+            keyboard: [step("Exact keyboard")],
         }),
     ]);
     useFakeHid({ allowed: [scanner] });
@@ -176,6 +174,26 @@ test("a connected scanner picks its own model by USB ID, before a maker-wide mat
     await animationFrame();
     await contains(BUTTON).click();
     expect(chosenSteps()).toEqual(["1. Exact keyboard"]);
+});
+
+test("a maker-wide model beats the browser's last choice once its scanner is connected", async () => {
+    const scanner = new FakeScanner();
+    onRpc("direct.scanner", "setup_guides", () => [
+        guide(1, "Default"),
+        guide(2, "Remembered", { keyboard: [step("Remembered keyboard")] }),
+        guide(3, "Other maker", {
+            usb_vendor_id: scanner.vendorId + 1,
+            usb_product_id: scanner.productId,
+        }),
+        guide(4, "Maker", { usb_vendor_id: scanner.vendorId, keyboard: [step("Maker keyboard")] }),
+    ]);
+    localStorage.setItem("direct_scanner.model_id", "2");
+    useFakeHid({ allowed: [scanner] });
+    await mountWithCleanup(WebClient);
+    await animationFrame();
+    await contains(BUTTON).click();
+    expect(chosenSteps()).toEqual(["1. Maker keyboard"]);
+    expect(localStorage.getItem("direct_scanner.model_id")).toBe("4");
 });
 
 test("each browser remembers the model chosen last", async () => {
@@ -189,10 +207,16 @@ test("each browser remembers the model chosen last", async () => {
     expect(localStorage.getItem("direct_scanner.model_id")).toBe("2");
 });
 
-test("a model without HID POS shows no codes, because it types like a keyboard", async () => {
-    onRpc("direct.scanner", "setup_guides", () => [guide(1, "Typer", { supports_hid_pos: false })]);
-    await openOdoo({ allowed: [] });
+test("a model without HID POS shows no codes and is never picked for a connected scanner", async () => {
+    const scanner = new FakeScanner();
+    const typer = guide(2, "Typer", { supports_hid_pos: false, usb_vendor_id: scanner.vendorId });
+    onRpc("direct.scanner", "setup_guides", () => [typer, guide(1, "Default")]);
+    useFakeHid({ allowed: [scanner] });
+    await mountWithCleanup(WebClient);
+    await animationFrame();
     await contains(BUTTON).click();
+    expect(chosenSteps()).toEqual(["1. Keyboard mode"]);
+    await contains(`${PANEL} select`).select("2");
     expect(`${PANEL} figure`).toHaveCount(0);
     expect(PANEL).toHaveText(/types like a keyboard/);
 });

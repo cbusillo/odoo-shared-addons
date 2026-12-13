@@ -45,7 +45,7 @@ class DirectScannerModel(models.Model):
         self.ensure_one()
         steps = {"direct": [], "keyboard": []}
         for code in self.setup_code_ids:
-            steps[code.mode].append({"name": code.name, "image": code._image()})
+            steps[code.mode].append({"id": code.id, "name": code.name, "image": code._image()})
         return {
             "id": self.id,
             "name": self.name,

@@ -11,7 +11,11 @@ import { DirectScannerPlugin, canUseDirectScanner } from "./direct_scanner_plugi
 const CHOSEN_MODEL_KEY = "direct_scanner.model_id";
 
 function isMadeBy(guide, device) {
-    return guide.usb_vendor_id !== null && guide.usb_vendor_id === device.vendorId;
+    return (
+        guide.supports_hid_pos &&
+        guide.usb_vendor_id !== null &&
+        guide.usb_vendor_id === device.vendorId
+    );
 }
 
 function recognizesExactly(guide, device) {
@@ -40,7 +44,8 @@ class ScannerPanel extends Component {
                 return;
             }
             this.state.guides = await this.orm.call("direct.scanner", "setup_guides", []);
-            this.state.chosenId = this.detectedId() ?? this.rememberedId() ?? this.state.guides[0]?.id;
+            this.state.chosenId =
+                this.detectedId() ?? this.rememberedId() ?? this.state.guides[0]?.id;
         });
     }
 
@@ -69,7 +74,7 @@ class ScannerPanel extends Component {
     }
 
     get typesLikeKeyboard() {
-        return this.mode === "direct" && this.chosenGuide?.supports_hid_pos === false;
+        return this.chosenGuide?.supports_hid_pos === false;
     }
 
     get steps() {
@@ -129,13 +134,11 @@ export class ScannerSystray extends Component {
     }
 }
 
-registry
-    .category("systray")
-    .add(
-        "direct_scanner.status",
-        {
-            Component: ScannerSystray,
-            isDisplayed: () => canUseDirectScanner() || canShowBrowserHint(),
-        },
-        { sequence: 30 }
-    );
+registry.category("systray").add(
+    "direct_scanner.status",
+    {
+        Component: ScannerSystray,
+        isDisplayed: () => canUseDirectScanner() || canShowBrowserHint(),
+    },
+    { sequence: 30 },
+);

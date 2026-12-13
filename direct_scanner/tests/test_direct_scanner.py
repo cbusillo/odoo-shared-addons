@@ -74,7 +74,14 @@ class TestDirectScanner(HttpCase):
         self.assertIsNone(self.env["direct.scanner.model"].create({"name": "Unknown"})._setup_steps()["usb_vendor_id"])
 
     def test_usb_ids_are_four_hex_digits_and_a_product_needs_its_maker(self) -> None:
-        for values in ({"usb_vendor_id": "0x0c2e"}, {"usb_vendor_id": "c2e"}, {"usb_product_id": "1234"}):
+        invalid = (
+            {"usb_vendor_id": "0x0c2e"},
+            {"usb_vendor_id": "c2e"},
+            {"usb_vendor_id": "wxyz"},
+            {"usb_vendor_id": "0c2e", "usb_product_id": "12345"},
+            {"usb_product_id": "1234"},
+        )
+        for values in invalid:
             with self.subTest(values=values), self.assertRaises(ValidationError):
                 self.env["direct.scanner.model"].create({"name": "Z", **values})
 

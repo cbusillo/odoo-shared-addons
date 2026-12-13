@@ -31,7 +31,7 @@
             <div t-if="this.typesLikeKeyboard" class="mb-2">This scanner types like a keyboard. It works in any field without setup.</div>
             <t t-elif="this.steps.length">
                 <div class="mb-2" t-out="this.intro"/>
-                <figure t-foreach="this.steps" t-as="step" t-key="step.name" class="mb-3">
+                <figure t-foreach="this.steps" t-as="step" t-key="step.id" class="mb-3">
                     <figcaption t-out="`${step_index + 1}. ${step.name}`"/>
                     <img class="o_direct_scanner_code" t-att-src="step.image" t-att-alt="step.name"/>
                 </figure>

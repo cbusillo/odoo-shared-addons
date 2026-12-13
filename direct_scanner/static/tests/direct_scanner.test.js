@@ -211,7 +211,10 @@ test("each browser remembers the model chosen last", async () => {
 test("a model without HID POS shows no codes and is never picked for a connected scanner", async () => {
     const scanner = new FakeScanner();
     const typer = guide(2, "Typer", { supports_hid_pos: false, usb_vendor_id: scanner.vendorId });
-    onRpc("direct.scanner", "setup_guides", () => [typer, guide(1, "Default")]);
+    onRpc("direct.scanner", "setup_guides", () => [
+        typer,
+        guide(1, "Default", { usb_vendor_id: scanner.vendorId }),
+    ]);
     useFakeHid({ allowed: [scanner] });
     await mountWithCleanup(WebClient);
     await animationFrame();

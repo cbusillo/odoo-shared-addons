@@ -41,7 +41,7 @@ class ScannerPanel extends Component {
         this.hasWebHid = canUseDirectScanner();
         this.mode = this.isConnected ? "keyboard" : "direct";
         this.state = proxy({ guides: [], chosenId: null, test: null });
-        onWillDestroy(() => this.scanner.stopTestScan());
+        onWillDestroy(() => this.stopTest?.());
         onWillStart(async () => {
             if (!this.hasWebHid) {
                 return;
@@ -105,22 +105,32 @@ class ScannerPanel extends Component {
     }
 
     async testScan() {
+        this.stopTest?.();
+        const { result, stop } = this.scanner.startTestScan();
+        this.stopTest = stop;
         this.state.test = { isWaiting: true, message: _t("Scan any barcode now.") };
-        const scan = await this.scanner.waitForTestScan();
-        this.state.test = {
-            isWaiting: false,
-            isGood: Boolean(scan?.code),
-            message: this.testResult(scan),
-        };
+        const outcome = await result;
+        if (this.stopTest !== stop) {
+            return;
+        }
+        this.stopTest = null;
+        this.state.test =
+            outcome.status === "cancelled"
+                ? null
+                : {
+                      isWaiting: false,
+                      isGood: outcome.status === "arrived",
+                      message: this.testResult(outcome),
+                  };
     }
 
-    testResult(scan) {
-        if (!scan) {
+    testResult({ status, scan }) {
+        if (status === "timedOut") {
             return _t(
-                "Nothing arrived in 10 seconds. If the scanner beeped, it's typing like a keyboard: scan its setup codes, then test again."
+                "Nothing arrived in 10 seconds. If the scanner beeped, it's typing like a keyboard. Print its setup card, scan the codes under Send scans straight to Odoo, then test again."
             );
         }
-        if (!scan.code) {
+        if (status === "refused") {
             return this.scanner.refusalMessage(scan);
         }
         return _t(

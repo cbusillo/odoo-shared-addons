@@ -103,7 +103,7 @@ export class DirectScannerPlugin extends Plugin {
     /** @private */
     nextScanId = 1;
     /** @private */
-    finishTest = null;
+    testScan = null;
 
     setup() {
         if (!canUseDirectScanner()) {
@@ -205,6 +205,9 @@ export class DirectScannerPlugin extends Plugin {
         }
         this.drop(connection);
         this.scanners.set(this.scanners().filter((scanner) => scanner !== device));
+        if (!this.scanners().length) {
+            this.testScan?.finish({ status: "cancelled" });
+        }
         this.notification.add(_t("Scanner disconnected."), { type: "warning" });
     }
 
@@ -233,7 +236,7 @@ export class DirectScannerPlugin extends Plugin {
     /** @private */
     async onReport({ assembler }, data, timeStamp) {
         const scan = assembler.add(data, this.refusal, timeStamp);
-        if (scan && this.finishTest) {
+        if (scan && this.testScan && scan.refused !== REFUSED.busy) {
             this.takeTestScan(scan);
             return;
         }
@@ -252,22 +255,26 @@ export class DirectScannerPlugin extends Plugin {
     }
 
     /**
-     * @returns {Promise<{ code?: string, refused?: string } | null>}
+     * @returns {{ result: Promise<{ status: "arrived" | "refused" | "timedOut" | "cancelled", scan?: object }>, stop: () => void }}
      */
-    waitForTestScan() {
-        this.stopTestScan();
+    startTestScan() {
+        this.testScan?.finish({ status: "cancelled" });
+        this.interruptScans(REFUSED.busy);
         const { promise, resolve } = Promise.withResolvers();
-        const timer = setTimeout(() => this.finishTest?.(null), TEST_SCAN_WAIT_MS);
-        this.finishTest = (scan) => {
-            clearTimeout(timer);
-            this.finishTest = null;
-            resolve(scan);
+        const test = {
+            finish: (result) => {
+                if (this.testScan !== test) {
+                    return;
+                }
+                clearTimeout(timer);
+                this.testScan = null;
+                this.interruptScans(REFUSED.busy);
+                resolve(result);
+            },
         };
-        return promise;
-    }
-
-    stopTestScan() {
-        this.finishTest?.(null);
+        const timer = setTimeout(() => test.finish({ status: "timedOut" }), TEST_SCAN_WAIT_MS);
+        this.testScan = test;
+        return { result: promise, stop: () => test.finish({ status: "cancelled" }) };
     }
 
     /** @private */
@@ -276,7 +283,7 @@ export class DirectScannerPlugin extends Plugin {
             ? _t("Test scan: arrived straight to Odoo.")
             : this.refusalMessage(scan);
         this.remember(scan.code || "", outcome);
-        this.finishTest(scan);
+        this.testScan.finish({ status: scan.code ? "arrived" : "refused", scan });
     }
 
     refusalMessage({ refused }) {

@@ -8,6 +8,8 @@ import { UIPlugin } from "@web/core/ui/ui_plugin";
 import { session } from "@web/session";
 import { DirectScannerPlugin, canUseDirectScanner } from "./direct_scanner_plugin";
 
+const { DateTime } = luxon;
+
 const CHOSEN_MODEL_KEY = "direct_scanner.model_id";
 
 function isMadeBy(guide, device) {
@@ -99,6 +101,10 @@ class ScannerPanel extends Component {
 
     remember(id) {
         localStorage.setItem(CHOSEN_MODEL_KEY, String(id));
+    }
+
+    timeOf(scan) {
+        return scan.at.toLocaleString(DateTime.TIME_WITH_SECONDS);
     }
 
     chooseModel(event) {

@@ -423,3 +423,54 @@ test("a closed screen stops taking scans", async () => {
     await animationFrame();
     expect.verifySteps(["PART"]);
 });
+
+const RECENT = `${PANEL} .o_direct_scanner_recent li`;
+const recentOutcomes = () => queryAllTexts(`${RECENT} .o_direct_scanner_outcome`);
+const recentCodes = () => queryAllTexts(`${RECENT} code`);
+
+async function scanAndSettle(scanner, code) {
+    scanner.scan(code);
+    await animationFrame();
+    await animationFrame();
+}
+
+test("the last scans show newest first, with what happened to each", async () => {
+    onRpc("direct.scanner", "find", () => []);
+    const { scanner } = await openOdoo();
+    await mountWithCleanup(ScanBox);
+    await scanAndSettle(scanner, "PART");
+    await scanAndSettle(scanner, "ELSEWHERE");
+    scanner.send(honeywellReport("UNREADABLE", { length: 60 }));
+    await animationFrame();
+    await contains(BUTTON).click();
+    expect(recentCodes()).toEqual(["ELSEWHERE", "PART"]);
+    expect(recentOutcomes()).toEqual([
+        "Odoo couldn't read that scan. Scan again.",
+        "Odoo doesn't know this code.",
+        "Used on this screen.",
+    ]);
+    expect.verifySteps(["screen PART", "screen ELSEWHERE"]);
+});
+
+test("the last scans keep only the newest ten", async () => {
+    onRpc("direct.scanner", "find", () => []);
+    const { scanner } = await openOdoo();
+    for (let number = 1; number <= 11; number++) {
+        await scanAndSettle(scanner, `CODE${number}`);
+    }
+    await contains(BUTTON).click();
+    expect(recentCodes()).toHaveLength(10);
+    expect(recentCodes()[0]).toBe("CODE11");
+    expect(recentCodes()).not.toInclude("CODE1");
+});
+
+test("a scan's entry follows the answer chosen for it", async () => {
+    answerWith(SHELF);
+    mockService("action", { doAction: () => {} });
+    const { scanner } = await openOdoo();
+    await scanAndSettle(scanner, "1G07C02");
+    await contains(".o_notification .btn-primary").click();
+    await contains(BUTTON).click();
+    expect(recentOutcomes()).toEqual(["Opened shelf 1G07C02."]);
+    expect.verifySteps(["1G07C02"]);
+});

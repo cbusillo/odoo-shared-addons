@@ -17,19 +17,19 @@
                     <h2 t-out="doc.name"/>
                     <p t-if="not doc.supports_hid_pos">This scanner types like a keyboard. It works in any field without setup.</p>
                     <t t-else="">
-                        <section t-if="guide['direct']" data-mode="direct" class="mb-5" style="page-break-inside: avoid;">
+                        <section t-if="guide['direct']" data-mode="direct" class="mb-5">
                             <h3>Send scans straight to Odoo</h3>
                             <p>Scan these in order.</p>
-                            <figure t-foreach="guide['direct']" t-as="step" class="mb-4">
-                                <figcaption class="mb-1"><t t-out="step_index + 1"/>. <t t-out="step['name']"/></figcaption>
+                            <figure t-foreach="guide['direct']" t-as="step" class="mb-4" style="page-break-inside: avoid;">
+                                <figcaption class="mb-2"><t t-out="step_index + 1"/>. <t t-out="step['name']"/></figcaption>
                                 <img t-att-src="step['image']" t-att-alt="step['name']" style="height: 20mm;"/>
                             </figure>
                         </section>
-                        <section t-if="guide['keyboard']" data-mode="keyboard" class="mb-5" style="page-break-inside: avoid;">
+                        <section t-if="guide['keyboard']" data-mode="keyboard" class="mb-5">
                             <h3>Type like a keyboard</h3>
                             <p>Scan these in order.</p>
-                            <figure t-foreach="guide['keyboard']" t-as="step" class="mb-4">
-                                <figcaption class="mb-1"><t t-out="step_index + 1"/>. <t t-out="step['name']"/></figcaption>
+                            <figure t-foreach="guide['keyboard']" t-as="step" class="mb-4" style="page-break-inside: avoid;">
+                                <figcaption class="mb-2"><t t-out="step_index + 1"/>. <t t-out="step['name']"/></figcaption>
                                 <img t-att-src="step['image']" t-att-alt="step['name']" style="height: 20mm;"/>
                             </figure>
                         </section>

@@ -111,17 +111,22 @@ class TestDirectScanner(HttpCase):
         response.raise_for_status()
         return etree.fromstring(response.content, etree.HTMLParser())
 
-    def test_setup_card_prints_each_mode_codes_in_order(self) -> None:
-        scanner_model = self.env.ref("direct_scanner.honeywell_voyager_1472g")
+    def test_setup_card_prints_each_mode_codes_in_sequence_order(self) -> None:
+        scanner_model = self.env["direct.scanner.model"].create({"name": "Z"})
+        codes = self.env["direct.scanner.setup.code"].create(
+            [
+                {"model_id": scanner_model.id, "mode": mode, "sequence": sequence, "name": value, "value": value}
+                for mode, sequence, value in (("direct", 2, "D2"), ("direct", 1, "D1"), ("keyboard", 2, "K2"), ("keyboard", 1, "K1"))
+            ]
+        )
+        by_value = {code.value: code._image() for code in codes}
         card = self._setup_card(scanner_model)
-        for mode in ("direct", "keyboard"):
+        for mode, values in (("direct", ["D1", "D2"]), ("keyboard", ["K1", "K2"])):
             with self.subTest(mode=mode):
                 printed = card.xpath(f"//section[@data-mode='{mode}']//img/@src")
-                codes = scanner_model.setup_code_ids.filtered(lambda code, wanted=mode: code.mode == wanted)
-                self.assertTrue(codes)
-                self.assertEqual(printed, [code._image() for code in codes])
+                self.assertEqual(printed, [by_value[value] for value in values])
 
-    def test_setup_card_of_a_keyboard_only_model_prints_no_codes(self) -> None:
+    def test_setup_card_of_a_keyboard_only_model_says_so_and_prints_no_codes(self) -> None:
         scanner_model = self.env["direct.scanner.model"].create(
             {
                 "name": "Typer",
@@ -129,7 +134,9 @@ class TestDirectScanner(HttpCase):
                 "setup_code_ids": [Command.create({"mode": "keyboard", "name": "Trigger", "value": "PAP."})],
             }
         )
-        self.assertFalse(self._setup_card(scanner_model).xpath("//img[starts-with(@src, 'data:image/svg')]"))
+        card = self._setup_card(scanner_model)
+        self.assertIn("types like a keyboard", "".join(card.xpath("//div[@class='page']//text()")))
+        self.assertFalse(card.xpath("//img[starts-with(@src, 'data:image/svg')]"))
 
     def test_field_lookup_says_whether_the_field_allows_the_record(self) -> None:
         scanner, partner = self.env["direct.scanner"], self.staff.partner_id

@@ -64,7 +64,7 @@ class ScannerConnection {
         try {
             await this.device.sendFeatureReport(
                 HONEYWELL_OUTPUT_REPORT,
-                new Uint8Array([HONEYWELL_HID_POS]),
+                new Uint8Array([HONEYWELL_HID_POS])
             );
         } catch (error) {
             console.debug("This Honeywell scanner needs no output switch", error);
@@ -124,9 +124,9 @@ export class DirectScannerPlugin extends Plugin {
         if (!devices.length) {
             this.notification.add(
                 _t(
-                    "No scanner was chosen. If yours isn't listed, switch it to USB HID mode and try again.",
+                    "No scanner was chosen. If yours isn't listed, switch it to USB HID mode and try again."
                 ),
-                { type: "info" },
+                { type: "info" }
             );
             return;
         }
@@ -134,9 +134,9 @@ export class DirectScannerPlugin extends Plugin {
         if (!opened.some(Boolean)) {
             this.notification.add(
                 _t(
-                    "Odoo couldn't use that scanner. Unplug its base, plug it back in, and try again.",
+                    "Odoo couldn't use that scanner. Unplug its base, plug it back in, and try again."
                 ),
-                { type: "danger" },
+                { type: "danger" }
             );
         }
     }
@@ -163,7 +163,7 @@ export class DirectScannerPlugin extends Plugin {
             return false;
         }
         const connection = new ScannerConnection(device, layout, (data, timeStamp) =>
-            this.onReport(connection, data, timeStamp),
+            this.onReport(connection, data, timeStamp)
         );
         this.connections.set(device, connection);
         connection.opened = this.start(connection);
@@ -255,8 +255,8 @@ export class DirectScannerPlugin extends Plugin {
     describe(scan, outcome) {
         this.recentScans.set(
             this.recentScans().map((recent) =>
-                recent.id === scan?.id ? { ...recent, outcome } : recent,
-            ),
+                recent.id === scan?.id ? { ...recent, outcome } : recent
+            )
         );
     }
 
@@ -275,8 +275,23 @@ export class DirectScannerPlugin extends Plugin {
     /** @private */
     async accept(code) {
         this.scanTitle = _t("Scanned %s", code);
-        this.hasAnswered = false;
         this.currentScan = this.remember(code, _t("Checking…"));
+        await this.recordingFailure(this.currentScan, () => this.handle(code));
+    }
+
+    /** @private */
+    async recordingFailure(scan, work) {
+        this.hasAnswered = false;
+        try {
+            await work();
+        } catch (error) {
+            this.describe(scan, _t("Something went wrong. Scan again."));
+            throw error;
+        }
+    }
+
+    /** @private */
+    async handle(code) {
         const taken = await this.giveToScreen(code);
         if (taken !== false) {
             if (!this.hasAnswered) {
@@ -312,10 +327,10 @@ export class DirectScannerPlugin extends Plugin {
     handlersInOrder() {
         const active = this.ui.activeElement();
         const onScreen = [...this.screenHandlers].filter(({ element }) =>
-            active.contains(element()),
+            active.contains(element())
         );
         const focusedField = onScreen.findLast(
-            ({ element, onlyFocused }) => onlyFocused && element().contains(document.activeElement),
+            ({ element, onlyFocused }) => onlyFocused && element().contains(document.activeElement)
         );
         const screen = onScreen.findLast(({ onlyFocused }) => !onlyFocused);
         return [focusedField, screen].filter(Boolean);
@@ -347,13 +362,18 @@ export class DirectScannerPlugin extends Plugin {
             buttons: choices.map(({ label, isMain, outcome, onChoose }) => ({
                 name: label,
                 primary: Boolean(isMain),
-                onClick: () =>
-                    this.whileBusy(() => {
-                        this.describe(scan, outcome || _t("Chose %s.", label));
-                        return onChoose();
-                    }),
+                onClick: () => this.whileBusy(() => this.choose(scan, label, outcome, onChoose)),
             })),
         });
+    }
+
+    /** @private */
+    async choose(scan, label, outcome, onChoose) {
+        this.currentScan = scan;
+        await this.recordingFailure(scan, onChoose);
+        if (!this.hasAnswered) {
+            this.describe(scan, outcome || _t("Chose %s.", label));
+        }
     }
 
     /** @private */
@@ -371,7 +391,7 @@ export class DirectScannerPlugin extends Plugin {
         if (others.length) {
             this.ask(
                 _t("This code matches more than one record. Which one do you want?"),
-                matches.map(open),
+                matches.map(open)
             );
             return;
         }

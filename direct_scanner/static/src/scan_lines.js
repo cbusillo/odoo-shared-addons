@@ -17,7 +17,7 @@ export async function addOneToLines({ root, scanner, isStillOpen }, target) {
         return false;
     }
     if (!isStillOpen()) {
-        return;
+        return movedOn(scanner);
     }
     if (!(await list.leaveEditMode())) {
         scanner.warn(_t("Finish the line you're on, then scan again."));
@@ -27,7 +27,7 @@ export async function addOneToLines({ root, scanner, isStillOpen }, target) {
         await list.load({ limit: list.count, offset: 0 });
     }
     if (!isStillOpen()) {
-        return;
+        return movedOn(scanner);
     }
     const isForPart = ({ data }) => data.product_id?.id === part.id;
     const [line, ...others] = list.records.filter(isForPart);
@@ -45,12 +45,15 @@ export async function addOneToLines({ root, scanner, isStillOpen }, target) {
                 quantity: choice.data[quantity],
             }),
             onChoose: () =>
-                isStillOpen() &&
-                list.records.includes(choice) &&
-                isForPart(choice) &&
-                addOne(scanner, choice, target),
+                isStillOpen() && list.records.includes(choice) && isForPart(choice)
+                    ? addOne(scanner, choice, target)
+                    : scanner.warn(_t("That line changed before you chose it. Scan again.")),
         }))
     );
+}
+
+function movedOn(scanner) {
+    scanner.warn(_t("You moved on before Odoo used that code. Scan again."));
 }
 
 async function addLine(list, { part, quantity, unit }) {

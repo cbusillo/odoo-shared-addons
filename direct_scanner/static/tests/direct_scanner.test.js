@@ -459,18 +459,37 @@ test("the last scans keep only the newest ten", async () => {
         await scanAndSettle(scanner, `CODE${number}`);
     }
     await contains(BUTTON).click();
-    expect(recentCodes()).toHaveLength(10);
-    expect(recentCodes()[0]).toBe("CODE11");
-    expect(recentCodes()).not.toInclude("CODE1");
+    expect(recentCodes()).toEqual(
+        [11, 10, 9, 8, 7, 6, 5, 4, 3, 2].map((number) => `CODE${number}`)
+    );
 });
 
-test("a scan's entry follows the answer chosen for it", async () => {
+test("an answer chosen later updates its own scan, not the newest one", async () => {
     answerWith(SHELF);
     mockService("action", { doAction: () => {} });
-    const { scanner } = await openOdoo();
+    const { scanner, focus } = await openOdoo();
     await scanAndSettle(scanner, "1G07C02");
+    focus.inOdoo = false;
+    await scanAndSettle(scanner, "BACKGROUND");
+    focus.inOdoo = true;
     await contains(".o_notification .btn-primary").click();
     await contains(BUTTON).click();
-    expect(recentOutcomes()).toEqual(["Opened shelf 1G07C02."]);
+    expect(recentCodes()).toEqual(["1G07C02"]);
+    expect(recentOutcomes()).toEqual([
+        "Ignored, because another window was in front.",
+        "Opened shelf 1G07C02.",
+    ]);
     expect.verifySteps(["1G07C02"]);
+});
+
+test("a lookup that fails is listed as failed, not left checking", async () => {
+    expect.errors(1);
+    onRpc("direct.scanner", "find", () => {
+        throw new Error("Offline");
+    });
+    const { scanner } = await openOdoo();
+    await scanAndSettle(scanner, "1G07C02");
+    await contains(BUTTON).click();
+    expect(recentOutcomes()).toEqual(["Something went wrong. Scan again."]);
+    expect.verifyErrors(["Offline"]);
 });

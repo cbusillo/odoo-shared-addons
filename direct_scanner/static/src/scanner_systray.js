@@ -146,5 +146,5 @@ registry.category("systray").add(
         Component: ScannerSystray,
         isDisplayed: () => canUseDirectScanner() || canShowBrowserHint(),
     },
-    { sequence: 30 },
+    { sequence: 30 }
 );

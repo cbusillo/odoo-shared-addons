@@ -85,6 +85,13 @@ The scanner panel lists the last 10 scans in this window, newest first, with
 what happened to each: used on the screen, looked up and opened, unknown, or
 refused and why. The list starts empty when the page reloads.
 
+Each result also has a short sound and a colored edge around the screen: one
+high beep and green for a scan that was used or opened, two low beeps and red
+for one that was refused, unknown or failed. A question makes no sound. When
+the scanner declares the USB point-of-sale beep controls (Sound Good Read Beep
+and Sound Error Beep, as the Honeywell Voyager does), Odoo makes the scanner
+beep the same way. Scanners that don't declare them are sent nothing.
+
 Every accepted scan shows its code. A direct scan never reaches Odoo's own
 barcode listener, so a scanned command code can't save or discard a form.
 

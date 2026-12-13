@@ -1,4 +1,4 @@
-import { Component, onWillStart, proxy, usePlugin } from "@odoo/owl";
+import { Component, onWillDestroy, onWillStart, proxy, usePlugin } from "@odoo/owl";
 import { isMobileOS } from "@web/core/browser/feature_detection";
 import { Dropdown } from "@web/core/dropdown/dropdown";
 import { _t } from "@web/core/l10n/translation";
@@ -40,7 +40,8 @@ class ScannerPanel extends Component {
         this.orm = usePlugin(ORM);
         this.hasWebHid = canUseDirectScanner();
         this.mode = this.isConnected ? "keyboard" : "direct";
-        this.state = proxy({ guides: [], chosenId: null });
+        this.state = proxy({ guides: [], chosenId: null, test: null });
+        onWillDestroy(() => this.stopTest?.());
         onWillStart(async () => {
             if (!this.hasWebHid) {
                 return;
@@ -101,6 +102,41 @@ class ScannerPanel extends Component {
 
     remember(id) {
         localStorage.setItem(CHOSEN_MODEL_KEY, String(id));
+    }
+
+    async testScan() {
+        this.stopTest?.();
+        const { result, stop } = this.scanner.startTestScan();
+        this.stopTest = stop;
+        this.state.test = { isWaiting: true, message: _t("Scan any barcode now.") };
+        const outcome = await result;
+        if (this.stopTest !== stop) {
+            return;
+        }
+        this.stopTest = null;
+        this.state.test =
+            outcome.status === "cancelled"
+                ? null
+                : {
+                      isWaiting: false,
+                      isGood: outcome.status === "arrived",
+                      message: this.testResult(outcome),
+                  };
+    }
+
+    testResult({ status, scan }) {
+        if (status === "timedOut") {
+            return _t(
+                "Nothing arrived in 10 seconds. If the scanner beeped, it's typing like a keyboard. Print its setup card, scan the codes under Send scans straight to Odoo, then test again."
+            );
+        }
+        if (status === "refused") {
+            return this.scanner.refusalMessage(scan);
+        }
+        return _t(
+            "%s arrived straight to Odoo. The scanner is connected and in the right mode.",
+            scan.code
+        );
     }
 
     timeOf(scan) {

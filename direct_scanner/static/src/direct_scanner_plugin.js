@@ -20,6 +20,7 @@ const { DateTime } = luxon;
 
 const HONEYWELL = 0x0c2e;
 const RECENT_SCAN_COUNT = 10;
+export const TEST_SCAN_WAIT_MS = 10000;
 const HONEYWELL_OUTPUT_REPORT = 254;
 const HONEYWELL_HID_POS = 1;
 
@@ -101,6 +102,8 @@ export class DirectScannerPlugin extends Plugin {
     currentScan = null;
     /** @private */
     nextScanId = 1;
+    /** @private */
+    testScan = null;
 
     setup() {
         if (!canUseDirectScanner()) {
@@ -202,6 +205,9 @@ export class DirectScannerPlugin extends Plugin {
         }
         this.drop(connection);
         this.scanners.set(this.scanners().filter((scanner) => scanner !== device));
+        if (!this.scanners().length) {
+            this.testScan?.finish({ status: "cancelled" });
+        }
         this.notification.add(_t("Scanner disconnected."), { type: "warning" });
     }
 
@@ -230,6 +236,10 @@ export class DirectScannerPlugin extends Plugin {
     /** @private */
     async onReport({ assembler }, data, timeStamp) {
         const scan = assembler.add(data, this.refusal, timeStamp);
+        if (scan && this.testScan && scan.refused !== REFUSED.busy) {
+            this.takeTestScan(scan);
+            return;
+        }
         if (scan?.code) {
             await this.whileBusy(() => this.accept(scan.code));
             return;
@@ -238,10 +248,46 @@ export class DirectScannerPlugin extends Plugin {
             return;
         }
         const message = REFUSAL_MESSAGES[scan.refused];
-        this.remember("", message || IGNORED_IN_BACKGROUND);
+        this.remember("", this.refusalMessage(scan));
         if (message && document.hasFocus()) {
             this.notification.add(message, { type: "warning" });
         }
+    }
+
+    /**
+     * @returns {{ result: Promise<{ status: "arrived" | "refused" | "timedOut" | "cancelled", scan?: object }>, stop: () => void }}
+     */
+    startTestScan() {
+        this.testScan?.finish({ status: "cancelled" });
+        this.interruptScans(REFUSED.busy);
+        const { promise, resolve } = Promise.withResolvers();
+        const test = {
+            finish: (result) => {
+                if (this.testScan !== test) {
+                    return;
+                }
+                clearTimeout(timer);
+                this.testScan = null;
+                this.interruptScans(REFUSED.busy);
+                resolve(result);
+            },
+        };
+        const timer = setTimeout(() => test.finish({ status: "timedOut" }), TEST_SCAN_WAIT_MS);
+        this.testScan = test;
+        return { result: promise, stop: () => test.finish({ status: "cancelled" }) };
+    }
+
+    /** @private */
+    takeTestScan(scan) {
+        const outcome = scan.code
+            ? _t("Test scan: arrived straight to Odoo.")
+            : this.refusalMessage(scan);
+        this.remember(scan.code || "", outcome);
+        this.testScan.finish({ status: scan.code ? "arrived" : "refused", scan });
+    }
+
+    refusalMessage({ refused }) {
+        return REFUSAL_MESSAGES[refused] || IGNORED_IN_BACKGROUND;
     }
 
     /** @private */

@@ -38,6 +38,10 @@ and product ID, and the panel shows the codes that make it type like a keyboard
 again. Each browser remembers the model chosen last, so the panel opens on it
 next time.
 
+With a scanner connected, **Test scan** waits up to 10 seconds for one scan and
+says whether it arrived straight to Odoo. The test scan isn't used anywhere.
+If nothing arrives, the scanner is probably typing like a keyboard.
+
 **Print setup card** in the panel prints the chosen model's codes for both
 modes, to keep at the desk. Administrators print it from the model under
 **Scanner Models**, from the **Print** menu. An open panel keeps its codes until it's closed, so the list

@@ -20,6 +20,7 @@ const { DateTime } = luxon;
 
 const HONEYWELL = 0x0c2e;
 const RECENT_SCAN_COUNT = 10;
+export const TEST_SCAN_WAIT_MS = 10000;
 const HONEYWELL_OUTPUT_REPORT = 254;
 const HONEYWELL_HID_POS = 1;
 
@@ -101,6 +102,8 @@ export class DirectScannerPlugin extends Plugin {
     currentScan = null;
     /** @private */
     nextScanId = 1;
+    /** @private */
+    finishTest = null;
 
     setup() {
         if (!canUseDirectScanner()) {
@@ -230,6 +233,10 @@ export class DirectScannerPlugin extends Plugin {
     /** @private */
     async onReport({ assembler }, data, timeStamp) {
         const scan = assembler.add(data, this.refusal, timeStamp);
+        if (scan && this.finishTest) {
+            this.takeTestScan(scan);
+            return;
+        }
         if (scan?.code) {
             await this.whileBusy(() => this.accept(scan.code));
             return;
@@ -238,10 +245,42 @@ export class DirectScannerPlugin extends Plugin {
             return;
         }
         const message = REFUSAL_MESSAGES[scan.refused];
-        this.remember("", message || IGNORED_IN_BACKGROUND);
+        this.remember("", this.refusalMessage(scan));
         if (message && document.hasFocus()) {
             this.notification.add(message, { type: "warning" });
         }
+    }
+
+    /**
+     * @returns {Promise<{ code?: string, refused?: string } | null>}
+     */
+    waitForTestScan() {
+        this.stopTestScan();
+        const { promise, resolve } = Promise.withResolvers();
+        const timer = setTimeout(() => this.finishTest?.(null), TEST_SCAN_WAIT_MS);
+        this.finishTest = (scan) => {
+            clearTimeout(timer);
+            this.finishTest = null;
+            resolve(scan);
+        };
+        return promise;
+    }
+
+    stopTestScan() {
+        this.finishTest?.(null);
+    }
+
+    /** @private */
+    takeTestScan(scan) {
+        const outcome = scan.code
+            ? _t("Test scan: arrived straight to Odoo.")
+            : this.refusalMessage(scan);
+        this.remember(scan.code || "", outcome);
+        this.finishTest(scan);
+    }
+
+    refusalMessage({ refused }) {
+        return REFUSAL_MESSAGES[refused] || IGNORED_IN_BACKGROUND;
     }
 
     /** @private */

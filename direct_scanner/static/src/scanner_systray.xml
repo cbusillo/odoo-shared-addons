@@ -37,6 +37,13 @@
                 </figure>
             </t>
             <button t-if="!this.isConnected" class="btn btn-primary w-100" t-on-click="() => this.scanner.connect()">Connect scanner</button>
+            <t t-else="">
+                <button class="o_direct_scanner_test btn btn-secondary w-100" t-att-disabled="this.state.test?.isWaiting"
+                        t-on-click="() => this.testScan()">Test scan</button>
+                <div t-if="this.state.test" class="o_direct_scanner_test_result mt-2"
+                     t-att-class="{ 'text-success': this.state.test.isGood, 'text-danger': this.state.test.isGood === false }"
+                     t-out="this.state.test.message"/>
+            </t>
             <a t-if="this.chosenGuide" class="o_direct_scanner_card btn btn-link w-100 mt-1" target="_blank"
                t-att-href="`/report/pdf/direct_scanner.setup_card/${this.chosenGuide.id}`">Print setup card</a>
             <div t-if="this.scanner.recentScans().length" class="o_direct_scanner_recent border-top mt-3 pt-2">

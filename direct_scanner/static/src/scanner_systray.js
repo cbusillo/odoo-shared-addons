@@ -1,4 +1,4 @@
-import { Component, onWillStart, proxy, usePlugin } from "@odoo/owl";
+import { Component, onWillDestroy, onWillStart, proxy, usePlugin } from "@odoo/owl";
 import { isMobileOS } from "@web/core/browser/feature_detection";
 import { Dropdown } from "@web/core/dropdown/dropdown";
 import { _t } from "@web/core/l10n/translation";
@@ -40,7 +40,8 @@ class ScannerPanel extends Component {
         this.orm = usePlugin(ORM);
         this.hasWebHid = canUseDirectScanner();
         this.mode = this.isConnected ? "keyboard" : "direct";
-        this.state = proxy({ guides: [], chosenId: null });
+        this.state = proxy({ guides: [], chosenId: null, test: null });
+        onWillDestroy(() => this.scanner.stopTestScan());
         onWillStart(async () => {
             if (!this.hasWebHid) {
                 return;
@@ -101,6 +102,31 @@ class ScannerPanel extends Component {
 
     remember(id) {
         localStorage.setItem(CHOSEN_MODEL_KEY, String(id));
+    }
+
+    async testScan() {
+        this.state.test = { isWaiting: true, message: _t("Scan any barcode now.") };
+        const scan = await this.scanner.waitForTestScan();
+        this.state.test = {
+            isWaiting: false,
+            isGood: Boolean(scan?.code),
+            message: this.testResult(scan),
+        };
+    }
+
+    testResult(scan) {
+        if (!scan) {
+            return _t(
+                "Nothing arrived in 10 seconds. If the scanner beeped, it's typing like a keyboard: scan its setup codes, then test again."
+            );
+        }
+        if (!scan.code) {
+            return this.scanner.refusalMessage(scan);
+        }
+        return _t(
+            "%s arrived straight to Odoo. The scanner is connected and in the right mode.",
+            scan.code
+        );
     }
 
     timeOf(scan) {

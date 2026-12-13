@@ -1,6 +1,14 @@
 import { Component, signal, xml } from "@odoo/owl";
-import { animationFrame, beforeEach, expect, queryAll, queryAllTexts, test } from "@odoo/hoot";
-import { useDirectScan } from "@direct_scanner/direct_scanner_plugin";
+import {
+    advanceTime,
+    animationFrame,
+    beforeEach,
+    expect,
+    queryAll,
+    queryAllTexts,
+    test,
+} from "@odoo/hoot";
+import { TEST_SCAN_WAIT_MS, useDirectScan } from "@direct_scanner/direct_scanner_plugin";
 import {
     contains,
     getService,
@@ -492,4 +500,32 @@ test("a lookup that fails is listed as failed, not left checking", async () => {
     await contains(BUTTON).click();
     expect(recentOutcomes()).toEqual(["Something went wrong. Scan again."]);
     expect.verifyErrors(["Offline"]);
+});
+
+const TEST_RESULT = `${PANEL} .o_direct_scanner_test_result`;
+
+test("a test scan confirms the scanner sends straight to Odoo, and isn't used anywhere", async () => {
+    answerWith(SHELF);
+    const { scanner } = await openOdoo();
+    await contains(BUTTON).click();
+    await contains(`${PANEL} .o_direct_scanner_test`).click();
+    expect(`${PANEL} .o_direct_scanner_test`).toHaveAttribute("disabled");
+    await scanAndSettle(scanner, "ANY CODE");
+    expect(TEST_RESULT).toHaveText(/ANY CODE arrived straight to Odoo/);
+    expect(TEST_RESULT).toHaveClass("text-success");
+    expect(recentOutcomes()).toEqual(["Test scan: arrived straight to Odoo."]);
+    expect(".o_notification").toHaveCount(0);
+    expect.verifySteps([]);
+    await scanAndSettle(scanner, "1G07C02");
+    expect.verifySteps(["1G07C02"]);
+});
+
+test("a test scan with nothing arriving says what to check", async () => {
+    await openOdoo();
+    await contains(BUTTON).click();
+    await contains(`${PANEL} .o_direct_scanner_test`).click();
+    await advanceTime(TEST_SCAN_WAIT_MS);
+    await animationFrame();
+    expect(TEST_RESULT).toHaveText(/Nothing arrived/);
+    expect(TEST_RESULT).toHaveClass("text-danger");
 });

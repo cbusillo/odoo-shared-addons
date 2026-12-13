@@ -1,0 +1,54 @@
+<odoo>
+    <record id="direct_scanner_model_view_list" model="ir.ui.view">
+        <field name="name">direct.scanner.model.list</field>
+        <field name="model">direct.scanner.model</field>
+        <field name="arch" type="xml">
+            <list>
+                <field name="sequence" widget="handle"/>
+                <field name="name"/>
+                <field name="usb_vendor_id"/>
+                <field name="usb_product_id"/>
+                <field name="supports_hid_pos"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="direct_scanner_model_view_form" model="ir.ui.view">
+        <field name="name">direct.scanner.model.form</field>
+        <field name="model">direct.scanner.model</field>
+        <field name="arch" type="xml">
+            <form>
+                <sheet>
+                    <div class="oe_title">
+                        <label for="name"/>
+                        <h1><field name="name" placeholder="e.g. Honeywell Voyager 1472g"/></h1>
+                    </div>
+                    <group>
+                        <group>
+                            <field name="usb_vendor_id" placeholder="0c2e"/>
+                            <field name="usb_product_id"/>
+                        </group>
+                        <group>
+                            <field name="supports_hid_pos"/>
+                            <field name="guide_url" widget="url"/>
+                        </group>
+                    </group>
+                    <field name="setup_code_ids">
+                        <list editable="bottom">
+                            <field name="sequence" widget="handle"/>
+                            <field name="mode"/>
+                            <field name="name"/>
+                            <field name="value"/>
+                        </list>
+                    </field>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="direct_scanner_model_action" model="ir.actions.act_window">
+        <field name="name">Scanner Models</field>
+        <field name="res_model">direct.scanner.model</field>
+        <field name="view_mode">list,form</field>
+    </record>
+</odoo>

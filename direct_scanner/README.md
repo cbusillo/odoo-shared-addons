@@ -7,7 +7,9 @@ call "USB HID Bar Code Scanner". Nothing is typed into a field, and a scan made
 while another app is in front does nothing.
 
 It works in Chrome and Edge on a computer, including the installed Odoo app.
-Scanners in keyboard mode keep working everywhere as before.
+Safari and Firefox on a computer show a short hint instead: use Chrome or Edge
+for direct scanning; keyboard scanning still works. Scanners in keyboard mode
+keep working everywhere as before.
 
 ## Turn it on
 
@@ -15,33 +17,47 @@ The setting is off by default. While it's off, Odoo shows no scanner button and
 never asks the browser about devices. An administrator turns it on in
 **Settings > General Settings > Barcode Scanners**.
 
-In the same place, choose the company's **primary** scanner model and any
-**others** it uses. Each company has its own choice.
+In the same place, choose the company's **default** scanner model and any
+**others** it uses. Each company has its own choice. **Scanner Models** there
+lists every model; an administrator can add one without code.
 
 Then, once on each computer and browser profile:
 
 1. Click **Connect scanner** at the top right. The panel shows the setup codes
-   for the company's scanner. Scan them off the screen, in order.
+   for the company's default scanner. Scan them off the screen, in order. If
+   the scanner is another model, choose it in the list first: the company's
+   models come first, then every other model.
 2. Click **Connect scanner** in the panel and choose the scanner.
 
 The button changes to **Scanner connected**. Odoo reconnects by itself while
 the browser still allows that scanner. The browser may ask again after a swap,
 or after unplugging a scanner that reports no serial number.
 
-While a scanner is connected, the panel shows the codes that make it type like a
-keyboard again. An open panel keeps its codes until it's closed, so the list
+While a scanner is connected, Odoo picks its model from the scanner's USB vendor
+and product ID, and the panel shows the codes that make it type like a keyboard
+again. Each browser remembers the model chosen last, so the panel opens on it
+next time. An open panel keeps its codes until it's closed, so the list
 doesn't change between one code and the next.
 
 ## Scanner models
 
-`data/scanner_models.xml` holds the models and their codes. Copy each code from
-the maker's guide, decode the guide's own barcode to check it, and keep one
-barcode per step. Every code is drawn as Code 128 with a leading FNC3, the mark
-that tells a scanner to program itself.
+Each model is a record with its name, USB vendor and product ID, whether it has
+a HID POS mode, its setup codes and a sequence for its place in lists. The
+models that ship with the addon are in `data/scanner_models.xml`; a database can
+add its own under **Scanner Models**.
 
-| Model | Straight to Odoo | Like a keyboard |
-| --- | --- | --- |
-| Honeywell Voyager 1472g ([guide](https://www.posnet.com.pl/files/products_download/385/vg147x-ug1.pdf), pages 14, 15, 78 and 79) | USB HID Bar Code Scanner, then Presentation Mode | USB Keyboard (PC), then Manual Trigger - Normal |
+- **USB IDs** are four hexadecimal digits, as the scanner reports them in HID
+  POS mode. A model with a vendor ID and no product ID matches every scanner
+  from that maker, after any exact match.
+- **A model without HID POS** shows no setup codes. It types like a keyboard and
+  works in any field.
+- **Setup codes** come from the maker's guide. Decode the guide's own barcode to
+  check each one, and keep one barcode per step. Every code is drawn as Code 128
+  with a leading FNC3, the mark that tells a scanner to program itself.
+
+| Model | USB IDs | Straight to Odoo | Like a keyboard |
+| --- | --- | --- | --- |
+| Honeywell Voyager 1472g ([guide](https://www.posnet.com.pl/files/products_download/385/vg147x-ug1.pdf), pages 14, 15, 78 and 79) | Honeywell's vendor ID `0c2e`; Honeywell doesn't publish the product ID | USB HID Bar Code Scanner, then Presentation Mode | USB Keyboard (PC), then Manual Trigger - Normal |
 
 ## What happens to a scan
 

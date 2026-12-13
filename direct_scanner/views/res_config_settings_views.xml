@@ -11,16 +11,17 @@
                         <field name="direct_scanner_enabled"/>
                     </setting>
                     <setting id="direct_scanner_models" string="Scanner Models" company_dependent="1"
-                             help="Staff get the setup codes for these scanners from the scanner button."
+                             help="The scanner button lists these first, the default on top, and shows their setup codes."
                              invisible="not direct_scanner_enabled">
                         <div class="row mt-2">
-                            <label for="direct_scanner_model_id" string="Primary" class="col-3"/>
+                            <label for="direct_scanner_model_id" string="Default" class="col-3"/>
                             <field name="direct_scanner_model_id" options="{'no_create': True}"/>
                         </div>
                         <div class="row">
                             <label for="direct_scanner_other_model_ids" string="Others" class="col-3"/>
                             <field name="direct_scanner_other_model_ids" widget="many2many_tags" options="{'no_create': True}"/>
                         </div>
+                        <button name="%(direct_scanner_model_action)d" type="action" string="Scanner Models" class="btn-link" icon="oi-arrow-right"/>
                     </setting>
                 </block>
             </xpath>

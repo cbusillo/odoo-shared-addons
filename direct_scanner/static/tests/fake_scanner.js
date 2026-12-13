@@ -38,6 +38,7 @@ export function usbStandardReport(text) {
 
 export class FakeScanner extends EventTarget {
     vendorId = 0x0c2e;
+    productId = 0x1234;
     productName = "Voyager 1472g";
     opened = false;
     collections = [{ usagePage: 0x8c, usage: 2, inputReports: [HONEYWELL_REPORT], children: [] }];
@@ -87,10 +88,10 @@ class FakeHid extends EventTarget {
     }
 }
 
-export function useFakeHid({ allowed = [], choices = [], enabled = true } = {}) {
+export function useFakeHid({ allowed = [], choices = [], enabled = true, hasWebHid = true } = {}) {
     const hid = Object.assign(new FakeHid(), { allowed, choices });
     const focus = { inOdoo: true };
-    patchWithCleanup(navigator, { hid });
+    patchWithCleanup(navigator, { hid: hasWebHid ? hid : undefined });
     patchWithCleanup(document, { hasFocus: () => focus.inOdoo });
     patchWithCleanup(session, { direct_scanner_enabled: enabled });
     return { hid, focus };

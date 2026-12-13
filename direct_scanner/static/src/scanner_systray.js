@@ -1,10 +1,34 @@
 import { Component, onWillStart, proxy, usePlugin } from "@odoo/owl";
+import { isMobileOS } from "@web/core/browser/feature_detection";
 import { Dropdown } from "@web/core/dropdown/dropdown";
 import { _t } from "@web/core/l10n/translation";
 import { ORM } from "@web/core/orm_plugin";
 import { registry } from "@web/core/registry";
 import { UIPlugin } from "@web/core/ui/ui_plugin";
+import { session } from "@web/session";
 import { DirectScannerPlugin, canUseDirectScanner } from "./direct_scanner_plugin";
+
+const CHOSEN_MODEL_KEY = "direct_scanner.model_id";
+
+function isMadeBy(guide, device) {
+    return (
+        guide.supports_hid_pos &&
+        guide.usb_vendor_id !== null &&
+        guide.usb_vendor_id === device.vendorId
+    );
+}
+
+function recognizesExactly(guide, device) {
+    return isMadeBy(guide, device) && guide.usb_product_id === device.productId;
+}
+
+function recognizesMaker(guide, device) {
+    return isMadeBy(guide, device) && guide.usb_product_id === null;
+}
+
+function canShowBrowserHint() {
+    return Boolean(session.direct_scanner_enabled) && !isMobileOS();
+}
 
 class ScannerPanel extends Component {
     static template = "direct_scanner.ScannerPanel";
@@ -12,11 +36,16 @@ class ScannerPanel extends Component {
     setup() {
         this.scanner = usePlugin(DirectScannerPlugin);
         this.orm = usePlugin(ORM);
+        this.hasWebHid = canUseDirectScanner();
         this.mode = this.isConnected ? "keyboard" : "direct";
         this.state = proxy({ guides: [], chosenId: null });
         onWillStart(async () => {
+            if (!this.hasWebHid) {
+                return;
+            }
             this.state.guides = await this.orm.call("direct.scanner", "setup_guides", []);
-            this.state.chosenId = this.state.guides[0]?.id;
+            this.state.chosenId =
+                this.detectedId() ?? this.rememberedId() ?? this.state.guides[0]?.id;
         });
     }
 
@@ -32,13 +61,49 @@ class ScannerPanel extends Component {
         return _t("Connected: %s", names.filter(Boolean).join(", ") || _t("scanner"));
     }
 
+    get companyGuides() {
+        return this.state.guides.filter((guide) => guide.is_company_model);
+    }
+
+    get otherGuides() {
+        return this.state.guides.filter((guide) => !guide.is_company_model);
+    }
+
+    get chosenGuide() {
+        return this.state.guides.find(({ id }) => id === this.state.chosenId);
+    }
+
+    get typesLikeKeyboard() {
+        return this.chosenGuide?.supports_hid_pos === false;
+    }
+
     get steps() {
-        const guide = this.state.guides.find(({ id }) => id === this.state.chosenId);
-        return guide?.[this.mode] || [];
+        return this.chosenGuide?.[this.mode] || [];
+    }
+
+    detectedId() {
+        const devices = this.scanner.scanners();
+        const findGuide = (recognizes) =>
+            this.state.guides.find((guide) => devices.some((device) => recognizes(guide, device)));
+        const guide = findGuide(recognizesExactly) || findGuide(recognizesMaker);
+        if (guide) {
+            this.remember(guide.id);
+        }
+        return guide?.id;
+    }
+
+    rememberedId() {
+        const id = Number(localStorage.getItem(CHOSEN_MODEL_KEY));
+        return this.state.guides.some((guide) => guide.id === id) ? id : undefined;
+    }
+
+    remember(id) {
+        localStorage.setItem(CHOSEN_MODEL_KEY, String(id));
     }
 
     chooseModel(event) {
         this.state.chosenId = Number(event.target.value);
+        this.remember(this.state.chosenId);
     }
 
     get intro() {
@@ -62,14 +127,18 @@ export class ScannerSystray extends Component {
     }
 
     get label() {
+        if (!canUseDirectScanner()) {
+            return _t("Scanner");
+        }
         return this.isConnected ? _t("Scanner connected") : _t("Connect scanner");
     }
 }
 
-registry
-    .category("systray")
-    .add(
-        "direct_scanner.status",
-        { Component: ScannerSystray, isDisplayed: canUseDirectScanner },
-        { sequence: 30 }
-    );
+registry.category("systray").add(
+    "direct_scanner.status",
+    {
+        Component: ScannerSystray,
+        isDisplayed: () => canUseDirectScanner() || canShowBrowserHint(),
+    },
+    { sequence: 30 },
+);

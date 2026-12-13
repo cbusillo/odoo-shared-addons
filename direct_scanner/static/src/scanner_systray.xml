@@ -36,8 +36,8 @@
                     <img class="o_direct_scanner_code" t-att-src="step.image" t-att-alt="step.name"/>
                 </figure>
             </t>
-            <button t-if="!this.isConnected" class="btn btn-primary w-100" t-on-click="() => this.scanner.connect()">Connect scanner</button>
-            <t t-else="">
+            <button t-if="this.mode === 'direct'" class="btn btn-primary w-100" t-on-click="() => this.scanner.connect()">Connect scanner</button>
+            <t t-if="this.isConnected">
                 <button class="o_direct_scanner_test btn btn-secondary w-100" t-att-disabled="this.state.test?.isWaiting"
                         t-on-click="() => this.testScan()">Test scan</button>
                 <div t-if="this.state.test" class="o_direct_scanner_test_result mt-2"

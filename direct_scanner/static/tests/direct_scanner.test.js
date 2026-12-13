@@ -2,6 +2,7 @@ import { Component, signal, xml } from "@odoo/owl";
 import {
     advanceTime,
     animationFrame,
+    press,
     beforeEach,
     expect,
     queryAll,
@@ -21,6 +22,7 @@ import { Dialog } from "@web/core/dialog/dialog";
 import { ConfirmationDialog } from "@web/core/confirmation_dialog/confirmation_dialog";
 import { WebClient } from "@web/webclient/webclient";
 import { ScanFeedback } from "@direct_scanner/scan_feedback";
+import { NO_SWITCH_OFFER_KEY } from "@direct_scanner/scanner_systray";
 import { FakeScanner, honeywellReport, useFakeHid } from "./fake_scanner";
 
 const BUTTON = ".o_menu_systray .o_direct_scanner";
@@ -42,6 +44,7 @@ const GUIDE = {
 
 beforeEach(() => {
     localStorage.removeItem("direct_scanner.model_id");
+    localStorage.removeItem(NO_SWITCH_OFFER_KEY);
     onRpc("direct.scanner", "setup_guides", () => []);
 });
 
@@ -672,4 +675,76 @@ test("a good result is one high beep and an error two low ones, and blocked audi
     feedback.play("error");
     expect(FakeAudio.played).toEqual([]);
     expect(feedback.audio.state).toBe("running");
+});
+
+const SWITCH_OFFER = ".o_notification:contains(Switch the scanner?)";
+
+async function typeCode(text, gapMs = 0) {
+    for (const key of [...text, "Enter"]) {
+        await press(key);
+        await advanceTime(gapMs);
+    }
+    await animationFrame();
+}
+
+test.tags("desktop");
+test("a code typed at scanner speed offers the switch once, and shows the codes", async () => {
+    onRpc("direct.scanner", "setup_guides", () => [GUIDE]);
+    await openOdoo({ allowed: [] });
+    const note = document.createElement("input");
+    document.body.append(note);
+    note.focus();
+    await typeCode("1g07c02");
+    expect(note).toHaveValue("1g07c02");
+    expect(SWITCH_OFFER).toHaveCount(1);
+    await typeCode("1g07c03");
+    expect(SWITCH_OFFER).toHaveCount(1);
+    await contains(".o_notification_buttons button:contains(Show the codes)").click();
+    expect(queryAllTexts(".o_dialog figcaption")).toEqual([
+        "1. HID POS mode",
+        "2. Presentation Mode",
+    ]);
+    note.remove();
+});
+
+test.tags("desktop");
+test("the offer comes once a page, even after Not now", async () => {
+    await openOdoo({ allowed: [] });
+    await typeCode("1g07c02");
+    await contains(".o_notification_buttons button:contains(Not now)").click();
+    await typeCode("1g07c03");
+    expect(SWITCH_OFFER).toHaveCount(0);
+});
+
+test("a computer told not to ask is never offered the switch", async () => {
+    localStorage.setItem(NO_SWITCH_OFFER_KEY, "1");
+    await openOdoo({ allowed: [] });
+    await typeCode("1g07c02");
+    expect(SWITCH_OFFER).toHaveCount(0);
+});
+
+test.tags("desktop");
+test("Don't ask on this computer is remembered", async () => {
+    await openOdoo({ allowed: [] });
+    await typeCode("1g07c02");
+    await contains(`.o_notification_buttons button:contains("Don't ask")`).click();
+    expect(localStorage.getItem(NO_SWITCH_OFFER_KEY)).toBe("1");
+    expect(SWITCH_OFFER).toHaveCount(0);
+});
+
+test.tags("desktop");
+test("with one scanner connected, the codes offer a second one its own model and Connect", async () => {
+    const scanner = new FakeScanner();
+    onRpc("direct.scanner", "setup_guides", () => [
+        guide(1, "Connected", { usb_vendor_id: scanner.vendorId }),
+        guide(2, "Typing"),
+    ]);
+    useFakeHid({ allowed: [scanner] });
+    await mountWithCleanup(WebClient);
+    await animationFrame();
+    localStorage.setItem("direct_scanner.model_id", "2");
+    await typeCode("1g07c02");
+    await contains(".o_notification_buttons button:contains(Show the codes)").click();
+    expect(queryAllTexts(".o_dialog figcaption")).toEqual(["1. Typing mode"]);
+    expect(".o_dialog button:contains(Connect scanner)").toHaveCount(1);
 });

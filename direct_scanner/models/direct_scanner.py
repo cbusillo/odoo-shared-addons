@@ -60,5 +60,9 @@ class DirectScanner(models.AbstractModel):
     def setup_guides(self) -> list[dict]:
         self._check_staff()
         company = self.env.company
-        scanner_models = company.direct_scanner_model_id | company.direct_scanner_other_model_ids
-        return [model._setup_steps() for model in scanner_models]
+        company_models = company.direct_scanner_model_id | company.direct_scanner_other_model_ids.sorted()
+        other_models = self.env["direct.scanner.model"].search([("id", "not in", company_models.ids)])
+        return [
+            {**scanner_model._setup_steps(), "is_company_model": scanner_model in company_models}
+            for scanner_model in company_models | other_models
+        ]

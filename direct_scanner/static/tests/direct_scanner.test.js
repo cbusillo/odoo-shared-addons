@@ -22,6 +22,10 @@ const PANEL = ".o_direct_scanner_panel";
 const GUIDE = {
     id: 1,
     name: "Voyager",
+    is_company_model: true,
+    usb_vendor_id: null,
+    usb_product_id: null,
+    supports_hid_pos: true,
     direct: [
         { name: "HID POS mode", image: "data:," },
         { name: "Presentation Mode", image: "data:," },
@@ -134,6 +138,74 @@ test("a company with two scanner models chooses whose codes to show", async () =
     expect(`${PANEL} figure`).toHaveCount(2);
     await contains(`${PANEL} select`).select("2");
     expect(queryAllTexts(`${PANEL} figcaption`)).toEqual(["1. Other mode"]);
+});
+
+function guide(id, name, values = {}) {
+    return { ...GUIDE, id, name, direct: [{ name: `${name} mode`, image: "data:," }], ...values };
+}
+
+const chosenSteps = () => queryAllTexts(`${PANEL} figcaption`);
+
+test("the company's models come first, and every other model follows for an unknown scanner", async () => {
+    onRpc("direct.scanner", "setup_guides", () => [
+        guide(1, "Default"),
+        guide(2, "Second"),
+        guide(3, "Elsewhere", { is_company_model: false }),
+    ]);
+    await openOdoo({ allowed: [] });
+    await contains(BUTTON).click();
+    expect(chosenSteps()).toEqual(["1. Default mode"]);
+    expect(queryAllTexts(`${PANEL} select > option`)).toEqual(["Default", "Second"]);
+    expect(queryAllTexts(`${PANEL} optgroup option`)).toEqual(["Elsewhere"]);
+});
+
+test("a connected scanner picks its own model by USB ID, before a maker-wide match", async () => {
+    const scanner = new FakeScanner();
+    onRpc("direct.scanner", "setup_guides", () => [
+        guide(1, "Default"),
+        guide(2, "Same maker", { usb_vendor_id: scanner.vendorId }),
+        guide(3, "Exact", {
+            is_company_model: false,
+            usb_vendor_id: scanner.vendorId,
+            usb_product_id: scanner.productId,
+            keyboard: [{ name: "Exact keyboard", image: "data:," }],
+        }),
+    ]);
+    useFakeHid({ allowed: [scanner] });
+    await mountWithCleanup(WebClient);
+    await animationFrame();
+    await contains(BUTTON).click();
+    expect(chosenSteps()).toEqual(["1. Exact keyboard"]);
+});
+
+test("each browser remembers the model chosen last", async () => {
+    onRpc("direct.scanner", "setup_guides", () => [guide(1, "Default"), guide(2, "Second")]);
+    await openOdoo({ allowed: [] });
+    await contains(BUTTON).click();
+    await contains(`${PANEL} select`).select("2");
+    await contains(BUTTON).click();
+    await contains(BUTTON).click();
+    expect(chosenSteps()).toEqual(["1. Second mode"]);
+    expect(localStorage.getItem("direct_scanner.model_id")).toBe("2");
+});
+
+test("a model without HID POS shows no codes, because it types like a keyboard", async () => {
+    onRpc("direct.scanner", "setup_guides", () => [guide(1, "Typer", { supports_hid_pos: false })]);
+    await openOdoo({ allowed: [] });
+    await contains(BUTTON).click();
+    expect(`${PANEL} figure`).toHaveCount(0);
+    expect(PANEL).toHaveText(/types like a keyboard/);
+});
+
+test("a browser without WebHID shows a hint, and never asks for scanner codes", async () => {
+    onRpc("direct.scanner", "setup_guides", () => expect.step("setup_guides"));
+    useFakeHid({ hasWebHid: false });
+    await mountWithCleanup(WebClient);
+    await animationFrame();
+    await contains(BUTTON).click();
+    expect(PANEL).toHaveText(/Use Chrome or Edge/);
+    expect(`${PANEL} button`).toHaveCount(0);
+    expect.verifySteps([]);
 });
 
 test("the code's own record is the main choice, and related documents follow it", async () => {

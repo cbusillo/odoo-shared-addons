@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 from lxml import etree
 from odoo.addons.direct_scanner.models.direct_scanner import ScanMatch
-from odoo.exceptions import AccessError
+from odoo.exceptions import AccessError, ValidationError
 from odoo.tests import HttpCase, new_test_user, tagged
 from reportlab.graphics.barcode.code128 import _patterns
 
@@ -50,16 +50,33 @@ class TestDirectScanner(HttpCase):
             with self.assertRaises(AccessError):
                 scanner.with_user(self.portal).find("1G07C02")
 
-    def test_setup_guides_list_the_scanners_of_the_company_with_the_primary_first(self) -> None:
-        primary, other, unused = self.env["direct.scanner.model"].create([{"name": name} for name in ("Z", "A", "B")])
-        self.env["direct.scanner.setup.code"].create(
-            [{"model_id": primary.id, "mode": mode, "name": mode, "value": "PAP."} for mode in ("direct", "keyboard")]
+    def test_setup_guides_list_the_company_scanners_first_with_the_default_on_top(self) -> None:
+        self.env["direct.scanner.model"].search([]).sequence = 1
+        default, other, unused, earlier = self.env["direct.scanner.model"].create(
+            [{"name": name, "sequence": sequence} for name, sequence in (("Z", 9), ("A", 9), ("B", 9), ("C", 0))]
         )
-        self.env.company.write({"direct_scanner_model_id": primary.id, "direct_scanner_other_model_ids": other.ids})
+        self.env["direct.scanner.setup.code"].create(
+            [{"model_id": default.id, "mode": mode, "name": mode, "value": "PAP."} for mode in ("direct", "keyboard")]
+        )
+        self.env.company.write({"direct_scanner_model_id": default.id, "direct_scanner_other_model_ids": (other | earlier).ids})
         guides = self.env["direct.scanner"].with_user(self.staff).setup_guides()
-        self.assertEqual([guide["id"] for guide in guides], [primary.id, other.id])
+        company_ids = [guide["id"] for guide in guides if guide["is_company_model"]]
+        self.assertEqual(company_ids, [default.id, earlier.id, other.id])
+        self.assertEqual([guide["id"] for guide in guides][: len(company_ids)], company_ids)
+        self.assertEqual([guide["id"] for guide in guides][-1], unused.id)
         self.assertEqual([step["name"] for step in guides[0]["direct"]], ["direct"])
         self.assertEqual([step["name"] for step in guides[0]["keyboard"]], ["keyboard"])
+
+    def test_scanner_models_give_the_browser_their_usb_ids_as_numbers(self) -> None:
+        scanner_model = self.env["direct.scanner.model"].create({"name": "Z", "usb_vendor_id": "0C2E", "usb_product_id": "1234"})
+        guide = scanner_model._setup_steps()
+        self.assertEqual((guide["usb_vendor_id"], guide["usb_product_id"]), (0x0C2E, 0x1234))
+        self.assertIsNone(self.env["direct.scanner.model"].create({"name": "Unknown"})._setup_steps()["usb_vendor_id"])
+
+    def test_usb_ids_are_four_hex_digits_and_a_product_needs_its_maker(self) -> None:
+        for values in ({"usb_vendor_id": "0x0c2e"}, {"usb_vendor_id": "c2e"}, {"usb_product_id": "1234"}):
+            with self.subTest(values=values), self.assertRaises(ValidationError):
+                self.env["direct.scanner.model"].create({"name": "Z", **values})
 
     def test_every_setup_code_is_drawn_as_a_programming_barcode(self) -> None:
         codes = self.env["direct.scanner.setup.code"].search([])

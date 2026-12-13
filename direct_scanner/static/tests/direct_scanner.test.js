@@ -32,6 +32,7 @@ const GUIDE = {
 };
 
 beforeEach(() => {
+    localStorage.removeItem("direct_scanner.model_id");
     onRpc("direct.scanner", "setup_guides", () => []);
 });
 

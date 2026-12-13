@@ -23,6 +23,7 @@ export class ScanFeedback {
         const { classList } = document.body;
         clearTimeout(this.flashTimer);
         classList.remove("o_direct_scanner_flash_good", "o_direct_scanner_flash_error");
+        void document.body.offsetWidth;
         classList.add(`o_direct_scanner_flash_${kind}`);
         this.flashTimer = setTimeout(
             () => classList.remove(`o_direct_scanner_flash_${kind}`),
@@ -35,6 +36,10 @@ export class ScanFeedback {
             this.audio ||= new AudioContext();
         } catch (error) {
             console.debug("This browser can't play scan sounds", error);
+            return;
+        }
+        if (this.audio.state !== "running") {
+            this.audio.resume();
             return;
         }
         let startsAt = this.audio.currentTime;

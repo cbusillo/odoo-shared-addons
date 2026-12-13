@@ -16,7 +16,7 @@ export const REFUSED = {
 
 /**
  * @typedef {{ reportId: number, size: number, hasLength: boolean, textStart: number, textSize: number, continuedBit: number | null }} ScanLayout
- * @typedef {{ reportId: number, size: number, bits: { good?: number, error?: number } }} BeepLayout
+ * @typedef {{ good: { reportId: number, size: number, bit: number } | null, error: { reportId: number, size: number, bit: number } | null }} BeepLayout
  */
 
 function scannerUsage(id) {
@@ -65,30 +65,20 @@ function reportSize(report) {
     return Math.ceil(bits / 8);
 }
 
-/** @returns {BeepLayout | null} */
-function readBeepLayout(report) {
-    const bits = {};
-    for (const [kind, usage] of Object.entries(BEEPS)) {
-        const field = findField(report, usage);
-        if (field) {
-            bits[kind] = field.bit;
-        }
-    }
-    return Object.keys(bits).length
-        ? { reportId: report.reportId, size: reportSize(report), bits }
-        : null;
+function isSettableBit(field) {
+    const { item, count } = field;
+    return item.reportSize === 1 && count > 0 && !item.isArray && !item.isConstant;
 }
 
-/** @returns {BeepLayout | null} */
-export function findBeepLayout(collections) {
+function findBeep(collections, usage) {
     for (const collection of collections) {
         for (const report of collection.outputReports || []) {
-            const layout = readBeepLayout(report);
-            if (layout) {
-                return layout;
+            const field = findField(report, usage);
+            if (field && isSettableBit(field)) {
+                return { reportId: report.reportId, size: reportSize(report), bit: field.bit };
             }
         }
-        const nested = findBeepLayout(collection.children || []);
+        const nested = findBeep(collection.children || [], usage);
         if (nested) {
             return nested;
         }
@@ -96,17 +86,19 @@ export function findBeepLayout(collections) {
     return null;
 }
 
+/** @returns {BeepLayout} */
+export function findBeepLayout(collections) {
+    return Object.fromEntries(
+        Object.entries(BEEPS).map(([kind, usage]) => [kind, findBeep(collections, usage)])
+    );
+}
+
 /**
- * @param {BeepLayout} layout
- * @param {"good" | "error"} kind
- * @returns {Uint8Array | null}
+ * @param {{ reportId: number, size: number, bit: number }} beep
+ * @returns {Uint8Array}
  */
-export function beepReport(layout, kind) {
-    const bit = layout.bits[kind];
-    if (bit === undefined) {
-        return null;
-    }
-    const data = new Uint8Array(layout.size);
+export function beepReport({ size, bit }) {
+    const data = new Uint8Array(size);
     data[Math.floor(bit / 8)] = 1 << (bit % 8);
     return data;
 }
@@ -160,6 +152,7 @@ export class ScanAssembler {
     restart() {
         this.parts = [];
         this.refused = null;
+        this.hasReportedRefusal = false;
         this.lastPartAt = null;
     }
 
@@ -182,6 +175,7 @@ export class ScanAssembler {
         this.lastPartAt = now;
         if (data.byteLength < this.layout.size) {
             this.refused = REFUSED.unreadable;
+            this.hasReportedRefusal = true;
             return { refused: this.refused };
         }
         const text = readText(this.layout, data);
@@ -190,8 +184,11 @@ export class ScanAssembler {
         if (isContinued(this.layout, data)) {
             return null;
         }
-        const { parts, refused } = this;
+        const { parts, refused, hasReportedRefusal } = this;
         this.restart();
+        if (hasReportedRefusal) {
+            return null;
+        }
         return refused ? { refused } : readCode(parts);
     }
 }

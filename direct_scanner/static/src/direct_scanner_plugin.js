@@ -71,12 +71,12 @@ class ScannerConnection {
 
     /** @param {"good" | "error"} kind */
     async beep(kind) {
-        const data = this.beeps && beepReport(this.beeps, kind);
-        if (!data) {
+        const beep = this.beeps[kind];
+        if (!beep) {
             return;
         }
         try {
-            await this.device.sendReport(this.beeps.reportId, data);
+            await this.device.sendReport(beep.reportId, beepReport(beep));
         } catch (error) {
             console.debug("The scanner didn't take the beep", error);
         }
@@ -260,7 +260,8 @@ export class DirectScannerPlugin extends Plugin {
     /** @private */
     async onReport(connection, data, timeStamp) {
         const scan = connection.assembler.add(data, this.refusal, timeStamp);
-        if (scan && this.testScan && scan.refused !== REFUSED.busy) {
+        const isForTest = ![REFUSED.busy, REFUSED.background].includes(scan?.refused);
+        if (scan && this.testScan && isForTest) {
             this.takeTestScan(connection, scan);
             return;
         }
@@ -285,7 +286,10 @@ export class DirectScannerPlugin extends Plugin {
      */
     signal(scan, kind) {
         this.feedback.play(kind);
-        scan?.connection.beep(kind);
+        const connection = scan?.connection;
+        if (connection && this.connections.get(connection.device) === connection) {
+            connection.beep(kind);
+        }
     }
 
     /**

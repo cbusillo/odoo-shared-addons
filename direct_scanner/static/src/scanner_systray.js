@@ -63,8 +63,8 @@ class ScannerPanel extends Component {
                 return;
             }
             this.state.guides = await this.orm.call("direct.scanner", "setup_guides", []);
-            this.state.chosenId =
-                this.detectedId() ?? this.rememberedId() ?? this.state.guides[0]?.id;
+            const detectedId = this.props.mode ? undefined : this.detectedId();
+            this.state.chosenId = detectedId ?? this.rememberedId() ?? this.state.guides[0]?.id;
         });
     }
 
@@ -187,7 +187,7 @@ export class ScannerSystray extends Component {
     setup() {
         this.scanner = usePlugin(DirectScannerPlugin);
         this.ui = usePlugin(UIPlugin);
-        if (canUseDirectScanner()) {
+        if (canUseDirectScanner() && !isMobileOS()) {
             this.dialog = usePlugin(DialogPlugin);
             this.notification = usePlugin(NotificationPlugin);
             const typedScans = new KeyboardScanDetector();
@@ -195,7 +195,7 @@ export class ScannerSystray extends Component {
                 window,
                 "keydown",
                 (event) => {
-                    if (typedScans.add(event, Date.now())) {
+                    if (typedScans.add(event, event.timeStamp)) {
                         this.offerDirectMode();
                     }
                 },

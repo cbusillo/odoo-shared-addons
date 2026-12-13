@@ -687,6 +687,7 @@ async function typeCode(text, gapMs = 0) {
     await animationFrame();
 }
 
+test.tags("desktop");
 test("a code typed at scanner speed offers the switch once, and shows the codes", async () => {
     onRpc("direct.scanner", "setup_guides", () => [GUIDE]);
     await openOdoo({ allowed: [] });
@@ -706,16 +707,44 @@ test("a code typed at scanner speed offers the switch once, and shows the codes"
     note.remove();
 });
 
-test("typing by hand never offers the switch", async () => {
+test.tags("desktop");
+test("the offer comes once a page, even after Not now", async () => {
     await openOdoo({ allowed: [] });
-    await typeCode("1g07c02", 120);
+    await typeCode("1g07c02");
+    await contains(".o_notification_buttons button:contains(Not now)").click();
+    await typeCode("1g07c03");
     expect(SWITCH_OFFER).toHaveCount(0);
 });
 
 test("a computer told not to ask is never offered the switch", async () => {
+    localStorage.setItem(NO_SWITCH_OFFER_KEY, "1");
+    await openOdoo({ allowed: [] });
+    await typeCode("1g07c02");
+    expect(SWITCH_OFFER).toHaveCount(0);
+});
+
+test.tags("desktop");
+test("Don't ask on this computer is remembered", async () => {
     await openOdoo({ allowed: [] });
     await typeCode("1g07c02");
     await contains(`.o_notification_buttons button:contains("Don't ask")`).click();
     expect(localStorage.getItem(NO_SWITCH_OFFER_KEY)).toBe("1");
     expect(SWITCH_OFFER).toHaveCount(0);
+});
+
+test.tags("desktop");
+test("with one scanner connected, the codes offer a second one its own model and Connect", async () => {
+    const scanner = new FakeScanner();
+    onRpc("direct.scanner", "setup_guides", () => [
+        guide(1, "Connected", { usb_vendor_id: scanner.vendorId }),
+        guide(2, "Typing"),
+    ]);
+    useFakeHid({ allowed: [scanner] });
+    await mountWithCleanup(WebClient);
+    await animationFrame();
+    localStorage.setItem("direct_scanner.model_id", "2");
+    await typeCode("1g07c02");
+    await contains(".o_notification_buttons button:contains(Show the codes)").click();
+    expect(queryAllTexts(".o_dialog figcaption")).toEqual(["1. Typing mode"]);
+    expect(".o_dialog button:contains(Connect scanner)").toHaveCount(1);
 });

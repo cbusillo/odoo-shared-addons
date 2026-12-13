@@ -15,6 +15,12 @@ export const HONEYWELL_REPORT = {
     items: [field([], 8, 1), SYMBOLOGY, field([0xfe], 8, 56), field([], 8, 2), CONTINUED],
 };
 
+// https://prod-edam.honeywell.com/content/dam/honeywell-edam/sps/siot/ja/products/barcode-scan-engines-modules-and-decoding-software/2d-barcode-scan-engines/common/documents/sps-siot-optical-sensing-usb-interfaces-app-note-usb-ciid-178783.pdf#page=16
+export const HONEYWELL_TRIGGER_REPORT = {
+    reportId: 4,
+    items: [field([], 1, 5), field([0x85, 0x86], 1, 2), field([], 1, 1)],
+};
+
 // https://www.usb.org/sites/default/files/pos1_03.pdf#page=37
 export const USB_STANDARD_REPORT = {
     reportId: 2,
@@ -42,6 +48,18 @@ export class FakeScanner extends EventTarget {
     productName = "Voyager 1472g";
     opened = false;
     collections = [{ usagePage: 0x8c, usage: 2, inputReports: [HONEYWELL_REPORT], children: [] }];
+    sent = [];
+
+    constructor({ canBeep = false } = {}) {
+        super();
+        if (canBeep) {
+            this.collections[0].outputReports = [HONEYWELL_TRIGGER_REPORT];
+        }
+    }
+
+    async sendReport(reportId, data) {
+        this.sent.push([reportId, [...data]]);
+    }
 
     async open() {
         this.opened = true;

@@ -14,7 +14,15 @@ import { services } from "@web/core/services";
 import { UIPlugin } from "@web/core/ui/ui_plugin";
 import { session } from "@web/session";
 import { ActionPlugin } from "@web/webclient/actions/action_plugin";
-import { BARCODE_SCANNER_PAGE, REFUSED, ScanAssembler, findScanLayout } from "./scan_report";
+import { ScanFeedback } from "./scan_feedback";
+import {
+    BARCODE_SCANNER_PAGE,
+    REFUSED,
+    ScanAssembler,
+    beepReport,
+    findBeepLayout,
+    findScanLayout,
+} from "./scan_report";
 
 const { DateTime } = luxon;
 
@@ -39,6 +47,7 @@ class ScannerConnection {
     constructor(device, layout, onReport) {
         this.device = device;
         this.assembler = new ScanAssembler(layout);
+        this.beeps = findBeepLayout(device.collections);
         this.listener = ({ reportId, data, timeStamp }) => {
             if (reportId === layout.reportId) {
                 onReport(data, timeStamp);
@@ -58,6 +67,19 @@ class ScannerConnection {
 
     stop() {
         this.device.removeEventListener("inputreport", this.listener);
+    }
+
+    /** @param {"good" | "error"} kind */
+    async beep(kind) {
+        const data = this.beeps && beepReport(this.beeps, kind);
+        if (!data) {
+            return;
+        }
+        try {
+            await this.device.sendReport(this.beeps.reportId, data);
+        } catch (error) {
+            console.debug("The scanner didn't take the beep", error);
+        }
     }
 
     // https://prod-edam.honeywell.com/content/dam/honeywell-edam/sps/siot/ja/products/barcode-scan-engines-modules-and-decoding-software/2d-barcode-scan-engines/common/documents/sps-siot-optical-sensing-usb-interfaces-app-note-usb-ciid-178783.pdf#page=16
@@ -104,6 +126,8 @@ export class DirectScannerPlugin extends Plugin {
     nextScanId = 1;
     /** @private */
     testScan = null;
+    /** @private */
+    feedback = new ScanFeedback();
 
     setup() {
         if (!canUseDirectScanner()) {
@@ -234,24 +258,34 @@ export class DirectScannerPlugin extends Plugin {
     }
 
     /** @private */
-    async onReport({ assembler }, data, timeStamp) {
-        const scan = assembler.add(data, this.refusal, timeStamp);
+    async onReport(connection, data, timeStamp) {
+        const scan = connection.assembler.add(data, this.refusal, timeStamp);
         if (scan && this.testScan && scan.refused !== REFUSED.busy) {
-            this.takeTestScan(scan);
+            this.takeTestScan(connection, scan);
             return;
         }
         if (scan?.code) {
-            await this.whileBusy(() => this.accept(scan.code));
+            await this.whileBusy(() => this.accept(connection, scan.code));
             return;
         }
         if (!scan) {
             return;
         }
         const message = REFUSAL_MESSAGES[scan.refused];
-        this.remember("", this.refusalMessage(scan));
+        const recent = this.remember(connection, "", this.refusalMessage(scan));
         if (message && document.hasFocus()) {
             this.notification.add(message, { type: "warning" });
+            this.signal(recent, "error");
         }
+    }
+
+    /**
+     * @private
+     * @param {"good" | "error"} kind
+     */
+    signal(scan, kind) {
+        this.feedback.play(kind);
+        scan?.connection.beep(kind);
     }
 
     /**
@@ -278,11 +312,14 @@ export class DirectScannerPlugin extends Plugin {
     }
 
     /** @private */
-    takeTestScan(scan) {
+    takeTestScan(connection, scan) {
         const outcome = scan.code
             ? _t("Test scan: arrived straight to Odoo.")
             : this.refusalMessage(scan);
-        this.remember(scan.code || "", outcome);
+        this.signal(
+            this.remember(connection, scan.code || "", outcome),
+            scan.code ? "good" : "error"
+        );
         this.testScan.finish({ status: scan.code ? "arrived" : "refused", scan });
     }
 
@@ -291,8 +328,8 @@ export class DirectScannerPlugin extends Plugin {
     }
 
     /** @private */
-    remember(code, outcome) {
-        const scan = { id: this.nextScanId++, code, outcome, at: DateTime.now() };
+    remember(connection, code, outcome) {
+        const scan = { id: this.nextScanId++, connection, code, outcome, at: DateTime.now() };
         this.recentScans.set([scan, ...this.recentScans()].slice(0, RECENT_SCAN_COUNT));
         return scan;
     }
@@ -319,9 +356,9 @@ export class DirectScannerPlugin extends Plugin {
     }
 
     /** @private */
-    async accept(code) {
+    async accept(connection, code) {
         this.scanTitle = _t("Scanned %s", code);
-        this.currentScan = this.remember(code, _t("Checking…"));
+        this.currentScan = this.remember(connection, code, _t("Checking…"));
         await this.recordingFailure(this.currentScan, () => this.handle(code));
     }
 
@@ -332,6 +369,7 @@ export class DirectScannerPlugin extends Plugin {
             await work();
         } catch (error) {
             this.describe(scan, _t("Something went wrong. Scan again."));
+            this.signal(scan, "error");
             throw error;
         }
     }
@@ -346,6 +384,7 @@ export class DirectScannerPlugin extends Plugin {
                     type: "info",
                 });
                 this.describe(this.currentScan, taken || _t("Used on this screen."));
+                this.signal(this.currentScan, "good");
             }
         } else if (this.ui.activeElement() !== document) {
             this.warn(_t("This window doesn't take scans. Close it, then scan again."));
@@ -389,6 +428,7 @@ export class DirectScannerPlugin extends Plugin {
     warn(message) {
         this.hasAnswered = true;
         this.describe(this.currentScan, message);
+        this.signal(this.currentScan, "error");
         this.notification.add(message, { title: this.scanTitle, type: "warning" });
     }
 
@@ -419,6 +459,7 @@ export class DirectScannerPlugin extends Plugin {
         await this.recordingFailure(scan, onChoose);
         if (!this.hasAnswered) {
             this.describe(scan, outcome || _t("Chose %s.", label));
+            this.signal(scan, "good");
         }
     }
 

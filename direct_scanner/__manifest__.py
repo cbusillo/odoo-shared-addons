@@ -15,6 +15,7 @@
     "assets": {
         "web.assets_backend": [
             "direct_scanner/static/src/scan_report.js",
+            "direct_scanner/static/src/scan_feedback.js",
             "direct_scanner/static/src/direct_scanner_plugin.js",
             "direct_scanner/static/src/screen_scans.js",
             "direct_scanner/static/src/scan_lines.js",

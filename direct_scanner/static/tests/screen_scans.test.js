@@ -231,6 +231,7 @@ test("an order opened during the lookup doesn't get the last order's part", asyn
     await animationFrame();
     await animationFrame();
     expect(lines()).toEqual(["Screen Piece 9.00"]);
+    expect(".o_notification:contains(You moved on)").toHaveCount(1);
     expect.verifySteps([]);
 });
 
@@ -257,6 +258,7 @@ test("a removed line can't be chosen from an old question", async () => {
     await contains(".o_notification_buttons button:contains(Line 2)").click();
     await animationFrame();
     expect(lines()).toEqual(["Keyboard Piece 5.00"]);
+    expect(".o_notification:contains(That line changed)").toHaveCount(1);
 });
 
 test.tags("desktop");

@@ -77,6 +77,10 @@ no other scan is being handled. Anything else is dropped and never replayed.
    someone chooses. If several records match, Odoo lists them and opens none by
    itself.
 
+The scanner panel lists the last 10 scans in this window, newest first, with
+what happened to each: used on the screen, looked up and opened, unknown, or
+refused and why. The list starts empty when the page reloads.
+
 Every accepted scan shows its code. A direct scan never reaches Odoo's own
 barcode listener, so a scanned command code can't save or discard a form.
 

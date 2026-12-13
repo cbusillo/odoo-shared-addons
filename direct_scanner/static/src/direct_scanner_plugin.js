@@ -16,7 +16,10 @@ import { session } from "@web/session";
 import { ActionPlugin } from "@web/webclient/actions/action_plugin";
 import { BARCODE_SCANNER_PAGE, REFUSED, ScanAssembler, findScanLayout } from "./scan_report";
 
+const { DateTime } = luxon;
+
 const HONEYWELL = 0x0c2e;
+const RECENT_SCAN_COUNT = 10;
 const HONEYWELL_OUTPUT_REPORT = 254;
 const HONEYWELL_HID_POS = 1;
 
@@ -25,6 +28,7 @@ const REFUSAL_MESSAGES = {
     [REFUSED.cutOff]: _t("That scan was cut off. Scan again."),
     [REFUSED.unreadable]: _t("Odoo couldn't read that scan. Scan again."),
 };
+const IGNORED_IN_BACKGROUND = _t("Ignored, because another window was in front.");
 
 export function canUseDirectScanner() {
     return Boolean(session.direct_scanner_enabled && navigator.hid);
@@ -70,6 +74,8 @@ class ScannerConnection {
 
 export class DirectScannerPlugin extends Plugin {
     scanners = signal([]);
+    /** @type {import("@odoo/owl").Signal<{ id: number, code: string, outcome: string, at: luxon.DateTime }[]>} */
+    recentScans = signal([]);
 
     /** @private */
     action = usePlugin(ActionPlugin);
@@ -91,6 +97,10 @@ export class DirectScannerPlugin extends Plugin {
     scanTitle = "";
     /** @private */
     hasAnswered = false;
+    /** @private */
+    currentScan = null;
+    /** @private */
+    nextScanId = 1;
 
     setup() {
         if (!canUseDirectScanner()) {
@@ -222,9 +232,32 @@ export class DirectScannerPlugin extends Plugin {
         const scan = assembler.add(data, this.refusal, timeStamp);
         if (scan?.code) {
             await this.whileBusy(() => this.accept(scan.code));
-        } else if (scan && document.hasFocus() && REFUSAL_MESSAGES[scan.refused]) {
-            this.notification.add(REFUSAL_MESSAGES[scan.refused], { type: "warning" });
+            return;
         }
+        if (!scan) {
+            return;
+        }
+        const message = REFUSAL_MESSAGES[scan.refused];
+        this.remember("", message || IGNORED_IN_BACKGROUND);
+        if (message && document.hasFocus()) {
+            this.notification.add(message, { type: "warning" });
+        }
+    }
+
+    /** @private */
+    remember(code, outcome) {
+        const scan = { id: this.nextScanId++, code, outcome, at: DateTime.now() };
+        this.recentScans.set([scan, ...this.recentScans()].slice(0, RECENT_SCAN_COUNT));
+        return scan;
+    }
+
+    /** @private */
+    describe(scan, outcome) {
+        this.recentScans.set(
+            this.recentScans().map((recent) =>
+                recent.id === scan?.id ? { ...recent, outcome } : recent
+            )
+        );
     }
 
     /** @private */
@@ -242,7 +275,23 @@ export class DirectScannerPlugin extends Plugin {
     /** @private */
     async accept(code) {
         this.scanTitle = _t("Scanned %s", code);
+        this.currentScan = this.remember(code, _t("Checking…"));
+        await this.recordingFailure(this.currentScan, () => this.handle(code));
+    }
+
+    /** @private */
+    async recordingFailure(scan, work) {
         this.hasAnswered = false;
+        try {
+            await work();
+        } catch (error) {
+            this.describe(scan, _t("Something went wrong. Scan again."));
+            throw error;
+        }
+    }
+
+    /** @private */
+    async handle(code) {
         const taken = await this.giveToScreen(code);
         if (taken !== false) {
             if (!this.hasAnswered) {
@@ -250,6 +299,7 @@ export class DirectScannerPlugin extends Plugin {
                     title: taken && this.scanTitle,
                     type: "info",
                 });
+                this.describe(this.currentScan, taken || _t("Used on this screen."));
             }
         } else if (this.ui.activeElement() !== document) {
             this.warn(_t("This window doesn't take scans. Close it, then scan again."));
@@ -292,26 +342,38 @@ export class DirectScannerPlugin extends Plugin {
 
     warn(message) {
         this.hasAnswered = true;
+        this.describe(this.currentScan, message);
         this.notification.add(message, { title: this.scanTitle, type: "warning" });
     }
 
     /**
      * @param {string} question
-     * @param {{ label: string, isMain?: boolean, onChoose: () => any }[]} choices
+     * @param {{ label: string, isMain?: boolean, outcome?: string, onChoose: () => any }[]} choices
      */
     ask(question, choices) {
         this.hasAnswered = true;
+        const scan = this.currentScan;
+        this.describe(scan, question);
         this.closeQuestion = this.notification.add(question, {
             title: this.scanTitle,
             type: "info",
             className: "o_direct_scanner_question",
             sticky: true,
-            buttons: choices.map(({ label, isMain, onChoose }) => ({
+            buttons: choices.map(({ label, isMain, outcome, onChoose }) => ({
                 name: label,
                 primary: Boolean(isMain),
-                onClick: () => this.whileBusy(onChoose),
+                onClick: () => this.whileBusy(() => this.choose(scan, label, outcome, onChoose)),
             })),
         });
+    }
+
+    /** @private */
+    async choose(scan, label, outcome, onChoose) {
+        this.currentScan = scan;
+        await this.recordingFailure(scan, onChoose);
+        if (!this.hasAnswered) {
+            this.describe(scan, outcome || _t("Chose %s.", label));
+        }
     }
 
     /** @private */
@@ -323,6 +385,7 @@ export class DirectScannerPlugin extends Plugin {
         const [first, ...others] = matches;
         const open = ({ label, action }) => ({
             label,
+            outcome: _t("Opened %s.", label),
             onChoose: () => this.action.doAction(action),
         });
         if (others.length) {

@@ -39,6 +39,16 @@
             <button t-if="!this.isConnected" class="btn btn-primary w-100" t-on-click="() => this.scanner.connect()">Connect scanner</button>
             <a t-if="this.chosenGuide" class="o_direct_scanner_card btn btn-link w-100 mt-1" target="_blank"
                t-att-href="`/report/pdf/direct_scanner.setup_card/${this.chosenGuide.id}`">Print setup card</a>
+            <div t-if="this.scanner.recentScans().length" class="o_direct_scanner_recent border-top mt-3 pt-2">
+                <div class="fw-bold mb-1">Last scans</div>
+                <ol class="list-unstyled small mb-0">
+                    <li t-foreach="this.scanner.recentScans()" t-as="scan" t-key="scan.id" class="mb-1">
+                        <span class="text-muted me-1" t-out="this.timeOf(scan)"/>
+                        <code t-if="scan.code" class="me-1" t-out="scan.code"/>
+                        <span class="o_direct_scanner_outcome" t-out="scan.outcome"/>
+                    </li>
+                </ol>
+            </div>
         </t>
     </t>
 </templates>

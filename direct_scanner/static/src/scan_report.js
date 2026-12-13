@@ -3,6 +3,8 @@ export const BARCODE_SCANNER_PAGE = 0x8c;
 const SYMBOLOGY_IDENTIFIER = scannerUsage(0xfb);
 const DECODED_DATA = scannerUsage(0xfe);
 const DATA_CONTINUED = scannerUsage(0xff);
+// https://www.usb.org/sites/default/files/pos1_03.pdf#page=21
+const BEEPS = { error: scannerUsage(0x85), good: scannerUsage(0x86) };
 const LONGEST_PAUSE_IN_MS = 1000;
 
 export const REFUSED = {
@@ -14,6 +16,7 @@ export const REFUSED = {
 
 /**
  * @typedef {{ reportId: number, size: number, hasLength: boolean, textStart: number, textSize: number, continuedBit: number | null }} ScanLayout
+ * @typedef {{ good: { reportId: number, size: number, bit: number } | null, error: { reportId: number, size: number, bit: number } | null }} BeepLayout
  */
 
 function scannerUsage(id) {
@@ -47,15 +50,57 @@ function readLayout(report) {
         return null;
     }
     const symbology = findField(report, SYMBOLOGY_IDENTIFIER);
-    const bits = report.items.reduce((sum, item) => sum + item.reportSize * item.reportCount, 0);
     return {
         reportId: report.reportId,
-        size: Math.ceil(bits / 8),
+        size: reportSize(report),
         hasLength: Math.min(symbology?.bit ?? text.bit, text.bit) > 0,
         textStart: text.bit / 8,
         textSize: text.count,
         continuedBit: findField(report, DATA_CONTINUED)?.bit ?? null,
     };
+}
+
+function reportSize(report) {
+    const bits = report.items.reduce((sum, item) => sum + item.reportSize * item.reportCount, 0);
+    return Math.ceil(bits / 8);
+}
+
+function isSettableBit(field) {
+    const { item, count } = field;
+    return item.reportSize === 1 && count > 0 && !item.isArray && !item.isConstant;
+}
+
+function findBeep(collections, usage) {
+    for (const collection of collections) {
+        for (const report of collection.outputReports || []) {
+            const field = findField(report, usage);
+            if (field && isSettableBit(field)) {
+                return { reportId: report.reportId, size: reportSize(report), bit: field.bit };
+            }
+        }
+        const nested = findBeep(collection.children || [], usage);
+        if (nested) {
+            return nested;
+        }
+    }
+    return null;
+}
+
+/** @returns {BeepLayout} */
+export function findBeepLayout(collections) {
+    return Object.fromEntries(
+        Object.entries(BEEPS).map(([kind, usage]) => [kind, findBeep(collections, usage)])
+    );
+}
+
+/**
+ * @param {{ reportId: number, size: number, bit: number }} beep
+ * @returns {Uint8Array}
+ */
+export function beepReport({ size, bit }) {
+    const data = new Uint8Array(size);
+    data[Math.floor(bit / 8)] = 1 << (bit % 8);
+    return data;
 }
 
 /** @returns {ScanLayout | null} */
@@ -95,7 +140,7 @@ function isContinued(layout, data) {
         return false;
     }
     const byte = data.getUint8(Math.floor(layout.continuedBit / 8));
-    return Boolean(byte & (1 << layout.continuedBit % 8));
+    return Boolean(byte & (1 << (layout.continuedBit % 8)));
 }
 
 export class ScanAssembler {
@@ -107,6 +152,7 @@ export class ScanAssembler {
     restart() {
         this.parts = [];
         this.refused = null;
+        this.hasReportedRefusal = false;
         this.lastPartAt = null;
     }
 
@@ -129,6 +175,7 @@ export class ScanAssembler {
         this.lastPartAt = now;
         if (data.byteLength < this.layout.size) {
             this.refused = REFUSED.unreadable;
+            this.hasReportedRefusal = true;
             return { refused: this.refused };
         }
         const text = readText(this.layout, data);
@@ -137,8 +184,11 @@ export class ScanAssembler {
         if (isContinued(this.layout, data)) {
             return null;
         }
-        const { parts, refused } = this;
+        const { parts, refused, hasReportedRefusal } = this;
         this.restart();
+        if (hasReportedRefusal) {
+            return null;
+        }
         return refused ? { refused } : readCode(parts);
     }
 }

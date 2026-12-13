@@ -20,6 +20,7 @@ import {
 import { Dialog } from "@web/core/dialog/dialog";
 import { ConfirmationDialog } from "@web/core/confirmation_dialog/confirmation_dialog";
 import { WebClient } from "@web/webclient/webclient";
+import { ScanFeedback } from "@direct_scanner/scan_feedback";
 import { FakeScanner, honeywellReport, useFakeHid } from "./fake_scanner";
 
 const BUTTON = ".o_menu_systray .o_direct_scanner";
@@ -566,4 +567,109 @@ test("unplugging the scanner ends its test, so the next scan is used as usual", 
     await animationFrame();
     await scanAndSettle(scanner, "1G07C02");
     expect.verifySteps(["1G07C02"]);
+});
+
+const HONEYWELL_GOOD_BEEP = [4, [0x40]];
+const HONEYWELL_ERROR_BEEP = [4, [0x20]];
+
+function hearFeedback() {
+    patchWithCleanup(ScanFeedback.prototype, { play: (kind) => expect.step(`odoo ${kind}`) });
+}
+
+test("a used scan sounds good, and a scan Odoo can't use sounds wrong, on a scanner that can beep too", async () => {
+    hearFeedback();
+    onRpc("direct.scanner", "find", () => []);
+    const scanner = new FakeScanner({ canBeep: true });
+    useFakeHid({ allowed: [scanner] });
+    await mountWithCleanup(WebClient);
+    await animationFrame();
+    await mountWithCleanup(ScanBox);
+    await scanAndSettle(scanner, "PART");
+    expect.verifySteps(["screen PART", "odoo good"]);
+    await scanAndSettle(scanner, "ELSEWHERE");
+    expect.verifySteps(["screen ELSEWHERE", "odoo error"]);
+    expect(scanner.sent).toEqual([HONEYWELL_GOOD_BEEP, HONEYWELL_ERROR_BEEP]);
+});
+
+test("an answer chosen later sounds good once it has opened", async () => {
+    hearFeedback();
+    answerWith(SHELF);
+    mockService("action", { doAction: () => expect.step("opened") });
+    const scanner = new FakeScanner({ canBeep: true });
+    useFakeHid({ allowed: [scanner] });
+    await mountWithCleanup(WebClient);
+    await animationFrame();
+    await scanAndSettle(scanner, "1G07C02");
+    expect.verifySteps(["1G07C02"]);
+    expect(scanner.sent).toEqual([]);
+    await contains(".o_notification .btn-primary").click();
+    expect.verifySteps(["opened", "odoo good"]);
+    expect(scanner.sent).toEqual([HONEYWELL_GOOD_BEEP]);
+});
+
+test("a scanner that doesn't declare a beep is sent nothing, and Odoo still signals", async () => {
+    hearFeedback();
+    onRpc("direct.scanner", "find", () => []);
+    const { scanner } = await openOdoo();
+    await scanAndSettle(scanner, "UNKNOWN");
+    scanner.send(honeywellReport("UNREADABLE", { length: 60 }));
+    await animationFrame();
+    expect.verifySteps(["odoo error", "odoo error"]);
+    expect(scanner.sent).toEqual([]);
+});
+
+test("the screen flashes each result for a moment, restarting for the next one", async () => {
+    patchWithCleanup(ScanFeedback.prototype, { sound: () => {} });
+    const feedback = new ScanFeedback();
+    feedback.play("good");
+    expect(document.body).toHaveClass("o_direct_scanner_flash_good");
+    feedback.play("error");
+    expect(document.body).toHaveClass("o_direct_scanner_flash_error");
+    expect(document.body).not.toHaveClass("o_direct_scanner_flash_good");
+    await advanceTime(400);
+    expect(document.body).not.toHaveClass("o_direct_scanner_flash_error");
+});
+
+class FakeAudio {
+    static played = [];
+    state = "running";
+    currentTime = 0;
+    destination = {};
+
+    createGain() {
+        return { gain: {}, connect: (target) => target };
+    }
+
+    createOscillator() {
+        const oscillator = {
+            frequency: {},
+            connect: (target) => target,
+            start: (at) => FakeAudio.played.push([oscillator.frequency.value, at]),
+            stop: () => {},
+        };
+        return oscillator;
+    }
+
+    resume() {
+        this.state = "running";
+    }
+}
+
+test("a good result is one high beep and an error two low ones, and blocked audio plays nothing late", async () => {
+    FakeAudio.played = [];
+    patchWithCleanup(window, { AudioContext: FakeAudio });
+    patchWithCleanup(ScanFeedback.prototype, { flash: () => {} });
+    const feedback = new ScanFeedback();
+    feedback.play("good");
+    feedback.play("error");
+    expect(FakeAudio.played).toEqual([
+        [1760, 0],
+        [330, 0],
+        [330, 0.2],
+    ]);
+    FakeAudio.played = [];
+    feedback.audio.state = "suspended";
+    feedback.play("error");
+    expect(FakeAudio.played).toEqual([]);
+    expect(feedback.audio.state).toBe("running");
 });

@@ -4,6 +4,7 @@ from itertools import pairwise
 from unittest.mock import patch
 
 from lxml import etree
+from odoo import Command
 from odoo.addons.direct_scanner.models.direct_scanner import ScanMatch
 from odoo.exceptions import AccessError, ValidationError
 from odoo.tests import HttpCase, new_test_user, tagged
@@ -103,6 +104,39 @@ class TestDirectScanner(HttpCase):
         widths = "".join(str(round((after - before) / module)) for before, after in pairwise(edges))
         symbols = {"".join(str(" abcd".index(width)) for width in pattern.lower()): symbol for symbol, pattern in _patterns.items()}
         return [symbols[widths[start : start + 6]] for start in range(0, len(widths) - 7, 6)] + [symbols[widths[-7:]]]
+
+    def _setup_card(self, scanner_model: "odoo.model.direct_scanner_model") -> etree._Element:
+        self.authenticate(self.staff.login, self.staff.login)
+        response = self.url_open(f"/report/html/direct_scanner.setup_card/{scanner_model.id}")
+        response.raise_for_status()
+        return etree.fromstring(response.content, etree.HTMLParser())
+
+    def test_setup_card_prints_each_mode_codes_in_sequence_order(self) -> None:
+        scanner_model = self.env["direct.scanner.model"].create({"name": "Z"})
+        codes = self.env["direct.scanner.setup.code"].create(
+            [
+                {"model_id": scanner_model.id, "mode": mode, "sequence": sequence, "name": value, "value": value}
+                for mode, sequence, value in (("direct", 2, "D2"), ("direct", 1, "D1"), ("keyboard", 2, "K2"), ("keyboard", 1, "K1"))
+            ]
+        )
+        by_value = {code.value: code._image() for code in codes}
+        card = self._setup_card(scanner_model)
+        for mode, values in (("direct", ["D1", "D2"]), ("keyboard", ["K1", "K2"])):
+            with self.subTest(mode=mode):
+                printed = card.xpath(f"//section[@data-mode='{mode}']//img/@src")
+                self.assertEqual(printed, [by_value[value] for value in values])
+
+    def test_setup_card_of_a_keyboard_only_model_says_so_and_prints_no_codes(self) -> None:
+        scanner_model = self.env["direct.scanner.model"].create(
+            {
+                "name": "Typer",
+                "supports_hid_pos": False,
+                "setup_code_ids": [Command.create({"mode": "keyboard", "name": "Trigger", "value": "PAP."})],
+            }
+        )
+        card = self._setup_card(scanner_model)
+        self.assertIn("types like a keyboard", "".join(card.xpath("//div[@class='page']//text()")))
+        self.assertFalse(card.xpath("//img[starts-with(@src, 'data:image/svg')]"))
 
     def test_field_lookup_says_whether_the_field_allows_the_record(self) -> None:
         scanner, partner = self.env["direct.scanner"], self.staff.partner_id

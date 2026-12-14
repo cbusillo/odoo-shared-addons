@@ -37,6 +37,7 @@ const REFUSAL_MESSAGES = {
     [REFUSED.cutOff]: _t("That scan was cut off. Scan again."),
     [REFUSED.unreadable]: _t("Odoo couldn't read that scan. Scan again."),
 };
+const UNCHANGED = Symbol("unchanged");
 const IGNORED_IN_BACKGROUND = _t("Ignored, because another window was in front.");
 
 export function canUseDirectScanner() {
@@ -113,7 +114,7 @@ export class DirectScannerPlugin extends Plugin {
     /** @private */
     screenHandlers = new Set();
     /** @private */
-    isBusy = false;
+    turns = Promise.resolve();
     /** @private */
     closeQuestion = () => {};
     /** @private */
@@ -136,6 +137,7 @@ export class DirectScannerPlugin extends Plugin {
         useListener(navigator.hid, "connect", ({ device }) => this.open(device));
         useListener(navigator.hid, "disconnect", ({ device }) => this.onDisconnect(device));
         useListener(window, "blur", () => this.onBlur());
+        useListener(window, "focus", () => this.reopenClosed());
         onWillDestroy(() => {
             for (const connection of this.connections.values()) {
                 connection.stop();
@@ -171,6 +173,16 @@ export class DirectScannerPlugin extends Plugin {
     addScreenHandler(handler) {
         this.screenHandlers.add(handler);
         return () => this.screenHandlers.delete(handler);
+    }
+
+    /** @private */
+    reopenClosed() {
+        for (const connection of [...this.connections.values()]) {
+            if (!connection.device.opened) {
+                this.forget(connection);
+            }
+        }
+        return this.reconnect();
     }
 
     /** @private */
@@ -227,12 +239,18 @@ export class DirectScannerPlugin extends Plugin {
         if (!connection) {
             return;
         }
+        this.forget(connection);
+        this.notification.add(_t("Scanner disconnected."), { type: "warning" });
+    }
+
+    /** @private */
+    forget(connection) {
+        const { device } = connection;
         this.drop(connection);
         this.scanners.set(this.scanners().filter((scanner) => scanner !== device));
         if (!this.scanners().length) {
             this.testScan?.finish({ status: "cancelled" });
         }
-        this.notification.add(_t("Scanner disconnected."), { type: "warning" });
     }
 
     /** @private */
@@ -254,7 +272,7 @@ export class DirectScannerPlugin extends Plugin {
         if (!document.hasFocus()) {
             return REFUSED.background;
         }
-        return this.isBusy || this.ui.isBlocked() ? REFUSED.busy : null;
+        return this.ui.isBlocked() ? REFUSED.busy : null;
     }
 
     /** @private */
@@ -348,15 +366,13 @@ export class DirectScannerPlugin extends Plugin {
     }
 
     /** @private */
-    async whileBusy(work) {
-        this.isBusy = true;
-        this.interruptScans(REFUSED.busy);
-        this.closeQuestion();
-        try {
-            await work();
-        } finally {
-            this.isBusy = false;
-        }
+    whileBusy(work) {
+        const turn = this.turns.then(() => {
+            this.closeQuestion();
+            return work();
+        });
+        this.turns = turn.catch(() => {});
+        return turn;
     }
 
     /** @private */
@@ -381,7 +397,11 @@ export class DirectScannerPlugin extends Plugin {
     /** @private */
     async handle(code) {
         const taken = await this.giveToScreen(code);
-        if (taken !== false) {
+        if (taken === UNCHANGED) {
+            if (!this.hasAnswered) {
+                this.describe(this.currentScan, _t("Nothing changed. Scan again."));
+            }
+        } else if (taken !== false) {
             if (!this.hasAnswered) {
                 this.notification.add(taken || this.scanTitle, {
                     title: taken && this.scanTitle,
@@ -405,6 +425,9 @@ export class DirectScannerPlugin extends Plugin {
         }));
         for (const { onScan, arrival } of handlers) {
             const result = await onScan(code, arrival);
+            if (result === undefined || result === null) {
+                return UNCHANGED;
+            }
             if (result !== false) {
                 return typeof result === "string" ? result : "";
             }

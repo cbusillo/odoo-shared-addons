@@ -330,7 +330,7 @@ test("a scan in the background is gone for good, even when it ends back in Odoo"
     expect.verifySteps(["1G07C02"]);
 });
 
-test("a scan during the last one's lookup is dropped with a message", async () => {
+test("a scan during the last one's lookup waits its turn", async () => {
     const { promise: lookup, resolve: answer } = Promise.withResolvers();
     onRpc("direct.scanner", "find", ({ args }) => {
         expect.step(args[0]);
@@ -341,11 +341,80 @@ test("a scan during the last one's lookup is dropped with a message", async () =
     await animationFrame();
     scanner.scan("SECOND");
     await animationFrame();
-    expect(".o_notification").toHaveCount(1);
+    expect(".o_notification").toHaveCount(0);
+    expect.verifySteps(["FIRST"]);
     answer([]);
     await animationFrame();
     await animationFrame();
-    expect.verifySteps(["FIRST"]);
+    expect.verifySteps(["SECOND"]);
+});
+
+test("ten scans 140 ms apart against a slow screen all count, in order", async () => {
+    const { scanner } = await openOdoo();
+    const counted = [];
+    class SlowScreen extends Component {
+        static template = xml`<div t-ref="this.root"/>`;
+        root = signal.ref();
+
+        setup() {
+            useDirectScan(this.root, async (code) => {
+                await new Promise((resolve) => setTimeout(resolve, 650));
+                counted.push(code);
+                return `${code} counted`;
+            });
+        }
+    }
+    await mountWithCleanup(SlowScreen);
+    const codes = Array.from({ length: 10 }, (_, index) => `PIECE-${index + 1}`);
+    for (const code of codes) {
+        scanner.scan(code);
+        await advanceTime(140);
+    }
+    for (let left = codes.length; left; left--) {
+        await advanceTime(650);
+    }
+    await animationFrame();
+    expect(counted).toEqual(codes);
+    expect(".o_notification:contains(Scan this one again)").toHaveCount(0);
+});
+
+test("a screen that changes nothing shows no Scanned message", async () => {
+    const { scanner } = await openOdoo();
+    class IdleScreen extends Component {
+        static template = xml`<div t-ref="this.root"/>`;
+        root = signal.ref();
+
+        setup() {
+            useDirectScan(this.root, () => undefined);
+        }
+    }
+    await mountWithCleanup(IdleScreen);
+    scanner.scan("PART");
+    await animationFrame();
+    await animationFrame();
+    expect(".o_notification").toHaveCount(0);
+    await contains(BUTTON).click();
+    expect(recentOutcomes()).toEqual(["Nothing changed. Scan again."]);
+});
+
+test("a scanner whose connection closed shows disconnected and reopens when Odoo gets focus", async () => {
+    patchWithCleanup(console, { warn: () => {} });
+    const { scanner } = await openOdoo();
+    expect(CONNECTED).toHaveCount(1);
+    const { open } = scanner;
+    scanner.opened = false;
+    scanner.open = async () => {
+        throw new DOMException("Failed to open the device.", "InvalidStateError");
+    };
+    window.dispatchEvent(new Event("focus"));
+    await animationFrame();
+    await animationFrame();
+    expect(CONNECTED).toHaveCount(0);
+    scanner.open = open;
+    window.dispatchEvent(new Event("focus"));
+    await animationFrame();
+    await animationFrame();
+    expect(CONNECTED).toHaveCount(1);
 });
 
 test("unplugging mid-scan leaves nothing for the next connection", async () => {
@@ -363,7 +432,7 @@ test("unplugging mid-scan leaves nothing for the next connection", async () => {
     expect.verifySteps([`${long}B`]);
 });
 
-test("a second scanner's half-sent scan is dropped when the first one's is taken", async () => {
+test("a second scanner's scan that ends while the first one's is used waits its turn", async () => {
     answerWith(SHELF);
     const second = new FakeScanner();
     const { scanner } = await openOdoo();
@@ -375,7 +444,8 @@ test("a second scanner's half-sent scan is dropped when the first one's is taken
     await animationFrame();
     second.send(honeywellReport("TAIL"));
     await animationFrame();
-    expect.verifySteps(["1G07C02"]);
+    await animationFrame();
+    expect.verifySteps(["1G07C02", "HALFTAIL"]);
 });
 
 class ScanBox extends Component {

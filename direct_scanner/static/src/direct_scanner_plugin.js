@@ -178,7 +178,7 @@ export class DirectScannerPlugin extends Plugin {
     /** @private */
     reopenClosed() {
         for (const connection of [...this.connections.values()]) {
-            if (!connection.device.opened) {
+            if (connection.isReady && !connection.device.opened) {
                 this.forget(connection);
             }
         }
@@ -219,6 +219,7 @@ export class DirectScannerPlugin extends Plugin {
             this.drop(connection);
         }
         const isCurrent = this.connections.get(device) === connection;
+        connection.isReady = isCurrent;
         if (isCurrent) {
             this.scanners.set([...this.scanners(), device]);
         }
@@ -284,7 +285,8 @@ export class DirectScannerPlugin extends Plugin {
             return;
         }
         if (scan?.code) {
-            await this.whileBusy(() => this.accept(connection, scan.code));
+            const destination = this.destination();
+            await this.whileBusy(() => this.accept(connection, scan.code, destination), destination.closeQuestion);
             return;
         }
         if (!scan) {
@@ -366,9 +368,9 @@ export class DirectScannerPlugin extends Plugin {
     }
 
     /** @private */
-    whileBusy(work) {
+    whileBusy(work, closeQuestion = this.closeQuestion) {
         const turn = this.turns.then(() => {
-            this.closeQuestion();
+            closeQuestion();
             return work();
         });
         this.turns = turn.catch(() => {});
@@ -376,10 +378,23 @@ export class DirectScannerPlugin extends Plugin {
     }
 
     /** @private */
-    async accept(connection, code) {
+    /** @private */
+    destination() {
+        return {
+            handlers: this.handlersInOrder().map((handler) => ({
+                handler,
+                arrival: handler.atArrival?.(),
+            })),
+            takesScans: this.ui.activeElement() === document,
+            closeQuestion: this.closeQuestion,
+        };
+    }
+
+    /** @private */
+    async accept(connection, code, destination) {
         this.scanTitle = _t("Scanned %s", code);
         this.currentScan = this.remember(connection, code, _t("Checking…"));
-        await this.recordingFailure(this.currentScan, () => this.handle(code));
+        await this.recordingFailure(this.currentScan, () => this.handle(code, destination));
     }
 
     /** @private */
@@ -395,8 +410,8 @@ export class DirectScannerPlugin extends Plugin {
     }
 
     /** @private */
-    async handle(code) {
-        const taken = await this.giveToScreen(code);
+    async handle(code, destination) {
+        const taken = await this.giveToScreen(code, destination.handlers);
         if (taken === UNCHANGED) {
             if (!this.hasAnswered) {
                 this.describe(this.currentScan, _t("Nothing changed. Scan again."));
@@ -410,7 +425,7 @@ export class DirectScannerPlugin extends Plugin {
                 this.describe(this.currentScan, taken || _t("Used on this screen."));
                 this.signal(this.currentScan, "good");
             }
-        } else if (this.ui.activeElement() !== document) {
+        } else if (!destination.takesScans) {
             this.warn(_t("This window doesn't take scans. Close it, then scan again."));
         } else {
             this.offer(await this.orm.call("direct.scanner", "find", [code]));
@@ -418,13 +433,12 @@ export class DirectScannerPlugin extends Plugin {
     }
 
     /** @private */
-    async giveToScreen(code) {
-        const handlers = this.handlersInOrder().map(({ onScan, atArrival }) => ({
-            onScan,
-            arrival: atArrival?.(),
-        }));
-        for (const { onScan, arrival } of handlers) {
-            const result = await onScan(code, arrival);
+    async giveToScreen(code, handlers) {
+        for (const { handler, arrival } of handlers) {
+            if (!this.screenHandlers.has(handler)) {
+                continue;
+            }
+            const result = await handler.onScan(code, arrival);
             if (result === undefined || result === null) {
                 return UNCHANGED;
             }

@@ -183,6 +183,7 @@ test("an empty part field with the cursor takes the part instead of the lines", 
     await contains("[name=part_id] input").click();
     await scan("KEYBOARD");
     expect("[name=part_id] input").toHaveValue("Keyboard");
+    expect(".o_notification:contains(Scanned KEYBOARD)").toHaveCount(1);
     expect(lines()).toEqual(["Keyboard Piece 5.00"]);
     await scan("KEYBOARD");
     expect("[name=part_id] input").toHaveValue("Keyboard");

@@ -87,5 +87,6 @@ patch(Many2One.prototype, {
             return;
         }
         await this.update({ id: found.id, display_name: found.display_name });
+        return true;
     },
 });

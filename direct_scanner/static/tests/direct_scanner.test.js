@@ -352,14 +352,19 @@ test("a scan during the last one's lookup waits its turn", async () => {
 test("ten scans 140 ms apart against a slow screen all count, in order", async () => {
     const { scanner } = await openOdoo();
     const counted = [];
+    let working = 0;
+    let mostAtOnce = 0;
     class SlowScreen extends Component {
         static template = xml`<div t-ref="this.root"/>`;
         root = signal.ref();
 
         setup() {
             useDirectScan(this.root, async (code) => {
+                working++;
+                mostAtOnce = Math.max(mostAtOnce, working);
                 await new Promise((resolve) => setTimeout(resolve, 650));
                 counted.push(code);
+                working--;
                 return `${code} counted`;
             });
         }
@@ -375,7 +380,65 @@ test("ten scans 140 ms apart against a slow screen all count, in order", async (
     }
     await animationFrame();
     expect(counted).toEqual(codes);
+    expect(mostAtOnce).toBe(1);
     expect(".o_notification:contains(Scan this one again)").toHaveCount(0);
+});
+
+test("a scan waiting its turn never goes to a screen opened after it arrived", async () => {
+    answerWith();
+    const { scanner } = await openOdoo();
+    const { promise: slow, resolve: finish } = Promise.withResolvers();
+    const screen = (name, wait) =>
+        class extends Component {
+            static template = xml`<div t-ref="this.root"/>`;
+            root = signal.ref();
+
+            setup() {
+                useDirectScan(this.root, async (code) => {
+                    expect.step(`${name} ${code}`);
+                    await wait;
+                    return true;
+                });
+            }
+        };
+    const First = screen("first", slow);
+    const Second = screen("second", null);
+    const showing = signal("first");
+    class Host extends Component {
+        static components = { First, Second };
+        static template = xml`<First t-if="this.showing() === 'first'"/><Second t-else=""/>`;
+        showing = showing;
+    }
+    await mountWithCleanup(Host);
+    scanner.scan("ONE");
+    await animationFrame();
+    scanner.scan("TWO");
+    await animationFrame();
+    showing.set("second");
+    await animationFrame();
+    finish();
+    await animationFrame();
+    await animationFrame();
+    expect.verifySteps(["first ONE", "TWO"]);
+});
+
+test("a scan that was waiting doesn't close the question the scan before it asked", async () => {
+    const { promise: lookup, resolve: answer } = Promise.withResolvers();
+    onRpc("direct.scanner", "find", ({ args }) => (args[0] === "1G07C02" ? lookup : []));
+    const { scanner } = await openOdoo();
+    scanner.scan("1G07C02");
+    await animationFrame();
+    scanner.scan("UNKNOWN");
+    await animationFrame();
+    answer([SHELF, { ...SHELF, label: "shelf 1G07C03" }]);
+    await animationFrame();
+    await animationFrame();
+    await animationFrame();
+    expect(".o_direct_scanner_question").toHaveCount(1);
+    scanner.scan("UNKNOWN");
+    await animationFrame();
+    await animationFrame();
+    expect(".o_direct_scanner_question").toHaveCount(0);
 });
 
 test("a screen that changes nothing shows no Scanned message", async () => {
@@ -412,6 +475,24 @@ test("a scanner whose connection closed shows disconnected and reopens when Odoo
     expect(CONNECTED).toHaveCount(0);
     scanner.open = open;
     window.dispatchEvent(new Event("focus"));
+    await animationFrame();
+    await animationFrame();
+    expect(CONNECTED).toHaveCount(1);
+});
+
+test("a scanner still opening is left to finish when Odoo gets focus", async () => {
+    const { hid } = await openOdoo({ allowed: [] });
+    const scanner = new FakeScanner();
+    const { promise: opening, resolve: opened } = Promise.withResolvers();
+    scanner.open = async () => {
+        await opening;
+        scanner.opened = true;
+    };
+    hid.notify("connect", scanner);
+    await animationFrame();
+    window.dispatchEvent(new Event("focus"));
+    await animationFrame();
+    opened();
     await animationFrame();
     await animationFrame();
     expect(CONNECTED).toHaveCount(1);

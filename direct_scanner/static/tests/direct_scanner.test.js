@@ -9,7 +9,7 @@ import {
     queryAllTexts,
     test,
 } from "@odoo/hoot";
-import { TEST_SCAN_WAIT_MS, useDirectScan } from "@direct_scanner/direct_scanner_plugin";
+import { NOTHING_CHANGED, TEST_SCAN_WAIT_MS, useDirectScan } from "@direct_scanner/direct_scanner_plugin";
 import {
     contains,
     getService,
@@ -473,6 +473,32 @@ test("a scan that was waiting doesn't close the question the scan before it aske
     expect(".o_direct_scanner_question").toHaveCount(0);
 });
 
+test("a scan box that does its work and returns nothing counts as used, like CM's Scan Parts", async () => {
+    const { scanner } = await openOdoo();
+    class ScanPartsBox extends Component {
+        static template = xml`<input t-ref="this.input"/>`;
+        input = signal.ref();
+
+        setup() {
+            useDirectScan(this.input, (code) => this.submitScan(code));
+        }
+
+        async submitScan(code) {
+            await new Promise((resolve) => setTimeout(resolve, 10));
+            expect.step(`counted ${code}`);
+        }
+    }
+    await mountWithCleanup(ScanPartsBox);
+    scanner.scan("PART");
+    await advanceTime(10);
+    await animationFrame();
+    await animationFrame();
+    expect.verifySteps(["counted PART"]);
+    expect(".o_notification:contains(Scanned PART)").toHaveCount(1);
+    await contains(BUTTON).click();
+    expect(recentOutcomes()).toEqual(["Used on this screen."]);
+});
+
 test("a screen that changes nothing shows no Scanned message", async () => {
     const { scanner } = await openOdoo();
     class IdleScreen extends Component {
@@ -480,7 +506,7 @@ test("a screen that changes nothing shows no Scanned message", async () => {
         root = signal.ref();
 
         setup() {
-            useDirectScan(this.root, () => undefined);
+            useDirectScan(this.root, () => NOTHING_CHANGED);
         }
     }
     await mountWithCleanup(IdleScreen);

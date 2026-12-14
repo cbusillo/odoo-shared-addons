@@ -37,7 +37,7 @@ const REFUSAL_MESSAGES = {
     [REFUSED.cutOff]: _t("That scan was cut off. Scan again."),
     [REFUSED.unreadable]: _t("Odoo couldn't read that scan. Scan again."),
 };
-const UNCHANGED = Symbol("unchanged");
+export const NOTHING_CHANGED = Symbol("nothing changed");
 const IGNORED_IN_BACKGROUND = _t("Ignored, because another window was in front.");
 
 export function canUseDirectScanner() {
@@ -414,7 +414,7 @@ export class DirectScannerPlugin extends Plugin {
     /** @private */
     async handle(code, destination) {
         const taken = await this.giveToScreen(code, destination.handlers);
-        if (taken === UNCHANGED) {
+        if (taken === NOTHING_CHANGED) {
             if (!this.hasAnswered) {
                 this.describe(this.currentScan, _t("Nothing changed. Scan again."));
             }
@@ -440,13 +440,13 @@ export class DirectScannerPlugin extends Plugin {
             if (!this.screenHandlers.has(handler)) {
                 if (handler.onlyFocused && arrival) {
                     this.warn(_t("You moved on before Odoo found that code. Scan again."));
-                    return UNCHANGED;
+                    return NOTHING_CHANGED;
                 }
                 continue;
             }
             const result = await handler.onScan(code, arrival);
-            if (result === undefined || result === null) {
-                return UNCHANGED;
+            if (result === NOTHING_CHANGED) {
+                return result;
             }
             if (result !== false) {
                 return typeof result === "string" ? result : "";

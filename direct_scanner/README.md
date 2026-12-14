@@ -75,7 +75,9 @@ add its own under **Scanner Models**.
 ## What happens to a scan
 
 Odoo takes a scan only when it arrives whole, in the focused Odoo window, while
-no other scan is being handled. Anything else is dropped and never replayed.
+no window blocks the screen. Anything else is dropped and never replayed. A scan
+taken while an earlier one is still being handled waits its turn, then runs on
+the screen that was open when it arrived.
 
 1. An empty field with the cursor takes the code if it names a record for that
    field. A field that already has a value is never replaced.

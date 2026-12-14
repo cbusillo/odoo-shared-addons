@@ -422,6 +422,38 @@ test("a scan waiting its turn never goes to a screen opened after it arrived", a
     expect.verifySteps(["first ONE", "TWO"]);
 });
 
+test("a question's answer runs once, however often it is clicked", async () => {
+    onRpc("direct.scanner", "find", () => [SHELF, { ...SHELF, label: "shelf 1G07C03" }]);
+    const opened = [];
+    mockService("action", { doAction: (action) => opened.push(action) });
+    const { scanner } = await openOdoo();
+    scanner.scan("1G07C02");
+    await animationFrame();
+    await animationFrame();
+    const [button] = queryAll(".o_direct_scanner_question .o_notification_buttons button");
+    button.click();
+    button.click();
+    await animationFrame();
+    await animationFrame();
+    expect(opened).toHaveLength(1);
+});
+
+test("the last scans keep the order they arrived in while they wait", async () => {
+    const { promise: lookup, resolve: answer } = Promise.withResolvers();
+    onRpc("direct.scanner", "find", ({ args }) => (args[0] === "FIRST" ? lookup : []));
+    const { scanner } = await openOdoo();
+    scanner.scan("FIRST");
+    await animationFrame();
+    scanner.scan("SECOND");
+    await animationFrame();
+    answer([]);
+    await animationFrame();
+    await animationFrame();
+    await animationFrame();
+    await contains(BUTTON).click();
+    expect(recentCodes()).toEqual(["SECOND", "FIRST"]);
+});
+
 test("a scan that was waiting doesn't close the question the scan before it asked", async () => {
     const { promise: lookup, resolve: answer } = Promise.withResolvers();
     onRpc("direct.scanner", "find", ({ args }) => (args[0] === "1G07C02" ? lookup : []));

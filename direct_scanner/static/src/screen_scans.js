@@ -56,7 +56,10 @@ patch(Many2One.prototype, {
         super.setup();
         if (canUseDirectScanner()) {
             this.directScanner = usePlugin(DirectScannerPlugin);
-            useDirectScan(this.rootRef, (code) => this.fillFromScan(code), { onlyFocused: true });
+            useDirectScan(this.rootRef, (code, wasWaiting) => this.fillFromScan(code, wasWaiting), {
+                onlyFocused: true,
+                atArrival: () => this.isWaitingForScan,
+            });
         }
     },
 
@@ -65,9 +68,13 @@ patch(Many2One.prototype, {
         return !readonly && !value && Boolean(this.rootRef()?.contains(document.activeElement));
     },
 
-    async fillFromScan(code) {
-        if (!this.isWaitingForScan) {
+    async fillFromScan(code, wasWaiting = this.isWaitingForScan) {
+        if (!wasWaiting) {
             return false;
+        }
+        if (!this.isWaitingForScan) {
+            this.directScanner.warn(_t("You moved on before Odoo found that code. Scan again."));
+            return;
         }
         const { domain, relation } = this.props;
         const found = await this.directScanner.findForField(

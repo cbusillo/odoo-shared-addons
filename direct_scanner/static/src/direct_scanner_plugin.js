@@ -286,7 +286,8 @@ export class DirectScannerPlugin extends Plugin {
         }
         if (scan?.code) {
             const destination = this.destination();
-            await this.whileBusy(() => this.accept(connection, scan.code, destination), destination.closeQuestion);
+            const recent = this.remember(connection, scan.code, _t("Waiting for the scan before it…"));
+            await this.whileBusy(() => this.accept(recent, destination), destination.closeQuestion);
             return;
         }
         if (!scan) {
@@ -391,10 +392,11 @@ export class DirectScannerPlugin extends Plugin {
     }
 
     /** @private */
-    async accept(connection, code, destination) {
-        this.scanTitle = _t("Scanned %s", code);
-        this.currentScan = this.remember(connection, code, _t("Checking…"));
-        await this.recordingFailure(this.currentScan, () => this.handle(code, destination));
+    async accept(recent, destination) {
+        this.scanTitle = _t("Scanned %s", recent.code);
+        this.currentScan = recent;
+        this.describe(recent, _t("Checking…"));
+        await this.recordingFailure(recent, () => this.handle(recent.code, destination));
     }
 
     /** @private */
@@ -436,6 +438,10 @@ export class DirectScannerPlugin extends Plugin {
     async giveToScreen(code, handlers) {
         for (const { handler, arrival } of handlers) {
             if (!this.screenHandlers.has(handler)) {
+                if (handler.onlyFocused && arrival) {
+                    this.warn(_t("You moved on before Odoo found that code. Scan again."));
+                    return UNCHANGED;
+                }
                 continue;
             }
             const result = await handler.onScan(code, arrival);
@@ -481,7 +487,8 @@ export class DirectScannerPlugin extends Plugin {
         this.hasAnswered = true;
         const scan = this.currentScan;
         this.describe(scan, question);
-        this.closeQuestion = this.notification.add(question, {
+        let isAnswered = false;
+        const close = this.notification.add(question, {
             title: this.scanTitle,
             type: "info",
             className: "o_direct_scanner_question",
@@ -489,9 +496,20 @@ export class DirectScannerPlugin extends Plugin {
             buttons: choices.map(({ label, isMain, outcome, onChoose }) => ({
                 name: label,
                 primary: Boolean(isMain),
-                onClick: () => this.whileBusy(() => this.choose(scan, label, outcome, onChoose)),
+                onClick: () => {
+                    if (isAnswered) {
+                        return;
+                    }
+                    isAnswered = true;
+                    close();
+                    return this.whileBusy(
+                        () => this.choose(scan, label, outcome, onChoose),
+                        () => {}
+                    );
+                },
             })),
         });
+        this.closeQuestion = close;
     }
 
     /** @private */

@@ -37,6 +37,7 @@ const REFUSAL_MESSAGES = {
     [REFUSED.cutOff]: _t("That scan was cut off. Scan again."),
     [REFUSED.unreadable]: _t("Odoo couldn't read that scan. Scan again."),
 };
+export const NOTHING_CHANGED = Symbol("nothing changed");
 const IGNORED_IN_BACKGROUND = _t("Ignored, because another window was in front.");
 
 export function canUseDirectScanner() {
@@ -113,7 +114,7 @@ export class DirectScannerPlugin extends Plugin {
     /** @private */
     screenHandlers = new Set();
     /** @private */
-    isBusy = false;
+    turns = Promise.resolve();
     /** @private */
     closeQuestion = () => {};
     /** @private */
@@ -136,6 +137,7 @@ export class DirectScannerPlugin extends Plugin {
         useListener(navigator.hid, "connect", ({ device }) => this.open(device));
         useListener(navigator.hid, "disconnect", ({ device }) => this.onDisconnect(device));
         useListener(window, "blur", () => this.onBlur());
+        useListener(window, "focus", () => this.reopenClosed());
         onWillDestroy(() => {
             for (const connection of this.connections.values()) {
                 connection.stop();
@@ -174,6 +176,16 @@ export class DirectScannerPlugin extends Plugin {
     }
 
     /** @private */
+    reopenClosed() {
+        for (const connection of [...this.connections.values()]) {
+            if (connection.isReady && !connection.device.opened) {
+                this.forget(connection);
+            }
+        }
+        return this.reconnect();
+    }
+
+    /** @private */
     async reconnect() {
         const devices = await navigator.hid.getDevices();
         await Promise.all(devices.map((device) => this.open(device)));
@@ -207,6 +219,7 @@ export class DirectScannerPlugin extends Plugin {
             this.drop(connection);
         }
         const isCurrent = this.connections.get(device) === connection;
+        connection.isReady = isCurrent;
         if (isCurrent) {
             this.scanners.set([...this.scanners(), device]);
         }
@@ -227,12 +240,18 @@ export class DirectScannerPlugin extends Plugin {
         if (!connection) {
             return;
         }
+        this.forget(connection);
+        this.notification.add(_t("Scanner disconnected."), { type: "warning" });
+    }
+
+    /** @private */
+    forget(connection) {
+        const { device } = connection;
         this.drop(connection);
         this.scanners.set(this.scanners().filter((scanner) => scanner !== device));
         if (!this.scanners().length) {
             this.testScan?.finish({ status: "cancelled" });
         }
-        this.notification.add(_t("Scanner disconnected."), { type: "warning" });
     }
 
     /** @private */
@@ -254,7 +273,7 @@ export class DirectScannerPlugin extends Plugin {
         if (!document.hasFocus()) {
             return REFUSED.background;
         }
-        return this.isBusy || this.ui.isBlocked() ? REFUSED.busy : null;
+        return this.ui.isBlocked() ? REFUSED.busy : null;
     }
 
     /** @private */
@@ -266,7 +285,9 @@ export class DirectScannerPlugin extends Plugin {
             return;
         }
         if (scan?.code) {
-            await this.whileBusy(() => this.accept(connection, scan.code));
+            const destination = this.destination();
+            const recent = this.remember(connection, scan.code, _t("Waiting for the scan before it…"));
+            await this.whileBusy(() => this.accept(recent, destination), destination.closeQuestion);
             return;
         }
         if (!scan) {
@@ -348,22 +369,34 @@ export class DirectScannerPlugin extends Plugin {
     }
 
     /** @private */
-    async whileBusy(work) {
-        this.isBusy = true;
-        this.interruptScans(REFUSED.busy);
-        this.closeQuestion();
-        try {
-            await work();
-        } finally {
-            this.isBusy = false;
-        }
+    whileBusy(work, closeQuestion = this.closeQuestion) {
+        const turn = this.turns.then(() => {
+            closeQuestion();
+            return work();
+        });
+        this.turns = turn.catch(() => {});
+        return turn;
     }
 
     /** @private */
-    async accept(connection, code) {
-        this.scanTitle = _t("Scanned %s", code);
-        this.currentScan = this.remember(connection, code, _t("Checking…"));
-        await this.recordingFailure(this.currentScan, () => this.handle(code));
+    /** @private */
+    destination() {
+        return {
+            handlers: this.handlersInOrder().map((handler) => ({
+                handler,
+                arrival: handler.atArrival?.(),
+            })),
+            takesScans: this.ui.activeElement() === document,
+            closeQuestion: this.closeQuestion,
+        };
+    }
+
+    /** @private */
+    async accept(recent, destination) {
+        this.scanTitle = _t("Scanned %s", recent.code);
+        this.currentScan = recent;
+        this.describe(recent, _t("Checking…"));
+        await this.recordingFailure(recent, () => this.handle(recent.code, destination));
     }
 
     /** @private */
@@ -379,9 +412,13 @@ export class DirectScannerPlugin extends Plugin {
     }
 
     /** @private */
-    async handle(code) {
-        const taken = await this.giveToScreen(code);
-        if (taken !== false) {
+    async handle(code, destination) {
+        const taken = await this.giveToScreen(code, destination.handlers);
+        if (taken === NOTHING_CHANGED) {
+            if (!this.hasAnswered) {
+                this.describe(this.currentScan, _t("Nothing changed. Scan again."));
+            }
+        } else if (taken !== false) {
             if (!this.hasAnswered) {
                 this.notification.add(taken || this.scanTitle, {
                     title: taken && this.scanTitle,
@@ -390,7 +427,7 @@ export class DirectScannerPlugin extends Plugin {
                 this.describe(this.currentScan, taken || _t("Used on this screen."));
                 this.signal(this.currentScan, "good");
             }
-        } else if (this.ui.activeElement() !== document) {
+        } else if (!destination.takesScans) {
             this.warn(_t("This window doesn't take scans. Close it, then scan again."));
         } else {
             this.offer(await this.orm.call("direct.scanner", "find", [code]));
@@ -398,13 +435,19 @@ export class DirectScannerPlugin extends Plugin {
     }
 
     /** @private */
-    async giveToScreen(code) {
-        const handlers = this.handlersInOrder().map(({ onScan, atArrival }) => ({
-            onScan,
-            arrival: atArrival?.(),
-        }));
-        for (const { onScan, arrival } of handlers) {
-            const result = await onScan(code, arrival);
+    async giveToScreen(code, handlers) {
+        for (const { handler, arrival } of handlers) {
+            if (!this.screenHandlers.has(handler)) {
+                if (handler.onlyFocused && arrival) {
+                    this.warn(_t("You moved on before Odoo found that code. Scan again."));
+                    return NOTHING_CHANGED;
+                }
+                continue;
+            }
+            const result = await handler.onScan(code, arrival);
+            if (result === NOTHING_CHANGED) {
+                return result;
+            }
             if (result !== false) {
                 return typeof result === "string" ? result : "";
             }
@@ -444,7 +487,8 @@ export class DirectScannerPlugin extends Plugin {
         this.hasAnswered = true;
         const scan = this.currentScan;
         this.describe(scan, question);
-        this.closeQuestion = this.notification.add(question, {
+        let isAnswered = false;
+        const close = this.notification.add(question, {
             title: this.scanTitle,
             type: "info",
             className: "o_direct_scanner_question",
@@ -452,9 +496,20 @@ export class DirectScannerPlugin extends Plugin {
             buttons: choices.map(({ label, isMain, outcome, onChoose }) => ({
                 name: label,
                 primary: Boolean(isMain),
-                onClick: () => this.whileBusy(() => this.choose(scan, label, outcome, onChoose)),
+                onClick: () => {
+                    if (isAnswered) {
+                        return;
+                    }
+                    isAnswered = true;
+                    close();
+                    return this.whileBusy(
+                        () => this.choose(scan, label, outcome, onChoose),
+                        () => {}
+                    );
+                },
             })),
         });
+        this.closeQuestion = close;
     }
 
     /** @private */

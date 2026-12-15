@@ -183,10 +183,31 @@ test("an empty part field with the cursor takes the part instead of the lines", 
     await contains("[name=part_id] input").click();
     await scan("KEYBOARD");
     expect("[name=part_id] input").toHaveValue("Keyboard");
+    expect(".o_notification:contains(Scanned KEYBOARD)").toHaveCount(1);
     expect(lines()).toEqual(["Keyboard Piece 5.00"]);
     await scan("KEYBOARD");
     expect("[name=part_id] input").toHaveValue("Keyboard");
     expect(lines()).toEqual(["Keyboard Piece 6.00"]);
+});
+
+test.tags("desktop");
+test("a scan meant for an empty field never changes the lines when the cursor moves on first", async () => {
+    const scan = await openOrder(1);
+    const { promise, resolve } = Promise.withResolvers();
+    lookup = promise;
+    await contains("[name=supplier_id] input").click();
+    await scan("1G07C02");
+    await contains("[name=part_id] input").click();
+    await scan("KEYBOARD");
+    await contains("[name=note] input").click();
+    resolve();
+    await animationFrame();
+    await animationFrame();
+    await animationFrame();
+    expect("[name=part_id] input").toHaveValue("");
+    expect(lines()).toEqual(["Keyboard Piece 5.00"]);
+    expect(".o_notification:contains(You moved on)").toHaveCount(1);
+    expect.verifySteps(["find 1G07C02"]);
 });
 
 test.tags("desktop");

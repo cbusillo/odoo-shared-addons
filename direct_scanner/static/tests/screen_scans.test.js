@@ -13,6 +13,7 @@ import {
 } from "@web/../tests/web_test_helpers";
 import { Domain } from "@web/core/domain";
 import { registry } from "@web/core/registry";
+import { charField } from "@web/views/fields/char/char_field";
 import { Many2One, computeM2OProps } from "@web/views/fields/many2one/many2one";
 import { buildM2OFieldDescription, many2OneFieldProps } from "@web/views/fields/many2one/many2one_field";
 import { formView } from "@web/views/form/form_view";
@@ -116,9 +117,16 @@ registry.category("views").add(
             : false;
     })
 );
+class OrderListModel extends listView.Model {
+    kind = "orders";
+}
 registry.category("views").add(
     "test_scanned_orders",
-    withDirectScans(listView, ({ root, code }) => (PARTS[code] ? `${code} in ${root.records.length} orders` : false))
+    withDirectScans({ ...listView, Model: OrderListModel }, ({ controller, root, code }) =>
+        PARTS[code] && controller.model.root === root
+            ? `${code} in ${root.records.length} ${controller.model.kind} of ${controller.props.resModel}`
+            : false
+    )
 );
 
 async function openOrder(resId, { enabled = true, resIds = resId && [resId], view = [false, "form"] } = {}) {
@@ -317,6 +325,10 @@ test("with the setting off, forms and part fields work without the scanner", asy
     expect(lines()).toEqual(["Keyboard Piece 5.00"]);
 });
 
+test("a widget that shows no many2one can't be made to take scans", () => {
+    expect(() => withScanFill(charField)).toThrow(/shows no Many2One/);
+});
+
 test.tags("desktop");
 test("another many2one widget made to take scans fills the same way", async () => {
     const scan = await openOrder(1);
@@ -341,7 +353,7 @@ test("a list made to take scans gets them, and leaves other codes to the lookup"
     onRpc("has_group", () => true);
     const scan = await openOrder(undefined, { view: [false, "list"] });
     await scan("KEYBOARD");
-    expect(".o_notification:contains(KEYBOARD in 4 orders)").toHaveCount(1);
+    expect(".o_notification:contains(KEYBOARD in 4 orders of order)").toHaveCount(1);
     await scan("1G07C02");
     expect.verifySteps(["find 1G07C02"]);
 });

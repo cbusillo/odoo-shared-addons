@@ -169,8 +169,10 @@ registry.category("views").add(
 </xpath>
 ```
 
-When the view already has a `js_class`, wrap that view instead, for example
-`registry.category("views").get("inventory_report_list")`.
+When the view already has a `js_class`, wrap that view instead, imported from
+its module, for example `InventoryReportListView` from
+`@stock/views/list/inventory_report_list_view`. Import it rather than reading it
+from the registry: Odoo loads a module only after the modules it imports.
 
 Scans that arrive while Odoo is still handling an earlier one wait their turn
 and run in arrival order, each on the screen that was open when it arrived. A
@@ -185,13 +187,15 @@ you change anything else.
 
 A many2one field takes a code while it is empty and has the cursor when its
 widget is `direct_scanner_many2one`. For a field that already uses another
-many2one widget, register `withScanFill` of that widget under a new name:
+many2one widget, register `withScanFill` of that widget under a new name. It
+works for a widget whose component shows Odoo's `Many2One`, or its own subclass
+of it, under the name `Many2One`, and refuses any other:
 
 ```js
+import { accountProductField } from "@account/components/account_product_field/account_product_field";
 import { withScanFill } from "@direct_scanner/screen_scans";
 
-const fields = registry.category("fields");
-fields.add("my_scan_product", withScanFill(fields.get("account_product_field")));
+registry.category("fields").add("my_scan_product", withScanFill(accountProductField));
 ```
 
 Then override `_find_field_record(res_model, code)` and return that model's

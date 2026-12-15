@@ -437,9 +437,7 @@ class PurchaseOrderFactory:
 
     @staticmethod
     def receive(order: "odoo.model.purchase_order") -> "odoo.model.stock_picking":
-        receipts = order.picking_ids.filtered(
-            lambda picking: picking.picking_type_code == "incoming" and picking.state not in ("done", "cancel")
-        )
+        receipts = order.picking_ids.filtered(lambda picking: not picking.return_id and picking.state not in ("done", "cancel"))
         if not receipts:
             raise AssertionError(f"{order.display_name} in state {order.state!r} has no open receipt to receive")
         for receipt in receipts:

@@ -79,8 +79,9 @@ no window blocks the screen. Anything else is dropped and never replayed. A scan
 taken while an earlier one is still being handled waits its turn, then runs on
 the screen that was open when it arrived.
 
-1. An empty field with the cursor takes the code if it names a record for that
-   field. A field that already has a value is never replaced.
+1. An empty field with the cursor takes the code if the field takes scans and
+   the code names a record for it. A field that already has a value is never
+   replaced.
 2. Otherwise the open screen gets it, if that screen takes scans.
 3. If a dialog is open that takes no scans, Odoo asks to close it first.
 4. Otherwise Odoo looks the code up and asks, for example, **Open shelf
@@ -136,16 +137,40 @@ useDirectScan(this.input, (code) => this.submitScan(code));
 A screen gets a scan only while its element is in the active window, so a
 dialog's handler wins over the page behind it.
 
-To let a focused many2one field take a code, override
-`_find_field_record(res_model, code)` and return that model's record. The
-field's own domain still applies.
+A product chooses which forms, lists and fields take scans. Nothing in Odoo
+takes one until a product's view or field asks for it.
 
-A product registers a handler for a standard form or list that has one clear
-place for a code. Return `false` when it hasn't. Return a message to show it.
-Return `NOTHING_CHANGED` (from `@direct_scanner/direct_scanner_plugin`) when it
-took the code but changed nothing, for example because the record moved on;
-staff then see no "Scanned" message. Anything else, including nothing, means
-the scan was used.
+A form or list with one clear place for a code gets its own view. Wrap the view
+it extends with `withDirectScans` and a handler, register the result in the
+`views` registry, and set that name as the view's `js_class`. Return `false`
+when the handler can't use the code. Return a message to show it. Return
+`NOTHING_CHANGED` (from `@direct_scanner/direct_scanner_plugin`) when it took
+the code but changed nothing, for example because the record moved on; staff
+then see no "Scanned" message. Anything else, including nothing, means the scan
+was used.
+
+```js
+import { withDirectScans } from "@direct_scanner/screen_scans";
+import { addOneToLines } from "@direct_scanner/scan_lines";
+import { formView } from "@web/views/form/form_view";
+
+registry.category("views").add(
+    "my_purchase_order_form",
+    withDirectScans(formView, async (scan) => {
+        const part = await findPart(scan.code);
+        return part ? addOneToLines(scan, { lines: "order_line", quantity: "product_qty", unit: "uom_id", part }) : false;
+    })
+);
+```
+
+```xml
+<xpath expr="/form" position="attributes">
+    <attribute name="js_class">my_purchase_order_form</attribute>
+</xpath>
+```
+
+When the view already has a `js_class`, wrap that view instead, for example
+`registry.category("views").get("inventory_report_list")`.
 
 Scans that arrive while Odoo is still handling an earlier one wait their turn
 and run in arrival order, each on the screen that was open when it arrived. A
@@ -158,14 +183,19 @@ the part's own unit, as Odoo shows it. `scan.root` is the record or list that wa
 open when the code arrived; check `scan.isStillOpen()` after each wait before
 you change anything else.
 
-```js
-import { addOneToLines } from "@direct_scanner/scan_lines";
+A many2one field takes a code while it is empty and has the cursor when its
+widget is `direct_scanner_many2one`. For a field that already uses another
+many2one widget, register `withScanFill` of that widget under a new name:
 
-registry.category("direct_scanner.screens").add("purchase.order/form", async (scan) => {
-    const part = await findPart(scan.code);
-    return part ? addOneToLines(scan, { lines: "order_line", quantity: "product_qty", unit: "uom_id", part }) : false;
-});
+```js
+import { withScanFill } from "@direct_scanner/screen_scans";
+
+const fields = registry.category("fields");
+fields.add("my_scan_product", withScanFill(fields.get("account_product_field")));
 ```
+
+Then override `_find_field_record(res_model, code)` and return that model's
+record. The field's own domain still applies.
 
 ## Scanner formats
 

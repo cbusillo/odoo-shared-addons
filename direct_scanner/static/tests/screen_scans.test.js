@@ -1,5 +1,7 @@
 import { animationFrame, beforeEach, expect, queryAllTexts, test } from "@odoo/hoot";
+import { Component, useProps, xml } from "@odoo/owl";
 import { addOneToLines } from "@direct_scanner/scan_lines";
+import { withDirectScans, withScanFill } from "@direct_scanner/screen_scans";
 import {
     contains,
     defineModels,
@@ -11,6 +13,10 @@ import {
 } from "@web/../tests/web_test_helpers";
 import { Domain } from "@web/core/domain";
 import { registry } from "@web/core/registry";
+import { Many2One, computeM2OProps } from "@web/views/fields/many2one/many2one";
+import { buildM2OFieldDescription, many2OneFieldProps } from "@web/views/fields/many2one/many2one_field";
+import { formView } from "@web/views/form/form_view";
+import { listView } from "@web/views/list/list_view";
 import { WebClient } from "@web/webclient/webclient";
 import { FakeScanner, useFakeHid } from "./fake_scanner";
 
@@ -59,6 +65,7 @@ class Line extends models.Model {
 class Order extends models.Model {
     _name = "order";
     part_id = fields.Many2one({ relation: "part" });
+    other_part_id = fields.Many2one({ relation: "part" });
     supplier_id = fields.Many2one({ relation: "unit" });
     note = fields.Char();
     line_ids = fields.One2many({ relation: "line" });
@@ -69,33 +76,52 @@ class Order extends models.Model {
         { id: 4, line_ids: [4, 1] },
     ];
     _views = {
-        form: `<form>
-            <field name="part_id" domain="[('id', '!=', 2)]"/><field name="supplier_id"/><field name="note"/>
+        form: `<form js_class="test_scanned_order">
+            <field name="part_id" widget="direct_scanner_many2one" domain="[('id', '!=', 2)]"/>
+            <field name="other_part_id" widget="test_scan_wrapped_part"/><field name="supplier_id"/><field name="note"/>
             <field name="line_ids"><list editable="bottom" limit="1">
-                <field name="product_id"/><field name="uom_id"/><field name="quantity"/>
+                <field name="product_id" widget="direct_scanner_many2one"/><field name="uom_id"/><field name="quantity"/>
             </list></field>
         </form>`,
+        "form,2": `<form><field name="part_id"/><field name="line_ids"><list><field name="product_id"/></list></field></form>`,
+        list: `<list js_class="test_scanned_orders"><field name="note"/></list>`,
     };
 }
 defineModels([Part, Unit, Line, Order]);
 
-async function openOrder(resId, { enabled = true, resIds = [resId] } = {}) {
-    registry.category("direct_scanner.screens").add(
-        "order/form",
-        async (scan) => {
-            await lookup;
-            const part = PARTS[scan.code];
-            return part
-                ? addOneToLines(scan, {
-                      lines: "line_ids",
-                      quantity: "quantity",
-                      unit: "uom_id",
-                      part,
-                  })
-                : false;
-        },
-        { force: true }
-    );
+/** Another product's many2one widget, such as account_product_field: Odoo's Many2One inside its own template. */
+class WrappedPart extends Component {
+    static template = xml`<div class="o_test_wrapped_part"><Many2One t-props="this.m2oProps"/></div>`;
+    static components = { Many2One };
+    props = useProps(many2OneFieldProps);
+
+    get m2oProps() {
+        return computeM2OProps(this.props);
+    }
+}
+registry.category("fields").add("test_scan_wrapped_part", withScanFill(buildM2OFieldDescription(WrappedPart)));
+
+registry.category("views").add(
+    "test_scanned_order",
+    withDirectScans(formView, async (scan) => {
+        await lookup;
+        const part = PARTS[scan.code];
+        return part
+            ? addOneToLines(scan, {
+                  lines: "line_ids",
+                  quantity: "quantity",
+                  unit: "uom_id",
+                  part,
+              })
+            : false;
+    })
+);
+registry.category("views").add(
+    "test_scanned_orders",
+    withDirectScans(listView, ({ root, code }) => (PARTS[code] ? `${code} in ${root.records.length} orders` : false))
+);
+
+async function openOrder(resId, { enabled = true, resIds = resId && [resId], view = [false, "form"] } = {}) {
     onRpc("direct.scanner", "find_for_field", async ({ args: [relation, code, domain] }) => {
         await lookup;
         const part = relation === "part" && PARTS[code];
@@ -114,9 +140,9 @@ async function openOrder(resId, { enabled = true, resIds = [resId] } = {}) {
             type: "ir.actions.act_window",
             res_model: "order",
             res_id: resId,
-            views: [[false, "form"]],
+            views: [view],
         },
-        { props: { resIds } }
+        { props: resIds ? { resIds } : {} }
     );
     return async (code) => {
         scanner.scan(code);
@@ -289,4 +315,33 @@ test("with the setting off, forms and part fields work without the scanner", asy
     await scan("KEYBOARD");
     expect("[name=part_id] input").toHaveValue("");
     expect(lines()).toEqual(["Keyboard Piece 5.00"]);
+});
+
+test.tags("desktop");
+test("another many2one widget made to take scans fills the same way", async () => {
+    const scan = await openOrder(1);
+    await contains("[name=other_part_id] input").click();
+    await scan("KEYBOARD");
+    expect("[name=other_part_id] .o_test_wrapped_part input").toHaveValue("Keyboard");
+    expect(lines()).toEqual(["Keyboard Piece 5.00"]);
+});
+
+test.tags("desktop");
+test("a form and a part field that don't take scans leave the code to the lookup", async () => {
+    const scan = await openOrder(1, { view: [2, "form"] });
+    await contains("[name=part_id] input").click();
+    await scan("KEYBOARD");
+    expect("[name=part_id] input").toHaveValue("");
+    expect("[name=line_ids] .o_data_row").toHaveCount(1);
+    expect.verifySteps(["find KEYBOARD"]);
+});
+
+test.tags("desktop");
+test("a list made to take scans gets them, and leaves other codes to the lookup", async () => {
+    onRpc("has_group", () => true);
+    const scan = await openOrder(undefined, { view: [false, "list"] });
+    await scan("KEYBOARD");
+    expect(".o_notification:contains(KEYBOARD in 4 orders)").toHaveCount(1);
+    await scan("1G07C02");
+    expect.verifySteps(["find 1G07C02"]);
 });

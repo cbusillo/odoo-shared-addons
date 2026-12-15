@@ -1,57 +1,48 @@
 import { usePlugin } from "@odoo/owl";
 import { _t } from "@web/core/l10n/translation";
 import { registry } from "@web/core/registry";
-import { patch } from "@web/core/utils/patch";
 import { Many2One } from "@web/views/fields/many2one/many2one";
-import { FormController } from "@web/views/form/form_controller";
-import { ListController } from "@web/views/list/list_controller";
 import { DirectScannerPlugin, canUseDirectScanner, useDirectScan } from "./direct_scanner_plugin";
 
 /**
- * @typedef {{ controller: FormController | ListController, root: object, scanner: DirectScannerPlugin, code: string, isStillOpen: () => boolean }} ScreenScan
+ * @typedef {{ controller: object, root: object, scanner: DirectScannerPlugin, code: string, isStillOpen: () => boolean }} ScreenScan
  * @typedef {(scan: ScreenScan) => Promise<string | boolean | void> | string | boolean | void} ScreenHandler
  */
 
-const screenHandlers = registry.category("direct_scanner.screens");
-
-function useScreenHandler(controller, viewType) {
-    const handler = screenHandlers.get(`${controller.props.resModel}/${viewType}`, null);
-    if (!handler || !canUseDirectScanner()) {
-        return;
+/**
+ * A form or list view whose screen takes direct scans. Register the result in the `views` registry under its
+ * own name and set that name as the view's `js_class`.
+ *
+ * @template {{ Controller: Function }} View
+ * @param {View} view the view it extends, such as `formView` or a view already in the `views` registry
+ * @param {ScreenHandler} onScan
+ * @returns {View}
+ */
+export function withDirectScans(view, onScan) {
+    class DirectScanController extends view.Controller {
+        setup() {
+            super.setup();
+            if (canUseDirectScanner()) {
+                const scanner = usePlugin(DirectScannerPlugin);
+                useDirectScan(this.rootRef, (code, opened) => onScan({ controller: this, scanner, code, ...opened }), {
+                    atArrival: () => whatIsOpen(this),
+                });
+            }
+        }
     }
-    const scanner = usePlugin(DirectScannerPlugin);
-    useDirectScan(
-        controller.rootRef,
-        (code, opened) => handler({ controller, scanner, code, ...opened }),
-        { atArrival: () => whatIsOpen(controller) }
-    );
+    return { ...view, Controller: DirectScanController };
 }
 
 function whatIsOpen(controller) {
     const { root } = controller.model;
     const { resId } = root;
     const isStillOpen = () =>
-        Boolean(controller.rootRef()?.isConnected) &&
-        controller.model.root === root &&
-        root.resId === resId;
+        Boolean(controller.rootRef()?.isConnected) && controller.model.root === root && root.resId === resId;
     return { root, isStillOpen };
 }
 
-patch(FormController.prototype, {
-    setup() {
-        super.setup();
-        useScreenHandler(this, "form");
-    },
-});
-
-patch(ListController.prototype, {
-    setup() {
-        super.setup();
-        useScreenHandler(this, "list");
-    },
-});
-
-patch(Many2One.prototype, {
+/** Odoo's many2one input, filled by a direct scan while it is empty and has the cursor. */
+export class ScanFillMany2One extends Many2One {
     setup() {
         super.setup();
         if (canUseDirectScanner()) {
@@ -61,20 +52,19 @@ patch(Many2One.prototype, {
                 atArrival: () => this.isWaitingForScan,
             });
         }
-    },
+    }
 
     get isWaitingForScan() {
         const { readonly, value } = this.props;
         return !readonly && !value && Boolean(this.rootRef()?.contains(document.activeElement));
-    },
+    }
 
-    async fillFromScan(code, wasWaiting = this.isWaitingForScan) {
+    async fillFromScan(code, wasWaiting) {
         if (!wasWaiting) {
             return false;
         }
         if (!this.isWaitingForScan) {
-            this.directScanner.warn(_t("You moved on before Odoo found that code. Scan again."));
-            return;
+            return this.movedOn();
         }
         const { domain, relation } = this.props;
         const found = await this.directScanner.findForField(
@@ -90,10 +80,31 @@ patch(Many2One.prototype, {
             return;
         }
         if (!this.isWaitingForScan) {
-            this.directScanner.warn(_t("You moved on before Odoo found that code. Scan again."));
-            return;
+            return this.movedOn();
         }
         await this.update({ id: found.id, display_name: found.display_name });
         return true;
-    },
-});
+    }
+
+    movedOn() {
+        this.directScanner.warn(_t("You moved on before Odoo found that code. Scan again."));
+    }
+}
+
+/**
+ * A many2one field widget whose empty input takes a direct scan. Register the result in the `fields` registry
+ * under its own name and set that name as the field's `widget`.
+ *
+ * @param {{ component: Function }} field a field description whose template shows Odoo's `Many2One`, such as
+ *   `many2one` or `account_product_field` from the `fields` registry
+ */
+export function withScanFill(field) {
+    const Field = field.component;
+    class ScanFillField extends Field {
+        static components = { ...Field.components, Many2One: ScanFillMany2One };
+    }
+    return { ...field, component: ScanFillField };
+}
+
+const fieldWidgets = registry.category("fields");
+fieldWidgets.add("direct_scanner_many2one", withScanFill(fieldWidgets.get("many2one")));

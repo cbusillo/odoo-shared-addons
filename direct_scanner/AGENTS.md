@@ -8,7 +8,9 @@ This addon owns the device connection, scan assembly, focus rules and the
 question before opening a record. Products own code types, record access and
 what each match opens.
 
-- A dropped scan stays dropped. Never queue, replay or complete one later.
+- A refused or interrupted scan stays refused. Never replay or complete one
+  later. Accepted scans run one at a time, in arrival order, on the screen they
+  arrived on.
 - Never send a direct scan to Odoo's `barcode` service or into a focused field.
 - Tests use the simulated device in `static/tests/fake_scanner.js`. Match any
   new report layout to the maker's document or a capture from the device.

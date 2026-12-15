@@ -75,7 +75,9 @@ add its own under **Scanner Models**.
 ## What happens to a scan
 
 Odoo takes a scan only when it arrives whole, in the focused Odoo window, while
-no other scan is being handled. Anything else is dropped and never replayed.
+no window blocks the screen. Anything else is dropped and never replayed. A scan
+taken while an earlier one is still being handled waits its turn, then runs on
+the screen that was open when it arrived.
 
 1. An empty field with the cursor takes the code if it names a record for that
    field. A field that already has a value is never replaced.
@@ -140,6 +142,15 @@ field's own domain still applies.
 
 A product registers a handler for a standard form or list that has one clear
 place for a code. Return `false` when it hasn't. Return a message to show it.
+Return `NOTHING_CHANGED` (from `@direct_scanner/direct_scanner_plugin`) when it
+took the code but changed nothing, for example because the record moved on;
+staff then see no "Scanned" message. Anything else, including nothing, means
+the scan was used.
+
+Scans that arrive while Odoo is still handling an earlier one wait their turn
+and run in arrival order, each on the screen that was open when it arrived. A
+scan already waiting when its scanner is unplugged still runs, because its code
+was read in full.
 `addOneToLines` adds 1 to the part's line or adds a line, asks when the part is
 on several, and saves nothing. Name the line's `unit` field: a line in another
 unit is left alone. When the view has no unit field, the line is taken to be in

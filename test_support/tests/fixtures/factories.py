@@ -18,31 +18,6 @@ def _get_root_product_category(
     return root_category
 
 
-def _ensure_product_variant(
-    product_template: "odoo.model.product_template",
-) -> "odoo.model.product_product":
-    product_variant = (
-        product_template.env["product.product"]
-        .with_context(active_test=False)
-        .search(
-            [("product_tmpl_id", "=", product_template.id)],
-            limit=1,
-        )
-    )
-    if not product_variant:
-        # Some template create paths defer variant materialization until explicitly requested.
-        product_template._create_variant_ids()
-        product_variant = (
-            product_template.env["product.product"]
-            .with_context(active_test=False)
-            .search(
-                [("product_tmpl_id", "=", product_template.id)],
-                limit=1,
-            )
-        )
-    return product_variant
-
-
 class ProductFactory:
     @classmethod
     def create(cls, environment: Environment, **kwargs: OdooValue) -> "odoo.model.product_template":
@@ -59,9 +34,7 @@ class ProductFactory:
             "uom_id": environment.ref("uom.product_uom_unit").id,
         }
         defaults.update(kwargs)
-        product_template = environment["product.template"].create(defaults)
-        _ensure_product_variant(product_template)
-        return product_template
+        return environment["product.template"].create(defaults)
 
     @classmethod
     def create_batch(cls, environment: Environment, count: int = 5, **kwargs: OdooValue) -> "odoo.model.product_template":
@@ -371,7 +344,15 @@ class VendorFactory:
         vendor = PartnerFactory.create_company(environment, **vendor_values)
         if supplies:
             environment["product.supplierinfo"].create(
-                [{"partner_id": vendor.id, "product_tmpl_id": product.product_tmpl_id.id, "price": price} for product in supplies]
+                [
+                    {
+                        "partner_id": vendor.id,
+                        "product_tmpl_id": product.product_tmpl_id.id,
+                        "product_id": product.id,
+                        "price": price,
+                    }
+                    for product in supplies
+                ]
             )
         return vendor
 
@@ -404,10 +385,19 @@ class PickingFactory:
             picking.action_confirm()
         if picking.state != "assigned":
             picking.action_assign()
+        _refuse_short_moves(picking)
         result = picking.button_validate()
         if picking.state != "done":
             follow_up = result.get("res_model") if isinstance(result, dict) else result
             raise AssertionError(f"{picking.display_name} stopped in state {picking.state!r}; Validate returned {follow_up!r}")
+
+
+def _refuse_short_moves(picking: "odoo.model.stock_picking") -> None:
+    for move in picking.move_ids:
+        if move.uom_id.compare(move.quantity, move.product_uom_qty) < 0:
+            raise AssertionError(
+                f"{picking.display_name} has {move.quantity} of {move.product_uom_qty} {move.product_id.display_name} ready"
+            )
 
 
 class PurchaseOrderFactory:
@@ -427,7 +417,11 @@ class PurchaseOrderFactory:
         line_values = {"product_id": product.id, "product_qty": quantity}
         if price_unit is not None:
             line_values["price_unit"] = price_unit
-        values = {"partner_id": vendor.id, "order_line": [Command.create(line_values)]}
+        values = {
+            "partner_id": vendor.id,
+            "picking_type_id": _company_warehouse(environment).in_type_id.id,
+            "order_line": [Command.create(line_values)],
+        }
         values.update(kwargs)
         order = environment["purchase.order"].create(values)
         if confirm:
@@ -439,6 +433,8 @@ class PurchaseOrderFactory:
     @staticmethod
     def receive(order: "odoo.model.purchase_order") -> "odoo.model.stock_picking":
         receipts = order.picking_ids.filtered(lambda picking: picking.state not in ("done", "cancel"))
+        if not receipts:
+            raise AssertionError(f"{order.display_name} in state {order.state!r} has no open receipt to receive")
         for receipt in receipts:
             PickingFactory.validate(receipt)
         return receipts

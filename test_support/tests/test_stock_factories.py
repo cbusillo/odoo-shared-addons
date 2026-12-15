@@ -25,6 +25,18 @@ class TestStockFactories(common.TransactionCase):
         self.assertEqual(vendor.supplier_rank, 1)
         self.assertEqual(self.part.seller_ids.mapped(lambda seller: (seller.partner_id, seller.price)), [(vendor, 7.5)])
 
+    def test_vendor_price_leaks_to_sibling_variants(self) -> None:
+        supplied, sibling = ProductFactory.create_with_variants(self.env, variant_count=2, is_storable=True).product_variant_ids
+        vendor = VendorFactory.create(self.env, supplies=supplied, price=7.5)
+
+        prices = [
+            PurchaseOrderFactory.create(self.env, product=variant, vendor=vendor).order_line.price_unit
+            for variant in (supplied, sibling)
+        ]
+
+        self.assertEqual(prices[0], 7.5)
+        self.assertNotEqual(prices[1], 7.5)
+
     def test_purchase_order_not_confirmed_into_receipt(self) -> None:
         order = PurchaseOrderFactory.create(self.env, product=self.part, quantity=4)
 
@@ -48,6 +60,24 @@ class TestStockFactories(common.TransactionCase):
         self.assertEqual(receipts.mapped("state"), ["done"])
         self.assertEqual(order.order_line.qty_received, 4)
         self.assertEqual(self._on_hand(), 4)
+
+    def test_receiving_order_without_receipt_passes_silently(self) -> None:
+        order = PurchaseOrderFactory.create(self.env, product=self.part, confirm=False)
+
+        with self.assertRaisesRegex(AssertionError, "no open receipt"):
+            PurchaseOrderFactory.receive(order)
+
+    def test_defaults_receive_and_count_in_different_warehouses(self) -> None:
+        first_warehouse = self.env["stock.warehouse"].create({"name": "Factory first", "code": "FFW", "sequence": 0})
+
+        order = PurchaseOrderFactory.create(self.env)
+        PurchaseOrderFactory.receive(order)
+        product = order.order_line.product_id
+        quant = StockQuantFactory.create(self.env, product=product, quantity=5)
+
+        self.assertEqual(order.picking_ids.location_dest_id, first_warehouse.lot_stock_id)
+        self.assertEqual(quant.location_id, first_warehouse.lot_stock_id)
+        self.assertEqual(PickingFactory.create(self.env, product=product).picking_type_id, first_warehouse.out_type_id)
 
     def test_quant_written_without_inventory_count(self) -> None:
         shelf = self.env["stock.location"].create({"name": "Factory shelf", "location_id": self.warehouse.lot_stock_id.id})
@@ -83,11 +113,15 @@ class TestStockFactories(common.TransactionCase):
         self.assertEqual(picking.state, "done")
         self.assertEqual(self._on_hand(), 2)
 
-    def test_partial_delivery_passes_validation_silently(self) -> None:
-        StockQuantFactory.create(self.env, product=self.part, quantity=1)
-        picking = PickingFactory.create(self.env, product=self.part, quantity=3)
+    def test_short_delivery_passes_validation_silently(self) -> None:
+        for backorder_policy in ("ask", "always", "never"):
+            with self.subTest(backorder_policy=backorder_policy):
+                self.warehouse.out_type_id.create_backorder = backorder_policy
+                part = ProductFactory.create(self.env, is_storable=True).product_variant_id
+                StockQuantFactory.create(self.env, product=part, quantity=1)
+                picking = PickingFactory.create(self.env, product=part, quantity=3)
 
-        with self.assertRaisesRegex(AssertionError, "stock.backorder.confirmation"):
-            PickingFactory.validate(picking)
+                with self.assertRaisesRegex(AssertionError, "1.0 of 3.0"):
+                    PickingFactory.validate(picking)
 
-        self.assertEqual(picking.state, "assigned")
+                self.assertEqual(picking.state, "assigned")

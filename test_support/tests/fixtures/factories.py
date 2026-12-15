@@ -386,14 +386,19 @@ class PickingFactory:
         if picking.state != "assigned":
             picking.action_assign()
         _refuse_short_moves(picking)
+        _open_moves(picking).picked = True
         result = picking.button_validate()
         if picking.state != "done":
             follow_up = result.get("res_model") if isinstance(result, dict) else result
             raise AssertionError(f"{picking.display_name} stopped in state {picking.state!r}; Validate returned {follow_up!r}")
 
 
+def _open_moves(picking: "odoo.model.stock_picking") -> "odoo.model.stock_move":
+    return picking.move_ids.filtered(lambda move: move.state not in ("done", "cancel"))
+
+
 def _refuse_short_moves(picking: "odoo.model.stock_picking") -> None:
-    for move in picking.move_ids:
+    for move in _open_moves(picking):
         if move.uom_id.compare(move.quantity, move.product_uom_qty) < 0:
             raise AssertionError(
                 f"{picking.display_name} has {move.quantity} of {move.product_uom_qty} {move.product_id.display_name} ready"
@@ -432,7 +437,9 @@ class PurchaseOrderFactory:
 
     @staticmethod
     def receive(order: "odoo.model.purchase_order") -> "odoo.model.stock_picking":
-        receipts = order.picking_ids.filtered(lambda picking: picking.state not in ("done", "cancel"))
+        receipts = order.picking_ids.filtered(
+            lambda picking: picking.picking_type_code == "incoming" and picking.state not in ("done", "cancel")
+        )
         if not receipts:
             raise AssertionError(f"{order.display_name} in state {order.state!r} has no open receipt to receive")
         for receipt in receipts:

@@ -1,3 +1,5 @@
+from odoo import Command
+
 from .common_imports import common
 from .fixtures.factories import (
     PickingFactory,
@@ -67,6 +69,17 @@ class TestStockFactories(common.TransactionCase):
         with self.assertRaisesRegex(AssertionError, "no open receipt"):
             PurchaseOrderFactory.receive(order)
 
+    def test_receiving_validates_open_vendor_return(self) -> None:
+        order = PurchaseOrderFactory.create(self.env, product=self.part, quantity=4)
+        receipt = PurchaseOrderFactory.receive(order)
+        vendor_return = receipt.browse(receipt.action_return()["res_id"])
+
+        with self.assertRaisesRegex(AssertionError, "no open receipt"):
+            PurchaseOrderFactory.receive(order)
+
+        self.assertNotEqual(vendor_return.state, "done")
+        self.assertEqual(self._on_hand(), 4)
+
     def test_defaults_receive_and_count_in_different_warehouses(self) -> None:
         first_warehouse = self.env["stock.warehouse"].create({"name": "Factory first", "code": "FFW", "sequence": 0})
 
@@ -112,6 +125,21 @@ class TestStockFactories(common.TransactionCase):
 
         self.assertEqual(picking.state, "done")
         self.assertEqual(self._on_hand(), 2)
+
+    def test_validation_skips_moves_left_unpicked(self) -> None:
+        second_part = ProductFactory.create(self.env, is_storable=True).product_variant_id
+        for part in (self.part, second_part):
+            StockQuantFactory.create(self.env, product=part, quantity=2)
+        picking = PickingFactory.create(
+            self.env,
+            move_ids=[Command.create({"product_id": part.id, "product_uom_qty": 2}) for part in (self.part, second_part)],
+        )
+        picking.action_assign()
+        picking.move_ids[0].picked = True
+
+        PickingFactory.validate(picking)
+
+        self.assertEqual(picking.move_ids.mapped("state"), ["done", "done"])
 
     def test_short_delivery_passes_validation_silently(self) -> None:
         for backorder_policy in ("ask", "always", "never"):

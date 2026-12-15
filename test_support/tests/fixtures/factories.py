@@ -2,6 +2,7 @@ import random
 import secrets
 from datetime import datetime, timedelta
 
+from odoo import Command
 from odoo.api import Environment
 
 from ..base_types import OdooValue
@@ -348,16 +349,139 @@ class FiscalPositionFactory:
         return environment["account.fiscal.position"].create(defaults)
 
 
+def _company_warehouse(environment: Environment) -> "odoo.model.stock_warehouse":
+    return environment["stock.warehouse"].search([("company_id", "=", environment.company.id)], limit=1)
+
+
+def _storable_product(environment: Environment) -> "odoo.model.product_product":
+    return ProductFactory.create(environment, is_storable=True).product_variant_id
+
+
+class VendorFactory:
+    @staticmethod
+    def create(
+        environment: Environment,
+        *,
+        supplies: "odoo.model.product_product | None" = None,
+        price: float = 10.0,
+        **kwargs: OdooValue,
+    ) -> "odoo.model.res_partner":
+        vendor_values = {"name": generate_unique_name("Test Vendor"), "customer_rank": 0, "supplier_rank": 1}
+        vendor_values.update(kwargs)
+        vendor = PartnerFactory.create_company(environment, **vendor_values)
+        if supplies:
+            environment["product.supplierinfo"].create(
+                [{"partner_id": vendor.id, "product_tmpl_id": product.product_tmpl_id.id, "price": price} for product in supplies]
+            )
+        return vendor
+
+
+class PickingFactory:
+    @staticmethod
+    def create(
+        environment: Environment,
+        *,
+        picking_type: "odoo.model.stock_picking_type | None" = None,
+        product: "odoo.model.product_product | None" = None,
+        quantity: float = 1.0,
+        confirm: bool = True,
+        **kwargs: OdooValue,
+    ) -> "odoo.model.stock_picking":
+        product = product or _storable_product(environment)
+        values = {
+            "picking_type_id": (picking_type or _company_warehouse(environment).out_type_id).id,
+            "move_ids": [Command.create({"product_id": product.id, "product_uom_qty": quantity})],
+        }
+        values.update(kwargs)
+        picking = environment["stock.picking"].create(values)
+        if confirm:
+            picking.action_confirm()
+        return picking
+
+    @staticmethod
+    def validate(picking: "odoo.model.stock_picking") -> None:
+        if picking.state == "draft":
+            picking.action_confirm()
+        if picking.state != "assigned":
+            picking.action_assign()
+        result = picking.button_validate()
+        if picking.state != "done":
+            follow_up = result.get("res_model") if isinstance(result, dict) else result
+            raise AssertionError(f"{picking.display_name} stopped in state {picking.state!r}; Validate returned {follow_up!r}")
+
+
+class PurchaseOrderFactory:
+    @staticmethod
+    def create(
+        environment: Environment,
+        *,
+        product: "odoo.model.product_product | None" = None,
+        quantity: float = 1.0,
+        vendor: "odoo.model.res_partner | None" = None,
+        price_unit: float | None = None,
+        confirm: bool = True,
+        **kwargs: OdooValue,
+    ) -> "odoo.model.purchase_order":
+        product = product or _storable_product(environment)
+        vendor = vendor or VendorFactory.create(environment, supplies=product)
+        line_values = {"product_id": product.id, "product_qty": quantity}
+        if price_unit is not None:
+            line_values["price_unit"] = price_unit
+        values = {"partner_id": vendor.id, "order_line": [Command.create(line_values)]}
+        values.update(kwargs)
+        order = environment["purchase.order"].create(values)
+        if confirm:
+            order.button_confirm()
+            if order.state != "purchase":
+                raise AssertionError(f"{order.display_name} stopped in state {order.state!r} after Confirm Order")
+        return order
+
+    @staticmethod
+    def receive(order: "odoo.model.purchase_order") -> "odoo.model.stock_picking":
+        receipts = order.picking_ids.filtered(lambda picking: picking.state not in ("done", "cancel"))
+        for receipt in receipts:
+            PickingFactory.validate(receipt)
+        return receipts
+
+
+class StockQuantFactory:
+    @staticmethod
+    def create(
+        environment: Environment,
+        *,
+        product: "odoo.model.product_product | None" = None,
+        quantity: float = 10.0,
+        location: "odoo.model.stock_location | None" = None,
+        lot: "odoo.model.stock_lot | None" = None,
+    ) -> "odoo.model.stock_quant":
+        values = {
+            "product_id": (product or _storable_product(environment)).id,
+            "location_id": (location or _company_warehouse(environment).lot_stock_id).id,
+            "inventory_quantity": quantity,
+        }
+        if lot:
+            values["lot_id"] = lot.id
+        quant = environment["stock.quant"].with_context(inventory_mode=True).create(values)
+        conflict = quant.action_apply_inventory()
+        if conflict:
+            raise AssertionError(f"Inventory count for {quant.display_name} opened {conflict['res_model']!r}")
+        return quant
+
+
 __all__ = [
     "CrmTagFactory",
     "CurrencyFactory",
     "DeliveryCarrierFactory",
     "FiscalPositionFactory",
     "PartnerFactory",
+    "PickingFactory",
     "ProductAttributeFactory",
     "ProductFactory",
     "ProductTagFactory",
+    "PurchaseOrderFactory",
     "ResUsersFactory",
     "SaleOrderFactory",
     "SaleOrderLineFactory",
+    "StockQuantFactory",
+    "VendorFactory",
 ]

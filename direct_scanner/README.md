@@ -187,9 +187,10 @@ you change anything else.
 
 A many2one field takes a code while it is empty and has the cursor when its
 widget is `direct_scanner_many2one`. For a field that already uses another
-many2one widget, register `withScanFill` of that widget under a new name. It
-works for a widget whose component shows Odoo's `Many2One`, or its own subclass
-of it, under the name `Many2One`, and refuses any other:
+many2one widget, register `withScanFill` of that widget under a new name. The
+widget's component must show Odoo's `Many2One`, or its own subclass of it,
+under the name `Many2One` in its template. `withScanFill` refuses a widget with
+no `Many2One` component:
 
 ```js
 import { accountProductField } from "@account/components/account_product_field/account_product_field";

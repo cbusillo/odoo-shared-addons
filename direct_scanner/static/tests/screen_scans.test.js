@@ -90,10 +90,18 @@ class Order extends models.Model {
 }
 defineModels([Part, Unit, Line, Order]);
 
-/** Another product's many2one widget, such as account_product_field: Odoo's Many2One inside its own template. */
+/** Another product's many2one input, with its own way of taking a value. */
+class TaggedMany2One extends Many2One {
+    update(value) {
+        expect.step(`tagged ${value.display_name}`);
+        return super.update(value);
+    }
+}
+
+/** Another product's many2one widget, such as account_product_field: its Many2One inside its own template. */
 class WrappedPart extends Component {
     static template = xml`<div class="o_test_wrapped_part"><Many2One t-props="this.m2oProps"/></div>`;
-    static components = { Many2One };
+    static components = { Many2One: TaggedMany2One };
     props = useProps(many2OneFieldProps);
 
     get m2oProps() {
@@ -330,12 +338,13 @@ test("a widget that shows no many2one can't be made to take scans", () => {
 });
 
 test.tags("desktop");
-test("another many2one widget made to take scans fills the same way", async () => {
+test("another many2one widget made to take scans fills the same way, through its own input", async () => {
     const scan = await openOrder(1);
     await contains("[name=other_part_id] input").click();
     await scan("KEYBOARD");
     expect("[name=other_part_id] .o_test_wrapped_part input").toHaveValue("Keyboard");
     expect(lines()).toEqual(["Keyboard Piece 5.00"]);
+    expect.verifySteps(["tagged Keyboard"]);
 });
 
 test.tags("desktop");

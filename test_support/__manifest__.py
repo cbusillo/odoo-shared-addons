@@ -13,6 +13,7 @@
         "account",
         "crm",
         "stock",
+        "purchase_stock",
     ],
     "installable": True,
     "application": False,

@@ -941,6 +941,80 @@ test("Don't ask on this computer is remembered", async () => {
     expect(SWITCH_OFFER).toHaveCount(0);
 });
 
+class BackorderDialog extends Component {
+    static components = { Dialog };
+    static template = xml`
+        <Dialog title="'Create Backorder?'">
+            You have processed less than the initial demand.
+            <input class="o_backorder_note" aria-label="Note"/>
+            <t t-set-slot="footer">
+                <button class="btn btn-primary" t-on-click="() => this.answer('Create Backorder')">Create Backorder</button>
+                <button class="btn btn-secondary" t-on-click="() => this.answer('No Backorder')">No Backorder</button>
+            </t>
+        </Dialog>`;
+
+    answer(choice) {
+        expect.step(choice);
+        this.env.dialogData.close();
+    }
+}
+
+function tapTarget(element) {
+    const { x, y, width, height } = element.getBoundingClientRect();
+    return document.elementFromPoint(x + width / 2, y + height / 2);
+}
+
+// Runs in the phone and desktop suites. Found on a phone: the offer stayed
+// over the backorder dialog and took the tap meant for its buttons.
+test("an open dialog keeps its buttons, and the offer comes back once it is answered", async () => {
+    await openOdoo({ allowed: [] });
+    await typeCode("1g07c02");
+    expect(SWITCH_OFFER).toHaveCount(1);
+    getService("dialog").add(BackorderDialog);
+    // The dialog takes the screen once it is mounted; the page settles a frame later.
+    await animationFrame();
+    await animationFrame();
+    expect(SWITCH_OFFER).toHaveCount(0);
+    const buttons = queryAll(".o_dialog .modal-footer button");
+    expect(buttons).toHaveLength(2);
+    for (const button of buttons) {
+        expect(tapTarget(button)).toBe(button, {
+            message: `${button.textContent} takes its own tap`,
+        });
+    }
+    await contains(".o_dialog .modal-footer button:contains(No Backorder)").click();
+    await animationFrame();
+    expect.verifySteps(["No Backorder"]);
+    expect(SWITCH_OFFER).toHaveCount(1);
+});
+
+test.tags("desktop");
+test("a code typed while a dialog is open is offered once the dialog closes", async () => {
+    await openOdoo({ allowed: [] });
+    getService("dialog").add(BackorderDialog);
+    await animationFrame();
+    await typeCode("1g07c02");
+    expect(".o_backorder_note").toHaveValue("1g07c02");
+    expect(SWITCH_OFFER).toHaveCount(0);
+    await contains(".o_dialog .modal-footer button:contains(Create Backorder)").click();
+    await animationFrame();
+    expect.verifySteps(["Create Backorder"]);
+    expect(SWITCH_OFFER).toHaveCount(1);
+});
+
+test.tags("desktop");
+test("a waiting offer stays away once another tab says not to ask", async () => {
+    await openOdoo({ allowed: [] });
+    await typeCode("1g07c02");
+    getService("dialog").add(BackorderDialog);
+    await animationFrame();
+    localStorage.setItem(NO_SWITCH_OFFER_KEY, "1");
+    await contains(".o_dialog .modal-footer button:contains(No Backorder)").click();
+    await animationFrame();
+    expect.verifySteps(["No Backorder"]);
+    expect(SWITCH_OFFER).toHaveCount(0);
+});
+
 test.tags("desktop");
 test("with one scanner connected, the codes offer a second one its own model and Connect", async () => {
     const scanner = new FakeScanner();

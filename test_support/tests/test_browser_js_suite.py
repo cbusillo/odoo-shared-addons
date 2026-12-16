@@ -3,6 +3,8 @@ from typing import Any
 from unittest import SkipTest
 from unittest.mock import Mock, patch
 
+from odoo.tests import HttpCase
+
 from .common_imports import common
 from .fixtures.base_cases import SharedTourTestCase, run_browser_js_suite
 
@@ -64,3 +66,22 @@ class TestBrowserJsSuite(common.TransactionCase):
                 with self.assertRaises(type(error)) as caught:
                     self._run([TimeoutError(), error], retry_timeout=29)
                 self.assertIs(caught.exception, error)
+
+
+@common.tagged(*common.UNIT_TAGS)
+class TestSharedStartTour(common.TransactionCase):
+    def test_start_tour_hands_odoo_its_other_options(self) -> None:
+        """Breaks if the shared override drops Odoo's start_tour options, or signs in a tour that asked for no login."""
+        tour_case = SharedTourTestCase.__new__(SharedTourTestCase)
+        tour_case.env = SimpleNamespace(cr=SimpleNamespace(dbname="tour-db"))
+        tour_case.tour_timeout, tour_case.tour_step_delay_seconds = 120, 0
+        with patch.object(HttpCase, "start_tour") as odoo_start_tour:
+            tour_case.start_tour("/web/login", "signed_out_tour", login="", cookies={"tour": "value"})
+        odoo_start_tour.assert_called_once_with(
+            "/web/login?db=tour-db",
+            "signed_out_tour",
+            login="",
+            timeout=120,
+            step_delay=None,
+            cookies={"tour": "value"},
+        )

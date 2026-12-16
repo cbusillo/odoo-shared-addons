@@ -204,10 +204,15 @@ export class ScannerSystray extends Component {
                 { capture: true, passive: true }
             );
             // An open dialog holds the screen until it is answered: the offer
-            // waits until the page is on top again.
+            // waits until the page is on top again, unless another tab was
+            // told not to ask meanwhile.
             this.isOffering = signal(false);
             useEffect(() => {
                 if (this.isOffering() && this.ui.activeElement() === document) {
+                    if (localStorage.getItem(NO_SWITCH_OFFER_KEY)) {
+                        this.isOffering.set(false);
+                        return;
+                    }
                     return this.showOffer();
                 }
             });

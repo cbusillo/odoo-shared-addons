@@ -974,6 +974,7 @@ test("an open dialog keeps its buttons, and the offer comes back once it is answ
     // The dialog takes the screen once it is mounted; the page settles a frame later.
     await animationFrame();
     await animationFrame();
+    expect(SWITCH_OFFER).toHaveCount(0);
     const buttons = queryAll(".o_dialog .modal-footer button");
     expect(buttons).toHaveLength(2);
     for (const button of buttons) {
@@ -999,6 +1000,19 @@ test("a code typed while a dialog is open is offered once the dialog closes", as
     await animationFrame();
     expect.verifySteps(["Create Backorder"]);
     expect(SWITCH_OFFER).toHaveCount(1);
+});
+
+test.tags("desktop");
+test("a waiting offer stays away once another tab says not to ask", async () => {
+    await openOdoo({ allowed: [] });
+    await typeCode("1g07c02");
+    getService("dialog").add(BackorderDialog);
+    await animationFrame();
+    localStorage.setItem(NO_SWITCH_OFFER_KEY, "1");
+    await contains(".o_dialog .modal-footer button:contains(No Backorder)").click();
+    await animationFrame();
+    expect.verifySteps(["No Backorder"]);
+    expect(SWITCH_OFFER).toHaveCount(0);
 });
 
 test.tags("desktop");

@@ -24,5 +24,7 @@ Implementation Notes
 - Factories build records through Odoo's public flows: confirm the order,
   validate the picking, apply the inventory count. Never write stock rows or
   call private methods such as `_update_available_quantity`.
+- `SharedTourTestCase.start_tour` passes Odoo's other `start_tour` options,
+  such as `cookies`, through. `login=""` runs the tour signed out.
 - Keep imports light so test support can be installed alongside focused addon
   test runs without pulling unnecessary runtime behavior.

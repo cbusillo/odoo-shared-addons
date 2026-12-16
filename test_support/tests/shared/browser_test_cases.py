@@ -207,8 +207,12 @@ class SharedTourTestCaseBase(MultiWorkerHttpCaseBase):
         login: str | None = None,
         timeout: int | None = None,
         step_delay: float | None = None,
+        **kwargs: Any,
     ) -> None:
-        """Start tour with improved error handling and timeout management."""
+        """Start a tour as the shared tour user, or ``login=""`` for a signed-out visitor.
+
+        Other keyword arguments, such as ``cookies``, go to Odoo's ``start_tour``.
+        """
         if timeout is None:
             timeout = self.tour_timeout
         if step_delay is None:
@@ -232,6 +236,7 @@ class SharedTourTestCaseBase(MultiWorkerHttpCaseBase):
                 login=login,
                 timeout=timeout,
                 step_delay=step_delay,
+                **kwargs,
             )
         except Exception as tour_error:
             _logger.error("Tour '%s' failed: %s", tour_name, tour_error)

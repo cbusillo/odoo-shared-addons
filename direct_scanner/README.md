@@ -44,7 +44,9 @@ If nothing arrives, the scanner is probably typing like a keyboard.
 
 When a scanner types a code like a keyboard while the setting is on, Odoo
 notices from the typing speed and offers once per page to switch it, with the
-setup codes on screen. The typed code still goes where it was typed. A desk that
+setup codes on screen. While a dialog is open, the offer waits and appears once
+the dialog closes, so it never covers the dialog's buttons. The typed code
+still goes where it was typed. A desk that
 switches modes on purpose can choose **Don't ask on this computer**.
 
 **Print setup card** in the panel prints the chosen model's codes for both

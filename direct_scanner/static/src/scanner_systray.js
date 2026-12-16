@@ -3,7 +3,9 @@ import {
     onWillDestroy,
     onWillStart,
     proxy,
+    signal,
     t,
+    useEffect,
     useListener,
     usePlugin,
     useProps,
@@ -201,6 +203,14 @@ export class ScannerSystray extends Component {
                 },
                 { capture: true, passive: true }
             );
+            // An open dialog holds the screen until it is answered: the offer
+            // waits until the page is on top again.
+            this.isOffering = signal(false);
+            useEffect(() => {
+                if (this.isOffering() && this.ui.activeElement() === document) {
+                    return this.showOffer();
+                }
+            });
         }
     }
 
@@ -209,6 +219,11 @@ export class ScannerSystray extends Component {
             return;
         }
         this.hasOffered = true;
+        this.isOffering.set(true);
+    }
+
+    showOffer() {
+        let isHeldBack = false;
         const close = this.notification.add(
             _t(
                 "A scanner typed that code like a keyboard. It can send scans straight to Odoo instead, so a code never lands in the wrong field."
@@ -235,8 +250,17 @@ export class ScannerSystray extends Component {
                         },
                     },
                 ],
+                onClose: () => {
+                    if (!isHeldBack) {
+                        this.isOffering.set(false);
+                    }
+                },
             }
         );
+        return () => {
+            isHeldBack = true;
+            close();
+        };
     }
 
     get isConnected() {

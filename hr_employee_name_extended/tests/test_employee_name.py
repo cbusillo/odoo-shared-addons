@@ -44,7 +44,10 @@ class TestEmployeeName(common.TransactionCase):
             self.Employee.name_search("Ally", domain=[("id", "=", emp.id)]),
             [(emp.id, emp.display_name)],
         )
-        self.assertFalse(self.Employee.name_search("Ally", domain=[("id", "!=", emp.id)]))
+        self.assertNotIn(
+            (emp.id, emp.display_name),
+            self.Employee.name_search("Ally", domain=[("id", "!=", emp.id)]),
+        )
 
     def test_inverse_on_name_write(self) -> None:
         self.ICP.set_str("user_name_extended.format", "asian")

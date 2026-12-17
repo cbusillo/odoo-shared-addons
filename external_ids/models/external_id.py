@@ -356,9 +356,15 @@ class ExternalId(models.Model):
         return None
 
     def name_search(
-        self, name: str = "", args: list | None = None, operator: str = "ilike", limit: int = 80
+        self,
+        name: str = "",
+        domain: fields.Domain | list | tuple | None = None,
+        operator: str = "ilike",
+        limit: int = 80,
+        *,
+        args: list | None = None,
     ) -> list[tuple[int, str]]:
-        base = list(args or [])
+        base = fields.Domain.AND([domain or fields.Domain.TRUE, args or fields.Domain.TRUE])
         if not name:
             records = self.search(base, limit=limit)
             return [(record.id, record.display_name or "") for record in records]

@@ -231,7 +231,24 @@ the part's own unit, as Odoo shows it. `scan.root` is the record or list that wa
 open when the code arrived; check `scan.isStillOpen()` after each wait before
 you change anything else.
 
-A many2one field takes a code while it is empty and has the cursor when its
+### Instant line edits
+
+`addOneToLines` with `isInstant: true` asks the server nothing for a part it
+was given. It adds the piece to the form's tally at once and changes nothing on
+the record, so a burst of scans shows without waiting for an onchange per scan.
+The form gets the whole tally in one update when Odoo asks fields for their
+changes: before it saves, discards, leaves the record or checks whether it
+changed. Discarding the form drops the tally. Pass the part already found, for
+example from a list of the operation's parts the screen read when it opened, so
+a known code needs no request at all.
+
+Show the tally with the lines field. Register `withScanTally` of the field's
+widget, such as `x2ManyField` from `@web/views/fields/x2many/x2many_field`, and
+set it as the lines field's `widget`. Under the lines it lists each part waiting
+to be saved, such as **Keyboard +3 (8)** or **Screen +2 (new line)**, with
+**Undo** for the last piece. Undo keeps its place among the scans.
+
+
 widget is `direct_scanner_many2one`. For a field that already uses another
 many2one widget, register `withScanFill` of that widget under a new name. The
 widget's component must show Odoo's `Many2One`, or its own subclass of it,

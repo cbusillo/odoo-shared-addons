@@ -1,5 +1,5 @@
 import { Component, signal, usePlugin, xml } from "@odoo/owl";
-import { animationFrame, beforeEach, expect, globals, queryAllTexts, test } from "@odoo/hoot";
+import { animationFrame, beforeEach, expect, globals, queryAll, queryAllTexts, test } from "@odoo/hoot";
 import {
     DirectScannerPlugin,
     HOLD_FOR_REVIEW,
@@ -185,7 +185,64 @@ test("a held scan can be dismissed, and is never used", async () => {
     await contains(`${PANEL} .o_direct_scanner_dismiss`).click();
     expect(BADGE).toHaveCount(0);
     expect(recentOutcomes()).toEqual(["Dismissed. Not used."]);
+    expect(await savedScans(["SAVE dismissed"])).toEqual(["SAVE dismissed"]);
     expect.verifySteps([]);
+});
+
+test("a held scan runs once, however often Use here is clicked", async () => {
+    const { scanner, focus } = await openOdoo();
+    await mountWithCleanup(ScanBox);
+    focus.inOdoo = false;
+    await scanAndSettle(scanner, "SAVE");
+    focus.inOdoo = true;
+    expect.verifySteps(["screen SAVE away"]);
+    await contains(BUTTON).click();
+    const [use] = queryAll(`${PANEL} .o_direct_scanner_use`);
+    use.click();
+    use.click();
+    await settle();
+    expect.verifySteps(["screen SAVE", "find SAVE"]);
+});
+
+test("a question that a newer scan closes before anyone answers is held, not lost", async () => {
+    const shelf = (label) => ({ label, action: { type: "ir.actions.act_window_close" } });
+    onRpc("direct.scanner", "find", ({ args }) => {
+        expect.step(`find ${args[0]}`);
+        return [shelf("shelf A"), shelf("shelf B")];
+    });
+    const { scanner } = await openOdoo();
+    await mountWithCleanup(ScanBox);
+    await scanAndSettle(scanner, "TWOWAY");
+    expect(".o_direct_scanner_question").toHaveCount(1);
+    await scanAndSettle(scanner, "PART-1");
+    expect.verifySteps(["screen TWOWAY", "find TWOWAY", "screen PART-1"]);
+    expect(".o_direct_scanner_question").toHaveCount(0);
+    expect(BADGE).toHaveText("1");
+    await contains(BUTTON).click();
+    expect(heldCodes()).toEqual(["TWOWAY"]);
+});
+
+test("with two tabs open, only the tab that receives scans takes them, until staff move it here", async () => {
+    useFakeHid({ keepsScans: true });
+    const { promise: otherTabCloses, resolve: closeOtherTab } = Promise.withResolvers();
+    navigator.locks
+        .request(`direct_scanner_receiver:${owner()}`, () => otherTabCloses)
+        .catch((error) => expect.step(`other tab lost it: ${error.name}`));
+    const { scanner } = await openOdoo({ db: session.db });
+    await mountWithCleanup(ScanBox);
+    await realDelay();
+    await settle();
+    await scanAndSettle(scanner, "PART-1");
+    expect.verifySteps([]);
+    await contains(BUTTON).click();
+    expect(`${PANEL} .o_direct_scanner_elsewhere`).toHaveCount(1);
+    await contains(`${PANEL} .o_direct_scanner_receive_here`).click();
+    await realDelay();
+    await settle();
+    expect.verifySteps(["other tab lost it: AbortError"]);
+    await scanAndSettle(scanner, "PART-2");
+    expect.verifySteps(["screen PART-2"]);
+    closeOtherTab();
 });
 
 test("a scan whose screen changed while it was scanning is held, not given to the new screen", async () => {
@@ -305,7 +362,7 @@ test("each scan is written with strict durability", async () => {
     const { scanner } = await openOdoo();
     await mountWithCleanup(ScanBox);
     await scanAndSettle(scanner, "PART-1");
-    await savedScans(["PART-1 used"]);
+    expect(await savedScans(["PART-1 used"])).toEqual(["PART-1 used"]);
     expect.verifySteps(["screen PART-1"]);
     expect(durabilities.length).toBeGreaterThan(0);
     expect(durabilities.every((durability) => durability === "strict")).toBe(true);
@@ -329,14 +386,34 @@ test("when this computer can't keep scans, a used scan sounds an error and the p
     expect(`${PANEL} .o_direct_scanner_problem`).toHaveText(/couldn't keep the scans/);
 });
 
-test("after a reload, a scan the page never used comes back to check, for the same user only", async () => {
+test("after a reload, a scan a closed page left unfinished comes back to check, for the same user only", async () => {
     useFakeHid({ keepsScans: true });
     const at = luxon.DateTime.now().toISO();
     const mine = owner();
+    const { promise: liveTabCloses, resolve: closeLiveTab } = Promise.withResolvers();
+    await new Promise((resolve) =>
+        navigator.locks.request("direct_scanner_page:live", () => {
+            resolve();
+            return liveTabCloses;
+        })
+    );
+    const saved = (id, sequence, code, state, values = {}) => ({
+        id: `${session.db}-${id}`,
+        owner: mine,
+        page: "closed",
+        sequence,
+        code,
+        state,
+        outcome: "",
+        at,
+        ...values,
+    });
     await saveEarlier([
-        { id: "a", owner: mine, sequence: 1, code: "PART-1", state: "used", outcome: "PART-1 counted", at },
-        { id: "b", owner: mine, sequence: 2, code: "PART-2", state: "waiting", outcome: "Checking…", at },
-        { id: "c", owner: `${session.db}:999`, sequence: 3, code: "SOMEONE", state: "waiting", outcome: "", at },
+        saved("a", 1, "PART-1", "used"),
+        saved("b", 2, "PART-2", "waiting"),
+        saved("c", 3, "PART-LIVE", "waiting", { page: "live" }),
+        saved("d", 4, "SOMEONE", "waiting", { owner: `${session.db}:999` }),
+        saved("e", 5, "ELSEWHERE", "waiting", { owner: `other_${session.db}:${user.userId}` }),
     ]);
     const { scanner } = await openOdoo({ db: session.db });
     await mountWithCleanup(ScanBox);
@@ -345,16 +422,14 @@ test("after a reload, a scan the page never used comes back to check, for the sa
     expect(BADGE).toHaveText("1");
     await contains(BUTTON).click();
     expect(heldCodes()).toEqual(["PART-2"]);
-    expect(heldReasons()[0]).toMatch(/page closed before Odoo used this scan/);
-    expect(queryAllTexts(`${PANEL} .o_direct_scanner_recent code`)).toEqual(["PART-1"]);
+    expect(heldReasons()[0]).toMatch(/can't tell whether it counted/);
+    expect(queryAllTexts(`${PANEL} .o_direct_scanner_recent code`)).toEqual(["PART-LIVE", "PART-1"]);
     await contains(`${PANEL} .o_direct_scanner_use`).click();
     await settle();
     expect.verifySteps(["screen PART-2"]);
     await scanAndSettle(scanner, "PART-3");
     expect.verifySteps(["screen PART-3"]);
-    expect(await savedScans(["PART-1 used", "PART-2 used", "PART-3 used"])).toEqual([
-        "PART-1 used",
-        "PART-2 used",
-        "PART-3 used",
-    ]);
+    const expected = ["PART-1 used", "PART-2 used", "PART-LIVE waiting", "PART-3 used"];
+    expect(await savedScans(expected)).toEqual(expected);
+    closeLiveTab();
 });

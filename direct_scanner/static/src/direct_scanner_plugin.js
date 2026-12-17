@@ -17,7 +17,7 @@ import { user } from "@web/core/user";
 import { session } from "@web/session";
 import { ActionPlugin } from "@web/webclient/actions/action_plugin";
 import { ScanFeedback } from "./scan_feedback";
-import { SCAN_STATE, ScanLog } from "./scan_log";
+import { SCAN_STATE, ScanLog, holdLock } from "./scan_log";
 import {
     BARCODE_SCANNER_PAGE,
     REFUSED,
@@ -53,13 +53,18 @@ export function keepsEveryScan() {
     return Boolean(session.direct_scanner_keeps_scans);
 }
 
+function isStillOpen({ arrival }) {
+    return arrival?.isStillOpen?.() !== false;
+}
+
 function isSameScreen(first, second) {
     const screens = ({ handlers }) => handlers.map(({ handler }) => handler);
     const [one, other] = [screens(first), screens(second)];
     return (
         first.takesScans === second.takesScans &&
         one.length === other.length &&
-        one.every((handler, index) => handler === other[index])
+        one.every((handler, index) => handler === other[index]) &&
+        first.handlers.every(isStillOpen)
     );
 }
 
@@ -128,6 +133,8 @@ export class DirectScannerPlugin extends Plugin {
     );
     /** @type {import("@odoo/owl").Signal<{ reads: import("@odoo/owl").Signal<object[]> } | null>} */
     test = signal(null);
+    /** Whether this tab receives the scanner's scans. With Keep every scan, only one tab does. */
+    isReceiver = signal(true);
 
     /** @private */
     action = usePlugin(ActionPlugin);
@@ -169,8 +176,34 @@ export class DirectScannerPlugin extends Plugin {
                 connection.stop();
             }
             this.log.close();
+            this.receiverLock?.release();
         });
+        if (keepsEveryScan() && navigator.locks) {
+            this.receive({ ifAvailable: true });
+        }
         this.reconnect();
+    }
+
+    /**
+     * Makes this tab the one that receives scans. Every tab keeps scans behind other windows, so only
+     * the tab holding this lock may take them; another tab takes over only when staff choose it.
+     *
+     * @private
+     */
+    receive(options) {
+        this.isReceiver.set(false);
+        this.receiverLock?.release();
+        const lock = holdLock(`direct_scanner_receiver:${this.log.owner}`, options);
+        this.receiverLock = lock;
+        lock.isHeld.then((isHeld) => this.receiverLock === lock && this.isReceiver.set(isHeld));
+        lock.lost.then(() => this.receiverLock === lock && this.isReceiver.set(false));
+        return lock.isHeld;
+    }
+
+    /** Takes the scanner over from the tab that receives its scans now. */
+    receiveHere() {
+        this.interruptScans(REFUSED.busy);
+        return this.receive({ steal: true });
     }
 
     async connect() {
@@ -305,7 +338,10 @@ export class DirectScannerPlugin extends Plugin {
 
     /** @private */
     onReport(connection, data, timeStamp) {
-        if (connection.assembler.isIdle) {
+        if (!this.isReceiver()) {
+            return;
+        }
+        if (keepsEveryScan() && connection.assembler.isIdle) {
             // The scan is meant for what was open when it started.
             connection.target = this.destination();
         }
@@ -458,8 +494,16 @@ export class DirectScannerPlugin extends Plugin {
         this.hold(this.currentScan, reason);
     }
 
+    /** @private */
+    isHeld(scan) {
+        return this.log.entries().some(({ id, state }) => id === scan.id && state === SCAN_STATE.review);
+    }
+
     /** Uses a held scan on what is open now, after every scan already waiting. */
     useHeld(scan) {
+        if (!this.isHeld(scan)) {
+            return;
+        }
         this.describe(scan, _t("Waiting for the scan before it…"), SCAN_STATE.waiting);
         const destination = this.destination();
         return this.whileBusy(() => this.accept(scan, destination), destination.closeQuestion);
@@ -471,6 +515,9 @@ export class DirectScannerPlugin extends Plugin {
     }
 
     dismissHeld(scan) {
+        if (!this.isHeld(scan)) {
+            return;
+        }
         this.describe(scan, _t("Dismissed. Not used."), SCAN_STATE.dismissed);
     }
 
@@ -511,8 +558,12 @@ export class DirectScannerPlugin extends Plugin {
         try {
             await work();
         } catch (error) {
-            this.describe(scan, _t("Something went wrong. Scan again."));
-            this.signal(scan, "error");
+            if (keepsEveryScan()) {
+                this.hold(scan, _t("Something went wrong while Odoo used this scan. Check it, then use or dismiss it."));
+            } else {
+                this.describe(scan, _t("Something went wrong. Scan again."));
+                this.signal(scan, "error");
+            }
             throw error;
         }
     }
@@ -523,6 +574,8 @@ export class DirectScannerPlugin extends Plugin {
         const taken = await this.giveToScreen(code, destination, isKept);
         if (taken === HOLD_FOR_REVIEW) {
             this.holdCurrent(_t("The screen couldn't use this scan yet. Check it, then use or dismiss it."));
+        } else if (taken === NOTHING_CHANGED && isKept && !this.hasAnswered) {
+            this.holdCurrent(_t("The screen didn't use this scan. Check it, then use or dismiss it."));
         } else if (taken === NOTHING_CHANGED) {
             if (!this.hasAnswered) {
                 this.describe(this.currentScan, _t("Nothing changed. Scan again."));
@@ -560,6 +613,10 @@ export class DirectScannerPlugin extends Plugin {
                     return NOTHING_CHANGED;
                 }
                 continue;
+            }
+            if (isKept && !isStillOpen({ arrival })) {
+                this.holdCurrent(_t("You moved on before Odoo used this scan. Check it, then use or dismiss it."));
+                return NOTHING_CHANGED;
             }
             const result = await handler.onScan(code, arrival, { isAway });
             if (result === NOTHING_CHANGED || result === HOLD_FOR_REVIEW) {
@@ -607,13 +664,19 @@ export class DirectScannerPlugin extends Plugin {
     ask(question, choices) {
         this.hasAnswered = true;
         const scan = this.currentScan;
-        this.describe(scan, question);
+        const isKept = keepsEveryScan();
+        this.describe(scan, question, isKept ? SCAN_STATE.waiting : SCAN_STATE.used);
         let isAnswered = false;
         const close = this.notification.add(question, {
             title: this.scanTitle,
             type: "info",
             className: "o_direct_scanner_question",
             sticky: true,
+            onClose: () => {
+                if (isKept && !isAnswered) {
+                    this.hold(scan, _t("Its question closed before anyone answered. Check it, then use or dismiss it."));
+                }
+            },
             buttons: choices.map(({ label, isMain, outcome, onChoose }) => ({
                 name: label,
                 primary: Boolean(isMain),

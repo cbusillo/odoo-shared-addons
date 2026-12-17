@@ -1,8 +1,12 @@
 import { _t } from "@web/core/l10n/translation";
+import { HOLD_FOR_REVIEW, keepsEveryScan } from "./direct_scanner_plugin";
+import { ScanTally } from "./scan_tally";
 
 /**
- * @typedef {{ id: number, display_name: string, uom_id: number }} ScannedPart
- * @typedef {{ lines: string, quantity: string, unit: string, part: ScannedPart }} LineTarget
+ * @typedef {{ id: number, display_name: string, uom_id: number, uom_name?: string }} ScannedPart
+ * @typedef {{ lines: string, quantity: string, unit: string, part: ScannedPart, isInstant?: boolean }} LineTarget
+ *   With `isInstant`, the piece goes to the form's tally at once, asking the server nothing; the form gets the
+ *   whole tally in one update before it saves. Show the tally with a lines field made by `withScanTally`.
  */
 
 /**
@@ -19,7 +23,7 @@ export async function addOneToLines({ root, scanner, isStillOpen }, target) {
     if (!isStillOpen()) {
         return movedOn(scanner);
     }
-    if (!(await list.leaveEditMode())) {
+    if (list.editedRecord && !(await list.leaveEditMode())) {
         scanner.warn(_t("Finish the line you're on, then scan again."));
         return;
     }
@@ -31,11 +35,12 @@ export async function addOneToLines({ root, scanner, isStillOpen }, target) {
     }
     const isForPart = ({ data }) => data.product_id?.id === part.id;
     const [line, ...others] = list.records.filter(isForPart);
+    const tally = target.isInstant ? ScanTally.of(root) : null;
     if (!line) {
-        return addLine(list, target);
+        return tally ? addToTally(tally, null, target) : addLine(list, target);
     }
     if (!others.length) {
-        return addOne(scanner, line, target);
+        return addOne(scanner, line, target, tally);
     }
     scanner.ask(
         _t("%s is on more than one line. Which one gets 1 more?", part.display_name),
@@ -46,13 +51,16 @@ export async function addOneToLines({ root, scanner, isStillOpen }, target) {
             }),
             onChoose: () =>
                 isStillOpen() && list.records.includes(choice) && isForPart(choice)
-                    ? addOne(scanner, choice, target)
+                    ? addOne(scanner, choice, target, tally)
                     : scanner.warn(_t("That line changed before you chose it. Scan again.")),
         }))
     );
 }
 
 function movedOn(scanner) {
+    if (keepsEveryScan()) {
+        return HOLD_FOR_REVIEW;
+    }
     scanner.warn(_t("You moved on before Odoo used that code. Scan again."));
 }
 
@@ -64,7 +72,16 @@ async function addLine(list, { part, quantity, unit }) {
     return lineResult(line, quantity, part);
 }
 
-async function addOne(scanner, line, { part, quantity, unit }) {
+function addToTally(tally, line, target) {
+    tally.add({ line, part: target.part, target });
+    return _t("%(part)s: %(quantity)s", {
+        part: target.part.display_name,
+        quantity: tally.countFor({ line, part: target.part, target }),
+    });
+}
+
+async function addOne(scanner, line, target, tally) {
+    const { part, quantity, unit } = target;
     const lineUnit = line.data[unit];
     if (lineUnit && lineUnit.id !== part.uom_id) {
         scanner.warn(
@@ -74,6 +91,9 @@ async function addOne(scanner, line, { part, quantity, unit }) {
             })
         );
         return;
+    }
+    if (tally) {
+        return addToTally(tally, line, target);
     }
     await line.update({ [quantity]: line.data[quantity] + 1 });
     return lineResult(line, quantity, part);

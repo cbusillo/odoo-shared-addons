@@ -1,7 +1,7 @@
 import { animationFrame, beforeEach, expect, queryAllTexts, test } from "@odoo/hoot";
 import { Component, useProps, xml } from "@odoo/owl";
 import { addOneToLines } from "@direct_scanner/scan_lines";
-import { withDirectScans, withScanFill } from "@direct_scanner/screen_scans";
+import { withDirectScans, withScanFill, withScanTally } from "@direct_scanner/screen_scans";
 import {
     contains,
     defineModels,
@@ -16,6 +16,7 @@ import { registry } from "@web/core/registry";
 import { charField } from "@web/views/fields/char/char_field";
 import { Many2One, computeM2OProps } from "@web/views/fields/many2one/many2one";
 import { buildM2OFieldDescription, many2OneFieldProps } from "@web/views/fields/many2one/many2one_field";
+import { x2ManyField } from "@web/views/fields/x2many/x2many_field";
 import { formView } from "@web/views/form/form_view";
 import { listView } from "@web/views/list/list_view";
 import { WebClient } from "@web/webclient/webclient";
@@ -23,8 +24,8 @@ import { FakeScanner, useFakeHid } from "./fake_scanner";
 
 const PIECE = 1;
 const CARTON = 2;
-const KEYBOARD = { id: 1, display_name: "Keyboard", uom_id: PIECE };
-const SCREEN = { id: 2, display_name: "Screen", uom_id: PIECE };
+const KEYBOARD = { id: 1, display_name: "Keyboard", uom_id: PIECE, uom_name: "Piece" };
+const SCREEN = { id: 2, display_name: "Screen", uom_id: PIECE, uom_name: "Piece" };
 const PARTS = { KEYBOARD, SCREEN };
 let lookup;
 
@@ -85,6 +86,12 @@ class Order extends models.Model {
             </list></field>
         </form>`,
         "form,2": `<form><field name="part_id"/><field name="line_ids"><list><field name="product_id"/></list></field></form>`,
+        "form,3": `<form js_class="test_instant_order">
+            <field name="note"/>
+            <field name="line_ids" widget="test_scan_tally"><list editable="bottom">
+                <field name="product_id"/><field name="uom_id"/><field name="quantity"/>
+            </list></field>
+        </form>`,
         list: `<list js_class="test_scanned_orders"><field name="note"/></list>`,
     };
 }
@@ -125,6 +132,16 @@ registry.category("views").add(
             : false;
     })
 );
+registry.category("views").add(
+    "test_instant_order",
+    withDirectScans(formView, (scan) => {
+        const part = PARTS[scan.code];
+        return part
+            ? addOneToLines(scan, { lines: "line_ids", quantity: "quantity", unit: "uom_id", part, isInstant: true })
+            : false;
+    })
+);
+registry.category("fields").add("test_scan_tally", withScanTally(x2ManyField));
 class OrderListModel extends listView.Model {
     kind = "orders";
 }
@@ -137,7 +154,10 @@ registry.category("views").add(
     )
 );
 
-async function openOrder(resId, { enabled = true, resIds = resId && [resId], view = [false, "form"] } = {}) {
+async function openOrder(
+    resId,
+    { enabled = true, keepsScans = false, resIds = resId && [resId], view = [false, "form"] } = {}
+) {
     onRpc("direct.scanner", "find_for_field", async ({ args: [relation, code, domain] }) => {
         await lookup;
         const part = relation === "part" && PARTS[code];
@@ -149,7 +169,7 @@ async function openOrder(resId, { enabled = true, resIds = resId && [resId], vie
         return [];
     });
     const scanner = new FakeScanner();
-    useFakeHid({ allowed: [scanner], enabled });
+    useFakeHid({ allowed: [scanner], enabled, keepsScans });
     await mountWithCleanup(WebClient);
     await getService("action").doAction(
         {
@@ -299,6 +319,22 @@ test("an order opened during the lookup doesn't get the last order's part", asyn
 });
 
 test.tags("desktop");
+test("with Keep every scan, a part whose order was paged away during the lookup is held, not lost or added to the next", async () => {
+    const scan = await openOrder(1, { resIds: [1, 4], keepsScans: true });
+    const { promise, resolve } = Promise.withResolvers();
+    lookup = promise;
+    await scan("KEYBOARD");
+    await contains(".o_pager_next").click();
+    resolve();
+    await animationFrame();
+    await animationFrame();
+    expect(lines()).toEqual(["Screen Piece 9.00"]);
+    expect(".o_notification:contains(You moved on)").toHaveCount(0);
+    expect(".o_menu_systray .o_direct_scanner_held_count").toHaveText("1");
+    expect.verifySteps([]);
+});
+
+test.tags("desktop");
 test("a part chosen by hand during the lookup stays", async () => {
     const scan = await openOrder(1);
     const { promise, resolve } = Promise.withResolvers();
@@ -365,4 +401,60 @@ test("a list made to take scans gets them, and leaves other codes to the lookup"
     expect(".o_notification:contains(KEYBOARD in 4 orders of order)").toHaveCount(1);
     await scan("1G07C02");
     expect.verifySteps(["find 1G07C02"]);
+});
+
+const TALLY = "[name=line_ids] .o_direct_scanner_tally";
+const waiting = () => queryAllTexts(`${TALLY} .o_direct_scanner_tally_group`);
+
+async function openInstantOrder(resId) {
+    const scan = await openOrder(resId, { view: [3, "form"] });
+    onRpc(({ method }) => {
+        if (method !== "web_save") {
+            expect.step(method);
+        }
+    });
+    return scan;
+}
+
+// Chris's preview: ten scans took 7.7 seconds and 46 requests, waiting on an onchange for each.
+test.tags("desktop");
+test("instant scans show at once and ask the server nothing, then the form saves them in one go", async () => {
+    const scan = await openInstantOrder(1);
+    for (const code of ["KEYBOARD", "SCREEN", "KEYBOARD", "SCREEN", "KEYBOARD"]) {
+        await scan(code);
+    }
+    expect.verifySteps([]);
+    expect(waiting()).toEqual(["Keyboard +3 (8)", "Screen +2 (new line)"]);
+    expect(lines()).toEqual(["Keyboard Piece 5.00"]);
+    expect(".o_notification:contains(Keyboard: 8)").toHaveCount(1);
+    await contains(".o_form_button_save").click();
+    expect.verifySteps(["saved"]);
+    expect(lines()).toEqual(["Keyboard Piece 8.00", "Screen Piece 2.00"]);
+    expect(TALLY).toHaveCount(0);
+});
+
+test.tags("desktop");
+test("Undo takes back the last scanned piece before it is saved", async () => {
+    const scan = await openInstantOrder(1);
+    await scan("KEYBOARD");
+    await scan("SCREEN");
+    await contains(`${TALLY} .o_direct_scanner_undo`).click();
+    expect(waiting()).toEqual(["Keyboard +1 (6)"]);
+    await contains(".o_form_button_save").click();
+    expect.verifySteps(["saved"]);
+    expect(lines()).toEqual(["Keyboard Piece 6.00"]);
+});
+
+test.tags("desktop");
+test("discarding the form drops the pieces that weren't saved", async () => {
+    const scan = await openInstantOrder(1);
+    await scan("KEYBOARD");
+    await contains(".o_form_button_cancel").click();
+    expect(TALLY).toHaveCount(0);
+    expect(lines()).toEqual(["Keyboard Piece 5.00"]);
+    expect.verifySteps([]);
+});
+
+test("a field that doesn't show Odoo's x2many template can't show a scan tally", () => {
+    expect(() => withScanTally(charField)).toThrow(/x2many template/);
 });

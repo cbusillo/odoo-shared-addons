@@ -34,10 +34,14 @@ class TestDirectScanner(HttpCase):
         self.env["res.config.settings"].create({"direct_scanner_enabled": True}).execute()
         self.assertTrue(self._session_setting())
 
-    def test_keeping_every_scan_stays_off_until_its_setting_is_saved(self) -> None:
+    def test_keeping_every_scan_follows_its_own_setting(self) -> None:
+        settings = self.env["res.config.settings"]
+        settings.create({"direct_scanner_enabled": True}).execute()
         self.assertFalse(self._session_setting("direct_scanner_keeps_scans"))
-        self.env["res.config.settings"].create({"direct_scanner_enabled": True, "direct_scanner_keeps_scans": True}).execute()
+        settings.create({"direct_scanner_enabled": True, "direct_scanner_keeps_scans": True}).execute()
         self.assertTrue(self._session_setting("direct_scanner_keeps_scans"))
+        settings.create({"direct_scanner_enabled": True, "direct_scanner_keeps_scans": False}).execute()
+        self.assertFalse(self._session_setting("direct_scanner_keeps_scans"))
 
     def test_record_match_opens_that_record(self) -> None:
         action = ScanMatch.for_record("staff contact", self.staff.partner_id).action

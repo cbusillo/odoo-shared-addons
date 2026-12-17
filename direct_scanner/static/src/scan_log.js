@@ -21,6 +21,41 @@ export const SCAN_STATE = {
     test: "test",
 };
 const UNFINISHED = [SCAN_STATE.waiting, SCAN_STATE.review];
+const PAGE_LOCK = "direct_scanner_page:";
+
+/**
+ * Holds a Web Lock until `release` is called. Without Web Locks, nothing is held.
+ *
+ * @returns {{ isHeld: Promise<boolean>, release: () => void, lost: Promise<void> }}
+ */
+export function holdLock(name, options = {}) {
+    const { promise: released, resolve: release } = Promise.withResolvers();
+    const { promise: isHeld, resolve: answer } = Promise.withResolvers();
+    if (!navigator.locks) {
+        answer(false);
+        return { isHeld, release, lost: new Promise(() => {}) };
+    }
+    const lost = navigator.locks
+        .request(name, options, (lock) => {
+            answer(Boolean(lock));
+            return lock ? released : undefined;
+        })
+        .then(
+            () => new Promise(() => {}),
+            () => answer(false)
+        );
+    return { isHeld, release, lost };
+}
+
+async function livePages() {
+    if (!navigator.locks) {
+        return null;
+    }
+    const { held } = await navigator.locks.query();
+    return new Set(
+        held.filter(({ name }) => name.startsWith(PAGE_LOCK)).map(({ name }) => name.slice(PAGE_LOCK.length))
+    );
+}
 
 function settled(request) {
     return new Promise((resolve, reject) => {
@@ -64,6 +99,9 @@ export class ScanLog {
     /** @param {{ owner?: string | null }} [options] the database and user whose scans these are */
     constructor({ owner = null } = {}) {
         this.owner = owner;
+        // Another tab's scans may still be in its hands: only a closed page's waiting scans are held.
+        this.page = crypto.randomUUID();
+        this.pageLock = owner ? holdLock(`${PAGE_LOCK}${this.page}`) : null;
         this.ready = owner ? this.open() : Promise.resolve();
     }
 
@@ -74,10 +112,13 @@ export class ScanLog {
     /** @private */
     async open() {
         let saved;
+        let live;
         try {
+            await this.pageLock.isHeld;
             this.database = await openDatabase();
             const store = this.database.transaction(STORE, "readonly").objectStore(STORE);
             saved = await settled(store.index("owner").getAll(this.owner));
+            live = await livePages();
         } catch (error) {
             this.fail(error);
             return;
@@ -96,10 +137,14 @@ export class ScanLog {
         }));
         this.nextSequence = base + this.nextSequence;
         this.entries.set([...arrivedMeanwhile, ...kept.map(revive)]);
-        for (const entry of kept.filter((record) => record.state === SCAN_STATE.waiting)) {
+        const isOrphaned = (record) =>
+            record.state === SCAN_STATE.waiting && record.page !== this.page && !live?.has(record.page);
+        for (const entry of kept.filter(isOrphaned)) {
             this.update(entry, {
                 state: SCAN_STATE.review,
-                outcome: _t("The page closed before Odoo used this scan. Check it, then use or dismiss it."),
+                outcome: _t(
+                    "The page closed while this scan waited or was being used, so Odoo can't tell whether it counted. Check it, then use or dismiss it."
+                ),
             });
         }
     }
@@ -138,9 +183,27 @@ export class ScanLog {
             ...fields,
         };
         const entries = [entry, ...this.entries()];
-        this.entries.set(this.isDurable ? entries : entries.slice(0, SHOWN_WHILE_FORGETTING));
+        this.entries.set(this.isDurable ? this.trim(entries) : entries.slice(0, SHOWN_WHILE_FORGETTING));
         this.write(entry);
         return entry;
+    }
+
+    /**
+     * Keeps every unfinished scan and the newest finished ones, while the page stays open.
+     *
+     * @private
+     */
+    trim(entries) {
+        if (entries.length <= KEPT_SCANS * 1.25) {
+            return entries;
+        }
+        const kept = entries.filter((entry, index) => index < KEPT_SCANS || UNFINISHED.includes(entry.state));
+        const dropped = entries.filter((entry) => !kept.includes(entry));
+        for (const { id } of dropped) {
+            this.writes.delete(id);
+        }
+        this.lastWrite.then(() => this.database && this.forget(dropped));
+        return kept;
     }
 
     /** @returns {object | undefined} the entry as changed */
@@ -188,6 +251,7 @@ export class ScanLog {
         const record = {
             id: entry.id,
             owner: this.owner,
+            page: this.page,
             sequence: entry.sequence,
             code: entry.code,
             state: entry.state,
@@ -209,6 +273,7 @@ export class ScanLog {
     close() {
         this.database?.close();
         this.database = null;
+        this.pageLock?.release();
     }
 }
 

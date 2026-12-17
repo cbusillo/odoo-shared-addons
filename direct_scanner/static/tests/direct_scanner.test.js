@@ -83,6 +83,8 @@ test("with the setting off, Odoo never touches the browser's device access", asy
 test("an allowed scanner reconnects by itself, and the status follows the plug", async () => {
     const { hid, scanner } = await openOdoo();
     expect(CONNECTED).toHaveCount(1);
+    await contains(BUTTON).click();
+    expect(`${PANEL} .fw-bold`).toHaveText(`Connected: ${scanner.productName} (0c2e:1234)`);
     hid.notify("disconnect", scanner);
     await animationFrame();
     expect(BUTTON).toHaveCount(1);
@@ -781,14 +783,15 @@ test("unplugging the scanner ends its test, so the next scan is used as usual", 
     expect.verifySteps(["1G07C02"]);
 });
 
-const HONEYWELL_GOOD_BEEP = [4, [0x40]];
 const HONEYWELL_ERROR_BEEP = [4, [0x20]];
 
 function hearFeedback() {
     patchWithCleanup(ScanFeedback.prototype, { play: (kind) => expect.step(`odoo ${kind}`) });
 }
 
-test("a used scan sounds good, and a scan Odoo can't use sounds wrong, on a scanner that can beep too", async () => {
+// Found on a Honeywell base on a Windows PC: it lost about half of all scans
+// while it answered a good beep after each one.
+test("a used scan sends the scanner nothing, and a scan Odoo can't use still beeps the error", async () => {
     hearFeedback();
     onRpc("direct.scanner", "find", () => []);
     const scanner = new FakeScanner({ canBeep: true });
@@ -798,12 +801,13 @@ test("a used scan sounds good, and a scan Odoo can't use sounds wrong, on a scan
     await mountWithCleanup(ScanBox);
     await scanAndSettle(scanner, "PART");
     expect.verifySteps(["screen PART", "odoo good"]);
+    expect(scanner.sent).toEqual([]);
     await scanAndSettle(scanner, "ELSEWHERE");
     expect.verifySteps(["screen ELSEWHERE", "odoo error"]);
-    expect(scanner.sent).toEqual([HONEYWELL_GOOD_BEEP, HONEYWELL_ERROR_BEEP]);
+    expect(scanner.sent).toEqual([HONEYWELL_ERROR_BEEP]);
 });
 
-test("an answer chosen later sounds good once it has opened", async () => {
+test("an answer chosen later sounds good once it has opened, and sends the scanner nothing", async () => {
     hearFeedback();
     answerWith(SHELF);
     mockService("action", { doAction: () => expect.step("opened") });
@@ -816,7 +820,7 @@ test("an answer chosen later sounds good once it has opened", async () => {
     expect(scanner.sent).toEqual([]);
     await contains(".o_notification .btn-primary").click();
     expect.verifySteps(["opened", "odoo good"]);
-    expect(scanner.sent).toEqual([HONEYWELL_GOOD_BEEP]);
+    expect(scanner.sent).toEqual([]);
 });
 
 test("a scanner that doesn't declare a beep is sent nothing, and Odoo still signals", async () => {
@@ -841,16 +845,16 @@ async function openRepliesScanner() {
 
 // Found on a Honeywell base in HID POS mode: its reply to an error beep came
 // back as a scan, was unknown, beeped again and looped.
-test("the scanner's replies to its output switch and to the good and error beeps are not scans", async () => {
+test("the scanner's replies to its output switch and to the error beep are not scans", async () => {
     hearFeedback();
     answerWith();
     const scanner = await openRepliesScanner();
     await scanAndSettle(scanner, "PART");
     await scanAndSettle(scanner, "ELSEWHERE");
     await animationFrame();
-    expect(scanner.replyCount).toBe(3);
+    expect(scanner.replyCount).toBe(2);
     expect.verifySteps(["screen PART", "odoo good", "screen ELSEWHERE", "ELSEWHERE", "odoo error"]);
-    expect(scanner.sent).toEqual([HONEYWELL_GOOD_BEEP, HONEYWELL_ERROR_BEEP]);
+    expect(scanner.sent).toEqual([HONEYWELL_ERROR_BEEP]);
     await contains(BUTTON).click();
     expect(recentCodes()).toEqual(["ELSEWHERE", "PART"]);
 });

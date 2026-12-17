@@ -3,7 +3,7 @@ import {
     REFUSED,
     ScanAssembler,
     beepReport,
-    findBeepLayout,
+    findErrorBeep,
     findScanLayout,
 } from "@direct_scanner/scan_report";
 import {
@@ -137,42 +137,40 @@ function bits(usages, reportCount = usages.length, extra = {}) {
     return { usages, isRange: false, reportSize: 1, reportCount, ...extra };
 }
 
-function sentFor(collections, kind) {
-    const beep = findBeepLayout(collections)[kind];
+function errorBeepSent(collections) {
+    const beep = findErrorBeep(collections);
     return beep && [beep.reportId, [...beepReport(beep)]];
 }
 
-test("Honeywell's trigger report beeps good on bit 6 and error on bit 5", () => {
+test("Honeywell's trigger report beeps error on bit 5", () => {
     const collections = [{ outputReports: [HONEYWELL_TRIGGER_REPORT], children: [] }];
-    expect(sentFor(collections, "good")).toEqual([4, [0x40]]);
-    expect(sentFor(collections, "error")).toEqual([4, [0x20]]);
+    expect(errorBeepSent(collections)).toEqual([4, [0x20]]);
 });
 
-test("each beep is found in its own report, past padding into the next byte", () => {
+test("the error beep is found in a nested report, past padding into the next byte", () => {
     const collections = [
         {
-            outputReports: [{ reportId: 5, items: [bits([], 3), bits([ERROR_BEEP]), bits([], 4)] }],
+            outputReports: [{ reportId: 5, items: [bits([], 3), bits([GOOD_BEEP]), bits([], 4)] }],
             children: [
                 {
                     outputReports: [
-                        { reportId: 6, items: [bits([], 8), bits([GOOD_BEEP]), bits([], 7)] },
+                        { reportId: 6, items: [bits([], 8), bits([ERROR_BEEP]), bits([], 7)] },
                     ],
                     children: [],
                 },
             ],
         },
     ];
-    expect(sentFor(collections, "error")).toEqual([5, [0x08]]);
-    expect(sentFor(collections, "good")).toEqual([6, [0x00, 0x01]]);
+    expect(errorBeepSent(collections)).toEqual([6, [0x00, 0x01]]);
 });
 
-test("a beep usage in an array, a constant or past its field's count is never sent", () => {
+test("an error beep usage in an array, a constant or past its field's count is never sent", () => {
     for (const item of [
-        bits([GOOD_BEEP, ERROR_BEEP], 1, { isArray: true }),
+        bits([GOOD_BEEP, ERROR_BEEP], 2, { isArray: true }),
         bits([GOOD_BEEP, ERROR_BEEP], 2, { isConstant: true }),
-        bits([ERROR_BEEP, GOOD_BEEP], 1),
+        bits([GOOD_BEEP, ERROR_BEEP], 1),
     ]) {
         const collections = [{ outputReports: [{ reportId: 4, items: [item] }], children: [] }];
-        expect(sentFor(collections, "good")).toBe(null);
+        expect(errorBeepSent(collections)).toBe(null);
     }
 });

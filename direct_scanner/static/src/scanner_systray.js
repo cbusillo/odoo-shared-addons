@@ -41,6 +41,13 @@ function recognizesExactly(guide, device) {
     return isMadeBy(guide, device) && guide.usb_product_id === device.productId;
 }
 
+// Bases of different models differ by what the browser reports: their name and USB ids.
+/** @param {{ productName: string, vendorId: number, productId: number }} device */
+function describeDevice({ productName, vendorId, productId }) {
+    const ids = [vendorId, productId].map((id) => id.toString(16).padStart(4, "0")).join(":");
+    return `${productName || _t("scanner")} (${ids})`;
+}
+
 function recognizesMaker(guide, device) {
     return isMadeBy(guide, device) && guide.usb_product_id === null;
 }
@@ -78,8 +85,7 @@ class ScannerPanel extends Component {
         if (!this.isConnected) {
             return _t("No scanner connected");
         }
-        const names = this.scanner.scanners().map((device) => device.productName);
-        return _t("Connected: %s", names.filter(Boolean).join(", ") || _t("scanner"));
+        return _t("Connected: %s", this.scanner.scanners().map(describeDevice).join(", "));
     }
 
     get companyGuides() {

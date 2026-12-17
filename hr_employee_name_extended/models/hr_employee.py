@@ -133,14 +133,20 @@ class HrEmployee(models.Model):
 
     @api.model
     def name_search(
-        self, name: str = "", args: list | None = None, operator: str = "ilike", limit: int = 100
+        self,
+        name: str = "",
+        domain: fields.Domain | list | tuple | None = None,
+        operator: str = "ilike",
+        limit: int = 100,
+        *,
+        args: list | None = None,
     ) -> list[tuple[int, str]]:
-        args = list(args or [])
+        search_domain = fields.Domain.AND([domain or fields.Domain.TRUE, args or fields.Domain.TRUE])
         if name:
             fields_to_search = ("name", "first_name", "last_name", "nick_name")
             or_domain = [(f, operator, name) for f in fields_to_search]
-            args = fields.Domain.AND([args, fields.Domain.OR([[condition] for condition in or_domain])])
-        recs = self.search(args, limit=limit)
+            search_domain &= fields.Domain.OR([[condition] for condition in or_domain])
+        recs = self.search(search_domain, limit=limit)
         return [(rec.id, rec.display_name or rec.name) for rec in recs]
 
     @api.model

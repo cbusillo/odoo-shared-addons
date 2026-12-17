@@ -7,6 +7,25 @@ from ..fixtures.base import UnitTestCase
 
 @tagged("post_install", "-at_install")
 class TestExternalIdFormBrowser(UnitTestCase, HttpCase):
+    def test_name_search_accepts_keyword_arguments_over_rpc(self) -> None:
+        record = self.FixtureRecord.create({"name": "External ID search fixture"})
+        system = self.ExternalSystem.create({"name": "RPC fixture", "code": "rpc_fixture"})
+        record.set_external_id(system.code, "rpc-search-fixture")
+        external_id = self.ExternalId.search([("system_id", "=", system.id)], limit=1)
+        self.authenticate("admin", "admin")
+
+        result = self.make_jsonrpc_request(
+            "/web/dataset/call_kw/external.id/name_search",
+            {
+                "model": "external.id",
+                "method": "name_search",
+                "args": [],
+                "kwargs": {"name": "rpc_fixture:rpc-search", "domain": [("id", "=", external_id.id)]},
+            },
+        )
+
+        self.assertEqual(result, [[external_id.id, external_id.display_name]])
+
     def test_inherited_form_and_external_ids_open(self) -> None:
         record = self.FixtureRecord.create({"name": "Synthetic identity browser record"})
         system = self.ExternalSystem.create({"name": "Browser fixture", "code": "browser_fixture"})

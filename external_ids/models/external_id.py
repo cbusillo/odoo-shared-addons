@@ -355,6 +355,7 @@ class ExternalId(models.Model):
 
         return None
 
+    @api.model
     def name_search(
         self,
         name: str = "",

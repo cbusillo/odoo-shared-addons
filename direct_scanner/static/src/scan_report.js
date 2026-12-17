@@ -5,7 +5,7 @@ const SYMBOLOGY_IDENTIFIER = [0xfb, 0xfc, 0xfd].map(scannerUsage);
 const DECODED_DATA = scannerUsage(0xfe);
 const DATA_CONTINUED = scannerUsage(0xff);
 // https://www.usb.org/sites/default/files/pos1_03.pdf#page=21
-const BEEPS = { error: scannerUsage(0x85), good: scannerUsage(0x86) };
+const ERROR_BEEP = scannerUsage(0x85);
 const LONGEST_PAUSE_IN_MS = 1000;
 const AIM_FLAG = 0x5d;
 // ISO/IEC 15424:2025 4.4.38: code character Z is data that came from no
@@ -22,7 +22,7 @@ export const REFUSED = {
 
 /**
  * @typedef {{ reportId: number, size: number, hasLength: boolean, symbologyAt: number[], textStart: number, textSize: number, continuedBit: number | null }} ScanLayout
- * @typedef {{ good: { reportId: number, size: number, bit: number } | null, error: { reportId: number, size: number, bit: number } | null }} BeepLayout
+ * @typedef {{ reportId: number, size: number, bit: number }} Beep
  */
 
 function scannerUsage(id) {
@@ -97,15 +97,16 @@ function findBeep(collections, usage) {
     return null;
 }
 
-/** @returns {BeepLayout} */
-export function findBeepLayout(collections) {
-    return Object.fromEntries(
-        Object.entries(BEEPS).map(([kind, usage]) => [kind, findBeep(collections, usage)])
-    );
+// Only the error beep is ever sent. A Honeywell base on a Windows PC lost about
+// half of all scans while it answered a good beep after each one, and the
+// scanner already beeps on its own good read.
+/** @returns {Beep | null} */
+export function findErrorBeep(collections) {
+    return findBeep(collections, ERROR_BEEP);
 }
 
 /**
- * @param {{ reportId: number, size: number, bit: number }} beep
+ * @param {Beep} beep
  * @returns {Uint8Array}
  */
 export function beepReport({ size, bit }) {

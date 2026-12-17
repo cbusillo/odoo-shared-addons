@@ -20,7 +20,7 @@ import {
     REFUSED,
     ScanAssembler,
     beepReport,
-    findBeepLayout,
+    findErrorBeep,
     findScanLayout,
 } from "./scan_report";
 
@@ -48,7 +48,7 @@ class ScannerConnection {
     constructor(device, layout, onReport) {
         this.device = device;
         this.assembler = new ScanAssembler(layout);
-        this.beeps = findBeepLayout(device.collections);
+        this.errorBeep = findErrorBeep(device.collections);
         this.listener = ({ reportId, data, timeStamp }) => {
             if (reportId === layout.reportId) {
                 onReport(data, timeStamp);
@@ -70,14 +70,12 @@ class ScannerConnection {
         this.device.removeEventListener("inputreport", this.listener);
     }
 
-    /** @param {"good" | "error"} kind */
-    async beep(kind) {
-        const beep = this.beeps[kind];
-        if (!beep) {
+    async beepError() {
+        if (!this.errorBeep) {
             return;
         }
         try {
-            await this.device.sendReport(beep.reportId, beepReport(beep));
+            await this.device.sendReport(this.errorBeep.reportId, beepReport(this.errorBeep));
         } catch (error) {
             console.debug("The scanner didn't take the beep", error);
         }
@@ -308,8 +306,9 @@ export class DirectScannerPlugin extends Plugin {
     signal(scan, kind) {
         this.feedback.play(kind);
         const connection = scan?.connection;
-        if (connection && this.connections.get(connection.device) === connection) {
-            connection.beep(kind);
+        const isOpen = connection && this.connections.get(connection.device) === connection;
+        if (kind === "error" && isOpen) {
+            connection.beepError();
         }
     }
 

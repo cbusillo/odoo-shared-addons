@@ -29,10 +29,28 @@ file and add only addon-specific guidance.
 ## Do Here
 
 - Keep dependencies tenant-agnostic.
-- Promote tenant logic here only when it is genuinely reusable across tenants.
 - Keep addon-level docs and tests close to the addon they describe.
 - Write Python and Odoo JavaScript in the shared
   [Python and Odoo style](https://github.com/cbusillo/codex-skills/blob/HEAD/skills/references/python-odoo-style.md).
+
+## Shared Code Is Built Here
+
+The Director's decision on [#419](https://github.com/cbusillo/odoo-shared-addons/issues/419):
+
+- Code a second product would want (CM, OPW, TK, launchplane-next) is built
+  here, behind an extension point. Each product plugs in its own specifics, the
+  way products register code types with `direct_scanner`.
+- Prove it on a product before it lands: that product's draft PR pins this
+  repository's branch commit, so the product's preview runs it on real data.
+  Then land it here, and the product takes it through its normal pin update.
+- Never copy shared code into a product, not even as a temporary prototype.
+- A product seat that needs shared work files the issue here. If the
+  shared-layers seat hasn't picked it up within 30 minutes, the product seat
+  may launch the shared builder itself. The shared-layers seat still reviews
+  before it lands here, and the product's preview-by-pin never waits on that
+  review.
+
+Worked example: #417 to #418, previewed through cbusillo/odoo-tenant-cm#1244.
 
 ## Docs Routing
 

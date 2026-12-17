@@ -9,7 +9,7 @@ import {
     queryAllTexts,
     test,
 } from "@odoo/hoot";
-import { NOTHING_CHANGED, TEST_SCAN_WAIT_MS, useDirectScan } from "@direct_scanner/direct_scanner_plugin";
+import { NOTHING_CHANGED, useDirectScan } from "@direct_scanner/direct_scanner_plugin";
 import {
     contains,
     getService,
@@ -715,13 +715,26 @@ test("a lookup that fails is listed as failed, not left checking", async () => {
     expect.verifyErrors(["Offline"]);
 });
 
-const TEST_RESULT = `${PANEL} .o_direct_scanner_test_result`;
-
 const TEST_BUTTON = `${PANEL} .o_direct_scanner_test`;
+const TEST_DIALOG = ".o_dialog .o_direct_scanner_test_dialog";
+const TEST_READS = `${TEST_DIALOG} .o_direct_scanner_test_reads li`;
+const testCodes = () => queryAllTexts(`${TEST_READS} code`);
 
 async function startTest() {
     await contains(BUTTON).click();
     await contains(TEST_BUTTON).click();
+    expect(TEST_DIALOG).toHaveCount(1);
+}
+
+async function finishTest() {
+    await contains(".o_direct_scanner_test_done").click();
+    expect(TEST_DIALOG).toHaveCount(0);
+}
+
+async function openPanel() {
+    if (!queryAll(PANEL).length) {
+        await contains(BUTTON).click();
+    }
 }
 
 test("a test scan confirms the scanner sends straight to Odoo, and isn't used anywhere", async () => {
@@ -729,30 +742,65 @@ test("a test scan confirms the scanner sends straight to Odoo, and isn't used an
     const { scanner } = await openOdoo();
     await mountWithCleanup(ScanBox);
     await startTest();
-    expect(TEST_BUTTON).toHaveAttribute("disabled");
     await scanAndSettle(scanner, "ANY CODE");
-    expect(TEST_RESULT).toHaveText(/ANY CODE arrived straight to Odoo/);
-    expect(TEST_RESULT).toHaveClass("text-success");
-    expect(recentCodes()).toEqual(["ANY CODE"]);
-    expect(recentOutcomes()).toEqual(["Test scan: arrived straight to Odoo."]);
+    expect(testCodes()).toEqual(["ANY CODE"]);
+    expect(`${TEST_READS}:first`).toHaveClass("text-success");
+    expect(`${TEST_DIALOG} .o_direct_scanner_test_total`).toHaveText(
+        "1 of 1 scans arrived straight to Odoo."
+    );
     expect(".o_notification").toHaveCount(0);
     expect.verifySteps([]);
+    await finishTest();
+    await openPanel();
+    expect(recentCodes()).toEqual(["ANY CODE"]);
+    expect(recentOutcomes()).toEqual(["Test scan: arrived straight to Odoo."]);
     await scanAndSettle(scanner, "PART");
     expect.verifySteps(["screen PART"]);
 });
 
-test("a test scan with nothing arriving points to the codes that send straight to Odoo", async () => {
+// Chris's test on CM: the old Test stopped listening after one scan or ten seconds.
+test("Test stays open until Done, through many reads, a bad read and a reconnect, and uses none of them", async () => {
     answerWith(SHELF);
-    const { scanner } = await openOdoo();
+    const { hid, scanner, focus } = await openOdoo();
+    await mountWithCleanup(ScanBox);
     await startTest();
-    await advanceTime(TEST_SCAN_WAIT_MS / 2);
-    expect(TEST_RESULT).toHaveText("Scan any barcode now.");
-    await advanceTime(TEST_SCAN_WAIT_MS / 2);
+    for (let number = 1; number <= 10; number++) {
+        await scanAndSettle(scanner, `READ${number}`);
+        await advanceTime(2000);
+    }
+    scanner.send(honeywellReport("UNREADABLE", { length: 60 }));
+    focus.inOdoo = false;
+    window.dispatchEvent(new Event("blur"));
+    await scanAndSettle(scanner, "BEHIND");
+    focus.inOdoo = true;
+    hid.notify("disconnect", scanner);
     await animationFrame();
-    expect(TEST_RESULT).toHaveText(/Nothing arrived.*Send scans straight to Odoo/);
-    expect(TEST_RESULT).toHaveClass("text-danger");
-    await scanAndSettle(scanner, "1G07C02");
-    expect.verifySteps(["1G07C02"]);
+    expect(`${TEST_DIALOG} .o_direct_scanner_test_status`).toHaveText(/No scanner connected/);
+    hid.notify("connect", scanner);
+    await animationFrame();
+    await animationFrame();
+    await scanAndSettle(scanner, "AFTER");
+    expect(TEST_DIALOG).toHaveCount(1);
+    expect(testCodes()).toHaveLength(12);
+    expect(testCodes()[0]).toBe("AFTER");
+    expect(`${TEST_DIALOG} .o_direct_scanner_test_total`).toHaveText(
+        "12 of 13 scans arrived straight to Odoo."
+    );
+    expect.verifySteps([]);
+    await finishTest();
+    await scanAndSettle(scanner, "PART");
+    expect.verifySteps(["screen PART"]);
+});
+
+test.tags("desktop");
+test("a code typed like a keyboard during Test is listed as typed, and its Enter doesn't end the test", async () => {
+    await openOdoo();
+    await startTest();
+    await typeCode("1g07c02");
+    expect(TEST_DIALOG).toHaveCount(1);
+    expect(testCodes()).toEqual(["1g07c02"]);
+    expect(`${TEST_READS}:first`).toHaveText(/Typed like a keyboard/);
+    expect(SWITCH_OFFER).toHaveCount(0);
 });
 
 test("a scan cut off by the end of a test is dropped, not used", async () => {
@@ -760,25 +808,11 @@ test("a scan cut off by the end of a test is dropped, not used", async () => {
     const { scanner } = await openOdoo();
     await startTest();
     scanner.send(honeywellReport("HALF", { continued: true }));
-    await advanceTime(TEST_SCAN_WAIT_MS);
+    await finishTest();
     scanner.send(honeywellReport("TAIL"));
     await animationFrame();
     await animationFrame();
     expect.verifySteps([]);
-});
-
-test("unplugging the scanner ends its test, so the next scan is used as usual", async () => {
-    answerWith(SHELF);
-    const { hid, scanner } = await openOdoo();
-    await startTest();
-    hid.notify("disconnect", scanner);
-    await animationFrame();
-    expect(TEST_RESULT).toHaveCount(0);
-    hid.notify("connect", scanner);
-    await animationFrame();
-    await animationFrame();
-    await scanAndSettle(scanner, "1G07C02");
-    expect.verifySteps(["1G07C02"]);
 });
 
 const HONEYWELL_GOOD_BEEP = [4, [0x40]];
@@ -861,10 +895,15 @@ test("a reply while a test waits is not the test scan, and the reply to its beep
     await startTest();
     scanner.send(honeywellReply("BEPEXE4"));
     await animationFrame();
-    expect(TEST_RESULT).toHaveText("Scan any barcode now.");
+    expect(TEST_READS).toHaveCount(0);
     await scanAndSettle(scanner, "PART");
     await animationFrame();
-    expect(TEST_RESULT).toHaveText(/PART arrived straight to Odoo/);
+    expect(testCodes()).toEqual(["PART"]);
+    expect(`${TEST_DIALOG} .o_direct_scanner_test_total`).toHaveText(
+        "1 of 1 scans arrived straight to Odoo."
+    );
+    await finishTest();
+    await openPanel();
     expect(recentCodes()).toEqual(["PART"]);
     expect.verifySteps([]);
 });

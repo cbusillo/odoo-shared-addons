@@ -6,6 +6,8 @@
                     t-att-aria-label="this.label">
                 <i class="oi" data-icon="barcode" role="img" aria-hidden="true"/>
                 <span t-if="!this.ui.isSmall()" class="ms-1" t-out="this.label"/>
+                <span t-if="this.scanner.heldScans().length" class="o_direct_scanner_held_count badge rounded-pill text-bg-warning ms-1"
+                      t-out="this.scanner.heldScans().length"/>
             </button>
             <t t-set-slot="content">
                 <ScannerPanel/>
@@ -37,25 +39,61 @@
                 </figure>
             </t>
             <button t-if="this.mode === 'direct'" class="btn btn-primary w-100" t-on-click="() => this.scanner.connect()">Connect scanner</button>
-            <t t-if="this.isConnected">
-                <button class="o_direct_scanner_test btn btn-secondary w-100" t-att-disabled="this.state.test?.isWaiting"
-                        t-on-click="() => this.testScan()">Test scan</button>
-                <div t-if="this.state.test" class="o_direct_scanner_test_result mt-2"
-                     t-att-class="{ 'text-success': this.state.test.isGood, 'text-danger': this.state.test.isGood === false }"
-                     t-out="this.state.test.message"/>
-            </t>
+            <button t-if="this.isConnected" class="o_direct_scanner_test btn btn-secondary w-100"
+                    t-on-click="() => this.openTest()">Test scan</button>
             <a t-if="this.chosenGuide" class="o_direct_scanner_card btn btn-link w-100 mt-1" target="_blank"
                t-att-href="`/report/pdf/direct_scanner.setup_card/${this.chosenGuide.id}`">Print setup card</a>
-            <div t-if="this.scanner.recentScans().length" class="o_direct_scanner_recent border-top mt-3 pt-2">
+            <div t-if="this.scanner.log.problem()" class="o_direct_scanner_problem alert alert-warning mt-3 mb-0"
+                 t-out="this.scanner.log.problem()"/>
+            <div t-if="this.scanner.heldScans().length" class="o_direct_scanner_held border-top mt-3 pt-2">
+                <div class="fw-bold mb-1">To check</div>
+                <ol class="list-unstyled small mb-2">
+                    <li t-foreach="this.scanner.heldScans()" t-as="scan" t-key="scan.id" class="mb-2">
+                        <span class="text-muted me-1" t-out="this.timeOf(scan)"/>
+                        <code class="me-1" t-out="scan.code"/>
+                        <div class="o_direct_scanner_outcome" t-out="scan.outcome"/>
+                        <button class="o_direct_scanner_use btn btn-sm btn-secondary me-1"
+                                t-on-click="() => this.scanner.useHeld(scan)">Use here</button>
+                        <button class="o_direct_scanner_dismiss btn btn-sm btn-link"
+                                t-on-click="() => this.scanner.dismissHeld(scan)">Dismiss</button>
+                    </li>
+                </ol>
+                <button t-if="this.scanner.heldScans().length > 1" class="o_direct_scanner_use_all btn btn-sm btn-primary"
+                        t-on-click="() => this.scanner.useAllHeld()">Use all, in order</button>
+            </div>
+            <div t-if="this.recentScans.length" class="o_direct_scanner_recent border-top mt-3 pt-2">
                 <div class="fw-bold mb-1">Last scans</div>
                 <ol class="list-unstyled small mb-0">
-                    <li t-foreach="this.scanner.recentScans()" t-as="scan" t-key="scan.id" class="mb-1">
+                    <li t-foreach="this.recentScans" t-as="scan" t-key="scan.id" class="mb-1">
                         <span class="text-muted me-1" t-out="this.timeOf(scan)"/>
                         <code t-if="scan.code" class="me-1" t-out="scan.code"/>
                         <span class="o_direct_scanner_outcome" t-out="scan.outcome"/>
                     </li>
                 </ol>
+                <div t-if="this.scanner.log.isDurable" class="o_direct_scanner_tally text-muted small mt-1" t-out="this.tally"/>
             </div>
         </t>
+    </t>
+
+    <t t-name="direct_scanner.ScannerTestDialog">
+        <Dialog title="this.title" size="'md'">
+            <div class="o_direct_scanner_test_dialog">
+                <div class="o_direct_scanner_test_status fw-bold mb-1" t-out="this.status"/>
+                <p class="mb-1">Scan as many barcodes as you like. Nothing scanned here is used, and the test stays open until you click Done.</p>
+                <p class="text-muted small">If the scanner beeps and nothing shows here, it isn't sending to this Odoo window. Print its setup card and scan the codes under Send scans straight to Odoo.</p>
+                <div class="o_direct_scanner_test_total fw-bold mb-2" t-out="this.total"/>
+                <ol class="o_direct_scanner_test_reads list-unstyled small mb-0">
+                    <li t-foreach="this.test.reads()" t-as="read" t-key="read.id" class="mb-1"
+                        t-att-class="read.isGood ? 'text-success' : 'text-danger'">
+                        <span class="text-muted me-1" t-out="this.timeOf(read)"/>
+                        <code t-if="read.code" class="me-1" t-out="read.code"/>
+                        <span class="o_direct_scanner_outcome" t-out="read.outcome"/>
+                    </li>
+                </ol>
+            </div>
+            <t t-set-slot="footer">
+                <button class="o_direct_scanner_test_done btn btn-primary" t-on-click="() => this.env.dialogData.close()">Done</button>
+            </t>
+        </Dialog>
     </t>
 </templates>

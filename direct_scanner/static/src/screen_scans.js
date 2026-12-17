@@ -5,7 +5,7 @@ import { Many2OneField, buildM2OFieldDescription } from "@web/views/fields/many2
 import { DirectScannerPlugin, canUseDirectScanner, useDirectScan } from "./direct_scanner_plugin";
 
 /**
- * @typedef {{ controller: object, root: object, scanner: DirectScannerPlugin, code: string, isStillOpen: () => boolean }} ScreenScan
+ * @typedef {{ controller: object, root: object, scanner: DirectScannerPlugin, code: string, isStillOpen: () => boolean, isAway: boolean }} ScreenScan
  * @typedef {(scan: ScreenScan) => Promise<string | boolean | symbol | void> | string | boolean | symbol | void} ScreenHandler
  */
 
@@ -25,9 +25,13 @@ export function withDirectScans(view, onScan) {
             super.setup();
             if (canUseDirectScanner()) {
                 const scanner = usePlugin(DirectScannerPlugin);
-                useDirectScan(this.rootRef, (code, opened) => onScan({ controller: this, scanner, code, ...opened }), {
-                    atArrival: () => whatIsOpen(this),
-                });
+                useDirectScan(
+                    this.rootRef,
+                    (code, opened, context) => onScan({ controller: this, scanner, code, ...opened, ...context }),
+                    {
+                        atArrival: () => whatIsOpen(this),
+                    }
+                );
             }
         }
     }

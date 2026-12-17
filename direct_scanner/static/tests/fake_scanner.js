@@ -130,11 +130,25 @@ class FakeHid extends EventTarget {
     }
 }
 
-export function useFakeHid({ allowed = [], choices = [], enabled = true, hasWebHid = true } = {}) {
+let databaseCount = 0;
+
+export function useFakeHid({
+    allowed = [],
+    choices = [],
+    enabled = true,
+    hasWebHid = true,
+    keepsScans = false,
+    db = `scanner_test_${++databaseCount}_${Date.now()}`,
+} = {}) {
     const hid = Object.assign(new FakeHid(), { allowed, choices });
     const focus = { inOdoo: true };
     patchWithCleanup(navigator, { hid: hasWebHid ? hid : undefined });
     patchWithCleanup(document, { hasFocus: () => focus.inOdoo });
-    patchWithCleanup(session, { direct_scanner_enabled: enabled });
-    return { hid, focus };
+    // Each test keeps its scans under its own database name, so none sees another's.
+    patchWithCleanup(session, {
+        direct_scanner_enabled: enabled,
+        direct_scanner_keeps_scans: keepsScans,
+        db,
+    });
+    return { hid, focus, db };
 }

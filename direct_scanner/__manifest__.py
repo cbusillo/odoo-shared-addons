@@ -1,6 +1,6 @@
 {
     "name": "Direct Scanner",
-    "version": "20.0.1.4.0",
+    "version": "20.0.1.5.0",
     "summary": "Send scans straight to Odoo from a USB scanner in HID POS mode",
     "author": "Shiny Computers",
     "license": "LGPL-3",
@@ -16,6 +16,7 @@
         "web.assets_backend": [
             "direct_scanner/static/src/scan_report.js",
             "direct_scanner/static/src/scan_feedback.js",
+            "direct_scanner/static/src/scan_log.js",
             "direct_scanner/static/src/keyboard_scans.js",
             "direct_scanner/static/src/direct_scanner_plugin.js",
             "direct_scanner/static/src/screen_scans.js",

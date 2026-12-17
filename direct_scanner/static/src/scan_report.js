@@ -1,11 +1,17 @@
 export const BARCODE_SCANNER_PAGE = 0x8c;
 
-const SYMBOLOGY_IDENTIFIER = scannerUsage(0xfb);
+// Symbology Identifiers 1-3 carry the AIM identifier: "]", code character, modifier.
+const SYMBOLOGY_IDENTIFIER = [0xfb, 0xfc, 0xfd].map(scannerUsage);
 const DECODED_DATA = scannerUsage(0xfe);
 const DATA_CONTINUED = scannerUsage(0xff);
 // https://www.usb.org/sites/default/files/pos1_03.pdf#page=21
 const BEEPS = { error: scannerUsage(0x85), good: scannerUsage(0x86) };
 const LONGEST_PAUSE_IN_MS = 1000;
+const AIM_FLAG = 0x5d;
+// ISO/IEC 15424:2025 4.4.38: code character Z is data that came from no
+// barcode. Honeywell's reply to a command arrives on the scan report as "]Z6".
+// https://github.com/HenkVanAsselt/python_hon_usbhid#menu-commands--configuration-commands
+const NOT_FROM_A_BARCODE = 0x5a;
 
 export const REFUSED = {
     background: "background",
@@ -15,7 +21,7 @@ export const REFUSED = {
 };
 
 /**
- * @typedef {{ reportId: number, size: number, hasLength: boolean, textStart: number, textSize: number, continuedBit: number | null }} ScanLayout
+ * @typedef {{ reportId: number, size: number, hasLength: boolean, symbologyAt: number[], textStart: number, textSize: number, continuedBit: number | null }} ScanLayout
  * @typedef {{ good: { reportId: number, size: number, bit: number } | null, error: { reportId: number, size: number, bit: number } | null }} BeepLayout
  */
 
@@ -46,18 +52,23 @@ function findField(report, usage) {
 /** @returns {ScanLayout | null} */
 function readLayout(report) {
     const text = findField(report, DECODED_DATA);
-    if (!text || text.item.reportSize !== 8 || text.bit % 8) {
+    const symbology = SYMBOLOGY_IDENTIFIER.map((usage) => findField(report, usage));
+    if (![text, ...symbology].every(isByteField)) {
         return null;
     }
-    const symbology = findField(report, SYMBOLOGY_IDENTIFIER);
     return {
         reportId: report.reportId,
         size: reportSize(report),
-        hasLength: Math.min(symbology?.bit ?? text.bit, text.bit) > 0,
+        hasLength: Math.min(symbology[0].bit, text.bit) > 0,
+        symbologyAt: symbology.map(({ bit }) => bit / 8),
         textStart: text.bit / 8,
         textSize: text.count,
         continuedBit: findField(report, DATA_CONTINUED)?.bit ?? null,
     };
+}
+
+function isByteField(field) {
+    return Boolean(field) && field.item.reportSize === 8 && field.count > 0 && !(field.bit % 8);
 }
 
 function reportSize(report) {
@@ -120,6 +131,17 @@ export function findScanLayout(collections) {
     return null;
 }
 
+function isLetter(byte) {
+    return (byte >= 0x41 && byte <= 0x5a) || (byte >= 0x61 && byte <= 0x7a);
+}
+
+// A decoded barcode names its symbology. Anything else on the same report,
+// such as a reply to a beep or to a scanned setup code, is not a scan.
+function isDecodedBarcode(layout, data) {
+    const [flag, symbology] = layout.symbologyAt.map((at) => data.getUint8(at));
+    return flag === AIM_FLAG && isLetter(symbology) && symbology !== NOT_FROM_A_BARCODE;
+}
+
 function readText(layout, data) {
     const field = new Uint8Array(data.buffer, data.byteOffset + layout.textStart, layout.textSize);
     const length = layout.hasLength ? data.getUint8(0) : lengthBeforePadding(field);
@@ -169,8 +191,15 @@ export class ScanAssembler {
      * @returns {{ code?: string, refused?: string } | null}
      */
     add(data, refusal, now) {
+        const namesSymbology = data.byteLength > Math.max(...this.layout.symbologyAt);
+        if (namesSymbology && !isDecodedBarcode(this.layout, data)) {
+            this.interrupt(REFUSED.cutOff);
+            return null;
+        }
         if (this.lastPartAt !== null && now - this.lastPartAt > LONGEST_PAUSE_IN_MS) {
+            // A late part may be the tail of the last scan or a new scan; say so.
             this.refused = REFUSED.cutOff;
+            this.hasReportedRefusal = false;
         }
         this.lastPartAt = now;
         if (data.byteLength < this.layout.size) {

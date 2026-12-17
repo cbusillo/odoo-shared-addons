@@ -211,6 +211,10 @@ Odoo finds the code from the report layout the scanner declares, following the
 A first byte ahead of the standard fields is read as the code's length, which
 is [Honeywell's layout](https://prod-edam.honeywell.com/content/dam/honeywell-edam/sps/siot/ja/products/barcode-scan-engines-modules-and-decoding-software/2d-barcode-scan-engines/common/documents/sps-siot-optical-sensing-usb-interfaces-app-note-usb-ciid-178783.pdf#page=15).
 A report that doesn't fit its layout is refused, with a message to scan again.
+Only a decoded barcode is a scan: its symbology identifier must name a barcode.
+Anything else the scanner sends on that report, such as its reply to a beep or
+to a scanned setup code (identifier `]Z`, data from no barcode), is ignored
+without a sound, a beep or a line in the last scans.
 
 Keep the scanner's batch mode off. Stored scans would otherwise arrive later,
 on whatever screen is open by then.

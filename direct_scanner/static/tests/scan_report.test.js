@@ -10,6 +10,7 @@ import {
     HONEYWELL_REPORT,
     HONEYWELL_TRIGGER_REPORT,
     USB_STANDARD_REPORT,
+    honeywellReply,
     honeywellReport,
     usbStandardReport,
 } from "./fake_scanner";
@@ -73,10 +74,59 @@ test("a report shorter than its layout never lets the rest of the scan through",
     expect(assembler.add(honeywellReport("NEXT"), null, 2)).toEqual({ code: "NEXT" });
 });
 
-test("a device without decoded barcode data has no layout", () => {
-    expect(findScanLayout([{ inputReports: [{ reportId: 1, items: [] }], children: [] }])).toBe(
-        null
-    );
+test("a report more than a second after a short report is refused out loud, never counted", () => {
+    const assembler = assemblerFor(HONEYWELL_REPORT);
+    const whole = honeywellReport("A".repeat(56), { continued: true });
+    expect(assembler.add(new DataView(whole.buffer, 0, 62), null, 0)).toEqual({
+        refused: REFUSED.unreadable,
+    });
+    expect(assembler.add(honeywellReport("TAIL OR NEXT"), null, 1500)).toEqual({
+        refused: REFUSED.cutOff,
+    });
+    expect(assembler.add(honeywellReport("NEXT"), null, 1600)).toEqual({ code: "NEXT" });
+});
+
+test("a short reply is ignored like a whole one", () => {
+    const assembler = assemblerFor(HONEYWELL_REPORT);
+    const reply = honeywellReply("BEPEXE4");
+    expect(assembler.add(new DataView(reply.buffer, 0, 62), null, 0)).toBe(null);
+    expect(assembler.add(honeywellReport("NEXT"), null, 1)).toEqual({ code: "NEXT" });
+});
+
+test("only a report whose symbology names a barcode is a scan", () => {
+    const assembler = assemblerFor(HONEYWELL_REPORT);
+    const notScans = [
+        honeywellReply("BEPEXE4"),
+        honeywellReport("NO SYMBOLOGY", { symbology: "\0\0\0" }),
+        honeywellReport("NOT AIM", { symbology: "Q3]" }),
+    ];
+    for (const report of notScans) {
+        expect(assembler.add(report, null, 0)).toBe(null);
+    }
+    const otherBarcode = honeywellReport("KOREA POST", { symbology: "]X0", codeId: 0x3f });
+    expect(assembler.add(otherBarcode, null, 1)).toEqual({ code: "KOREA POST" });
+    const qrLikeAReply = honeywellReport("BEPEXE4\x06.", { symbology: "]Q1" });
+    expect(assembler.add(qrLikeAReply, null, 2)).toEqual({ code: "BEPEXE4\x06." });
+});
+
+test("a report that is no barcode between the parts of a code cuts it off, never joins it", () => {
+    const noSymbology = honeywellReport("TAIL", { symbology: "\0\0\0" });
+    for (const between of [honeywellReply("BEPEXE4"), noSymbology]) {
+        const assembler = assemblerFor(HONEYWELL_REPORT);
+        expect(assembler.add(honeywellReport("FIRST", { continued: true }), null, 0)).toBe(null);
+        expect(assembler.add(between, null, 1)).toBe(null);
+        expect(assembler.add(honeywellReport("NEXT"), null, 2)).toEqual({
+            refused: REFUSED.cutOff,
+        });
+        expect(assembler.add(honeywellReport("NEXT"), null, 3)).toEqual({ code: "NEXT" });
+    }
+});
+
+test("a device that can't name a scan's symbology has no layout", () => {
+    const textOnly = { reportId: 1, items: [{ ...USB_STANDARD_REPORT.items[1] }] };
+    for (const report of [{ reportId: 1, items: [] }, textOnly]) {
+        expect(findScanLayout([{ inputReports: [report], children: [] }])).toBe(null);
+    }
 });
 
 const SCANNER_PAGE = 0x8c0000;

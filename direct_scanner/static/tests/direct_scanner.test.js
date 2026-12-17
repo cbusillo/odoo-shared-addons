@@ -23,7 +23,7 @@ import { ConfirmationDialog } from "@web/core/confirmation_dialog/confirmation_d
 import { WebClient } from "@web/webclient/webclient";
 import { ScanFeedback } from "@direct_scanner/scan_feedback";
 import { NO_SWITCH_OFFER_KEY } from "@direct_scanner/scanner_systray";
-import { FakeScanner, honeywellReport, useFakeHid } from "./fake_scanner";
+import { FakeScanner, honeywellReply, honeywellReport, useFakeHid } from "./fake_scanner";
 
 const BUTTON = ".o_menu_systray .o_direct_scanner";
 const CONNECTED = `${BUTTON}.o_direct_scanner_connected`;
@@ -828,6 +828,61 @@ test("a scanner that doesn't declare a beep is sent nothing, and Odoo still sign
     await animationFrame();
     expect.verifySteps(["odoo error", "odoo error"]);
     expect(scanner.sent).toEqual([]);
+});
+
+async function openRepliesScanner() {
+    const scanner = new FakeScanner({ canBeep: true, replies: true });
+    useFakeHid({ allowed: [scanner] });
+    await mountWithCleanup(WebClient);
+    await animationFrame();
+    await mountWithCleanup(ScanBox);
+    return scanner;
+}
+
+// Found on a Honeywell base in HID POS mode: its reply to an error beep came
+// back as a scan, was unknown, beeped again and looped.
+test("the scanner's replies to its output switch and to the good and error beeps are not scans", async () => {
+    hearFeedback();
+    answerWith();
+    const scanner = await openRepliesScanner();
+    await scanAndSettle(scanner, "PART");
+    await scanAndSettle(scanner, "ELSEWHERE");
+    await animationFrame();
+    expect(scanner.replyCount).toBe(3);
+    expect.verifySteps(["screen PART", "odoo good", "screen ELSEWHERE", "ELSEWHERE", "odoo error"]);
+    expect(scanner.sent).toEqual([HONEYWELL_GOOD_BEEP, HONEYWELL_ERROR_BEEP]);
+    await contains(BUTTON).click();
+    expect(recentCodes()).toEqual(["ELSEWHERE", "PART"]);
+});
+
+test("a reply while a test waits is not the test scan, and the reply to its beep is not used", async () => {
+    answerWith(SHELF);
+    const scanner = await openRepliesScanner();
+    await startTest();
+    scanner.send(honeywellReply("BEPEXE4"));
+    await animationFrame();
+    expect(TEST_RESULT).toHaveText("Scan any barcode now.");
+    await scanAndSettle(scanner, "PART");
+    await animationFrame();
+    expect(TEST_RESULT).toHaveText(/PART arrived straight to Odoo/);
+    expect(recentCodes()).toEqual(["PART"]);
+    expect.verifySteps([]);
+});
+
+test("a reply to a scanned setup code and a status report are not scans", async () => {
+    hearFeedback();
+    answerWith(SHELF);
+    const { scanner } = await openOdoo();
+    await mountWithCleanup(ScanBox);
+    scanner.send(honeywellReply("PAPHHC"));
+    scanner.send(honeywellReport("STATUS"), performance.now(), 3);
+    await animationFrame();
+    await animationFrame();
+    expect(".o_notification").toHaveCount(0);
+    await contains(BUTTON).click();
+    expect(recentCodes()).toEqual([]);
+    await scanAndSettle(scanner, "PART");
+    expect.verifySteps(["screen PART", "odoo good"]);
 });
 
 test("the screen flashes each result for a moment, restarting for the next one", async () => {

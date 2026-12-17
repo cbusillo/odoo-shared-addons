@@ -23,10 +23,12 @@ import { UIPlugin } from "@web/core/ui/ui_plugin";
 import { session } from "@web/session";
 import { DirectScannerPlugin, canUseDirectScanner } from "./direct_scanner_plugin";
 import { KeyboardScanDetector } from "./keyboard_scans";
+import { SCAN_STATE } from "./scan_log";
 
 const { DateTime } = luxon;
 
 const CHOSEN_MODEL_KEY = "direct_scanner.model_id";
+const SHOWN_SCANS = 10;
 export const NO_SWITCH_OFFER_KEY = "direct_scanner.no_switch_offer";
 
 function isMadeBy(guide, device) {
@@ -58,8 +60,8 @@ class ScannerPanel extends Component {
         this.orm = usePlugin(ORM);
         this.hasWebHid = canUseDirectScanner();
         this.mode = this.props.mode || (this.isConnected ? "keyboard" : "direct");
-        this.state = proxy({ guides: [], chosenId: null, test: null });
-        onWillDestroy(() => this.stopTest?.());
+        this.dialog = usePlugin(DialogPlugin);
+        this.state = proxy({ guides: [], chosenId: null });
         onWillStart(async () => {
             if (!this.hasWebHid) {
                 return;
@@ -122,38 +124,34 @@ class ScannerPanel extends Component {
         localStorage.setItem(CHOSEN_MODEL_KEY, String(id));
     }
 
-    async testScan() {
-        this.stopTest?.();
-        const { result, stop } = this.scanner.startTestScan();
-        this.stopTest = stop;
-        this.state.test = { isWaiting: true, message: _t("Scan any barcode now.") };
-        const outcome = await result;
-        if (this.stopTest !== stop) {
-            return;
-        }
-        this.stopTest = null;
-        this.state.test =
-            outcome.status === "cancelled"
-                ? null
-                : {
-                      isWaiting: false,
-                      isGood: outcome.status === "arrived",
-                      message: this.testResult(outcome),
-                  };
+    openTest() {
+        this.dialog.add(ScannerTestDialog);
     }
 
-    testResult({ status, scan }) {
-        if (status === "timedOut") {
-            return _t(
-                "Nothing arrived in 10 seconds. If the scanner beeped, it's typing like a keyboard. Print its setup card, scan the codes under Send scans straight to Odoo, then test again."
-            );
+    get recentScans() {
+        return this.scanner.log
+            .entries()
+            .filter(({ state }) => state !== SCAN_STATE.review)
+            .slice(0, SHOWN_SCANS);
+    }
+
+    get tally() {
+        const counts = {};
+        for (const { state } of this.scanner.log.entries()) {
+            counts[state] = (counts[state] || 0) + 1;
         }
-        if (status === "refused") {
-            return this.scanner.refusalMessage(scan);
-        }
+        const total = Object.entries(counts)
+            .filter(([state]) => state !== SCAN_STATE.test)
+            .reduce((sum, [, count]) => sum + count, 0);
         return _t(
-            "%s arrived straight to Odoo. The scanner is connected and in the right mode.",
-            scan.code
+            "On this computer: %(total)s scans, %(waiting)s waiting, %(held)s to check, %(refused)s refused, %(dismissed)s dismissed.",
+            {
+                total,
+                waiting: counts[SCAN_STATE.waiting] || 0,
+                held: counts[SCAN_STATE.review] || 0,
+                refused: counts[SCAN_STATE.refused] || 0,
+                dismissed: counts[SCAN_STATE.dismissed] || 0,
+            }
         );
     }
 
@@ -170,6 +168,65 @@ class ScannerPanel extends Component {
         return this.mode === "direct"
             ? _t("To send scans straight to Odoo, scan these in order:")
             : _t("To make the scanner type like a keyboard again, scan these in order:");
+    }
+}
+
+export class ScannerTestDialog extends Component {
+    static template = "direct_scanner.ScannerTestDialog";
+    static components = { Dialog };
+    title = _t("Test the scanner");
+
+    setup() {
+        this.scanner = usePlugin(DirectScannerPlugin);
+        this.test = this.scanner.startTest();
+        onWillDestroy(() => this.test.stop());
+        const typed = new KeyboardScanDetector();
+        useListener(
+            window,
+            "keydown",
+            (event) => {
+                if (typed.add(event, event.timeStamp)) {
+                    // The Enter that ends a typed code must not press Done.
+                    event.preventDefault();
+                    event.stopPropagation();
+                    this.addTyped(typed.code);
+                }
+            },
+            { capture: true }
+        );
+    }
+
+    addTyped(code) {
+        const read = {
+            id: crypto.randomUUID(),
+            code,
+            at: DateTime.now(),
+            isGood: false,
+            outcome: _t(
+                "Typed like a keyboard, not sent straight to Odoo. Print the setup card and scan its codes."
+            ),
+        };
+        this.test.reads.set([read, ...this.test.reads()]);
+    }
+
+    get status() {
+        const names = this.scanner.scanners().map((device) => device.productName || _t("scanner"));
+        return names.length
+            ? _t("Connected: %s", names.join(", "))
+            : _t("No scanner connected. The test keeps waiting until it is plugged back in.");
+    }
+
+    get total() {
+        const reads = this.test.reads();
+        const arrived = reads.filter(({ isGood }) => isGood).length;
+        return _t("%(arrived)s of %(total)s scans arrived straight to Odoo.", {
+            arrived,
+            total: reads.length,
+        });
+    }
+
+    timeOf(read) {
+        return read.at.toLocaleString(DateTime.TIME_WITH_SECONDS);
     }
 }
 
@@ -197,7 +254,7 @@ export class ScannerSystray extends Component {
                 window,
                 "keydown",
                 (event) => {
-                    if (typedScans.add(event, event.timeStamp)) {
+                    if (typedScans.add(event, event.timeStamp) && !this.scanner.isTesting) {
                         this.offerDirectMode();
                     }
                 },

@@ -130,11 +130,72 @@ class FakeHid extends EventTarget {
     }
 }
 
-export function useFakeHid({ allowed = [], choices = [], enabled = true, hasWebHid = true } = {}) {
+/** Web Locks shared by every "tab" in one test: granted in turn, `ifAvailable` and `steal` as browsers do. */
+export class FakeLocks {
+    held = new Map();
+
+    async request(name, options, callback) {
+        if (typeof options === "function") {
+            [callback, options] = [options, {}];
+        }
+        const current = this.held.get(name);
+        if (current && options.steal) {
+            this.held.delete(name);
+            current.steal();
+        } else if (current) {
+            if (options.ifAvailable) {
+                return callback(null);
+            }
+            await current.released;
+            return this.request(name, options, callback);
+        }
+        const { promise: stolen, reject: steal } = Promise.withResolvers();
+        const { promise: released, resolve: release } = Promise.withResolvers();
+        const entry = { released, steal: () => steal(new DOMException("Lock stolen", "AbortError")) };
+        this.held.set(name, entry);
+        try {
+            return await Promise.race([callback({ name, mode: "exclusive" }), stolen]);
+        } finally {
+            if (this.held.get(name) === entry) {
+                this.held.delete(name);
+            }
+            release();
+        }
+    }
+
+    async query() {
+        return { held: [...this.held.keys()].map((name) => ({ name })), pending: [] };
+    }
+}
+
+let databaseCount = 0;
+
+export function useFakeHid({
+    allowed = [],
+    choices = [],
+    enabled = true,
+    hasWebHid = true,
+    keepsScans = false,
+    db = `scanner_test_${++databaseCount}_${Date.now()}`,
+} = {}) {
     const hid = Object.assign(new FakeHid(), { allowed, choices });
     const focus = { inOdoo: true };
     patchWithCleanup(navigator, { hid: hasWebHid ? hid : undefined });
+    // A test may open Odoo again in the same "browser", keeping the locks other tabs hold.
+    if (!navigator.locks.fake) {
+        const fake = new FakeLocks();
+        patchWithCleanup(navigator.locks, {
+            fake,
+            request: (...args) => fake.request(...args),
+            query: () => fake.query(),
+        });
+    }
     patchWithCleanup(document, { hasFocus: () => focus.inOdoo });
-    patchWithCleanup(session, { direct_scanner_enabled: enabled });
-    return { hid, focus };
+    // Each test keeps its scans under its own database name, so none sees another's.
+    patchWithCleanup(session, {
+        direct_scanner_enabled: enabled,
+        direct_scanner_keeps_scans: keepsScans,
+        db,
+    });
+    return { hid, focus, db };
 }

@@ -178,6 +178,11 @@ export class ScanAssembler {
         this.lastPartAt = null;
     }
 
+    /** Whether the next report starts a new scan. */
+    get isIdle() {
+        return this.lastPartAt === null;
+    }
+
     interrupt(reason) {
         if (this.lastPartAt !== null) {
             this.refused ||= reason;

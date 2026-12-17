@@ -1,0 +1,15 @@
+<templates xml:space="preserve">
+    <t t-name="direct_scanner.ScanTallyField">
+        <div class="o_direct_scanner_tally_field">
+            <t t-call="web.X2ManyField"/>
+            <div t-if="this.tally.pieces().length" role="status"
+                 class="o_direct_scanner_tally alert alert-info d-flex flex-wrap align-items-center gap-2 mt-2 mb-0">
+                <span class="fw-bold">Not saved yet:</span>
+                <span t-foreach="this.tally.groups" t-as="group" t-key="group.key" class="o_direct_scanner_tally_group"
+                      t-out="this.describeWaiting(group)"/>
+                <button type="button" class="o_direct_scanner_undo btn btn-sm btn-secondary ms-auto"
+                        t-on-click="() => this.undoScan()">Undo</button>
+            </div>
+        </div>
+    </t>
+</templates>

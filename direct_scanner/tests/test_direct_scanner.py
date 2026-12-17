@@ -22,17 +22,26 @@ class TestDirectScanner(HttpCase):
         cls.staff = new_test_user(cls.env, "scanner_staff", groups="base.group_user")
         cls.portal = new_test_user(cls.env, "scanner_portal", groups="base.group_portal")
 
-    def _enabled_in_browser(self) -> bool:
+    def _session_setting(self, key: str = "direct_scanner_enabled") -> bool:
         self.authenticate(self.staff.login, self.staff.login)
         response = self.url_open(
             "/web/session/get_session_info", data=json.dumps({"params": {}}), headers={"Content-Type": "application/json"}
         )
-        return response.json()["result"]["direct_scanner_enabled"]
+        return response.json()["result"][key]
 
     def test_scanner_stays_off_until_the_setting_is_saved(self) -> None:
-        self.assertFalse(self._enabled_in_browser())
+        self.assertFalse(self._session_setting())
         self.env["res.config.settings"].create({"direct_scanner_enabled": True}).execute()
-        self.assertTrue(self._enabled_in_browser())
+        self.assertTrue(self._session_setting())
+
+    def test_keeping_every_scan_follows_its_own_setting(self) -> None:
+        settings = self.env["res.config.settings"]
+        settings.create({"direct_scanner_enabled": True}).execute()
+        self.assertFalse(self._session_setting("direct_scanner_keeps_scans"))
+        settings.create({"direct_scanner_enabled": True, "direct_scanner_keeps_scans": True}).execute()
+        self.assertTrue(self._session_setting("direct_scanner_keeps_scans"))
+        settings.create({"direct_scanner_enabled": True, "direct_scanner_keeps_scans": False}).execute()
+        self.assertFalse(self._session_setting("direct_scanner_keeps_scans"))
 
     def test_record_match_opens_that_record(self) -> None:
         action = ScanMatch.for_record("staff contact", self.staff.partner_id).action

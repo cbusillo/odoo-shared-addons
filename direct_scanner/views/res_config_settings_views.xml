@@ -10,6 +10,11 @@
                              help="Let staff connect a USB scanner that sends scans straight to Odoo. Scanners that type keep working.">
                         <field name="direct_scanner_enabled"/>
                     </setting>
+                    <setting id="direct_scanner_keeps_scans"
+                             help="Keep every whole scan, even while another window is in front or Odoo is busy. Each scan is saved on the computer first. A scan Odoo can't use at once waits under the scanner button for staff to use or dismiss."
+                             invisible="not direct_scanner_enabled">
+                        <field name="direct_scanner_keeps_scans"/>
+                    </setting>
                     <setting id="direct_scanner_models" string="Scanner Models" company_dependent="1"
                              help="The scanner button lists these first, the default on top, and shows their setup codes."
                              invisible="not direct_scanner_enabled">

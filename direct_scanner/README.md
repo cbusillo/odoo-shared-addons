@@ -4,7 +4,7 @@ Sends scans from a USB barcode scanner straight to Odoo through the browser's
 [WebHID](https://developer.mozilla.org/en-US/docs/Web/API/WebHID_API), instead
 of typing them. The scanner has to be in **HID POS** mode, which makers also
 call "USB HID Bar Code Scanner". Nothing is typed into a field, and a scan made
-while another app is in front does nothing.
+while another app is in front does nothing, unless **Keep every scan** is on.
 
 It works in Chrome and Edge on a computer, including the installed Odoo app.
 Safari and Firefox on a computer show a short hint instead: use Chrome or Edge
@@ -38,9 +38,13 @@ and product ID, and the panel shows the codes that make it type like a keyboard
 again. Each browser remembers the model chosen last, so the panel opens on it
 next time.
 
-With a scanner connected, **Test scan** waits up to 10 seconds for one scan and
-says whether it arrived straight to Odoo. The test scan isn't used anywhere.
-If nothing arrives, the scanner is probably typing like a keyboard.
+With a scanner connected, **Test scan** opens a test that stays open until
+**Done**. It lists every scan that arrives straight to Odoo, every scan Odoo
+refused and why, and any code the scanner typed like a keyboard, with a count
+of how many arrived. It keeps listening while another window is in front and
+while the scanner is unplugged and plugged back in. Nothing scanned during the
+test is used, and a scan cut off by **Done** is dropped. If the scanner beeps
+and nothing shows, it is typing like a keyboard or sending to another window.
 
 When a scanner types a code like a keyboard while the setting is on, Odoo
 notices from the typing speed and offers once per page to switch it, with the
@@ -77,7 +81,8 @@ add its own under **Scanner Models**.
 ## What happens to a scan
 
 Odoo takes a scan only when it arrives whole, in the focused Odoo window, while
-no window blocks the screen. Anything else is dropped and never replayed. A scan
+no window blocks the screen. Anything else is dropped and never replayed, unless
+[Keep every scan](#keep-every-scan) is on. A scan
 taken while an earlier one is still being handled waits its turn, then runs on
 the screen that was open when it arrived.
 
@@ -93,7 +98,36 @@ the screen that was open when it arrived.
 
 The scanner panel lists the last 10 scans in this window, newest first, with
 what happened to each: used on the screen, looked up and opened, unknown, or
-refused and why. The list starts empty when the page reloads.
+refused and why. The list starts empty when the page reloads, unless
+**Keep every scan** is on.
+
+### Keep every scan
+
+**Keep every scan**, in the same settings block, is off by default. When it is
+on:
+
+- Odoo takes every whole scan, even while another window or app is in front or
+  Odoo is busy. Losing focus no longer cuts a scan off. Scans still run one at
+  a time, in arrival order.
+- A scan is meant for the screen that was open when its first part arrived. If
+  the screen changed before it ended, or the screen closed while the scan
+  waited its turn, Odoo holds it.
+- A scan that arrives while Odoo is behind another window or busy goes to the
+  open screen, which is told it arrived away. If no screen takes it, Odoo
+  doesn't look it up or ask anything; it holds it. A dialog that takes no scans
+  also holds it.
+- Held scans wait under the scanner button, which shows how many there are.
+  Staff choose **Use here** for one, **Use all, in order**, or **Dismiss**. A
+  held scan is used only on that choice, on the screen open then, with every
+  check run again.
+- Each scan is saved on this computer, in its own browser database, with strict
+  durability, as soon as it arrives. The good signal waits for that save. If
+  the computer can't save it, Odoo sounds an error instead and the panel says
+  so. After a reload, the user's scans come back; a scan that was still
+  waiting is held, so it can't be lost or used twice. Another user on the same
+  browser never sees them. The panel counts every scan kept, waiting, held,
+  refused and dismissed. Odoo keeps the newest 200 for 7 days, and every held
+  scan until staff use or dismiss it.
 
 Each result also has a short sound and a colored edge around the screen: one
 high beep and green for a scan that was used or opened, two low beeps and red
@@ -176,6 +210,16 @@ its module, for example `InventoryReportListView` from
 `@stock/views/list/inventory_report_list_view`. Import it rather than reading it
 from the registry: Odoo loads a module only after the modules it imports.
 
+A screen's own step that must keep its place among scans, such as an Undo
+button, runs through `scanner.inTurn(work)`: after every scan already
+received, before any later one.
+
+With **Keep every scan** on, `scan.isAway` is true for a scan that arrived
+while Odoo was behind another window or busy. Use it only in ways that save and
+open nothing. Return `HOLD_FOR_REVIEW` (from
+`@direct_scanner/direct_scanner_plugin`) when the screen would have to save,
+open or ask something to use it; staff then use it when they are back.
+
 Scans that arrive while Odoo is still handling an earlier one wait their turn
 and run in arrival order, each on the screen that was open when it arrived. A
 scan already waiting when its scanner is unplugged still runs, because its code
@@ -187,7 +231,24 @@ the part's own unit, as Odoo shows it. `scan.root` is the record or list that wa
 open when the code arrived; check `scan.isStillOpen()` after each wait before
 you change anything else.
 
-A many2one field takes a code while it is empty and has the cursor when its
+### Instant line edits
+
+`addOneToLines` with `isInstant: true` asks the server nothing for a part it
+was given. It adds the piece to the form's tally at once and changes nothing on
+the record, so a burst of scans shows without waiting for an onchange per scan.
+The form gets the whole tally in one update when Odoo asks fields for their
+changes: before it saves, discards, leaves the record or checks whether it
+changed. Discarding the form drops the tally. Pass the part already found, for
+example from a list of the operation's parts the screen read when it opened, so
+a known code needs no request at all.
+
+Show the tally with the lines field. Register `withScanTally` of the field's
+widget, such as `x2ManyField` from `@web/views/fields/x2many/x2many_field`, and
+set it as the lines field's `widget`. Under the lines it lists each part waiting
+to be saved, such as **Keyboard +3 (8)** or **Screen +2 (new line)**, with
+**Undo** for the last piece. Undo keeps its place among the scans.
+
+
 widget is `direct_scanner_many2one`. For a field that already uses another
 many2one widget, register `withScanFill` of that widget under a new name. The
 widget's component must show Odoo's `Many2One`, or its own subclass of it,

@@ -13,14 +13,18 @@ export class KeyboardScanDetector {
     }
 
     restart() {
-        this.keyCount = 0;
+        this.keys = [];
         this.lastKeyAt = null;
+    }
+
+    get keyCount() {
+        return this.keys.length;
     }
 
     /**
      * @param {KeyboardEvent} event
      * @param {number} now
-     * @returns {boolean} whether this key ends a code typed at scanner speed
+     * @returns {boolean} whether this key ends a code typed at scanner speed, which is then in `code`
      */
     add(event, now) {
         const { key } = event;
@@ -31,11 +35,12 @@ export class KeyboardScanDetector {
         }
         if (CASE_KEYS.includes(key)) {
             this.lastKeyAt = isTooSlow ? null : now;
-            this.keyCount = isTooSlow ? 0 : this.keyCount;
+            this.keys = isTooSlow ? [] : this.keys;
             return false;
         }
         if (END_KEYS.includes(key)) {
             const isScan = this.keyCount >= SHORTEST_CODE && !isTooSlow;
+            this.code = isScan ? this.keys.join("") : "";
             this.restart();
             return isScan;
         }
@@ -44,9 +49,9 @@ export class KeyboardScanDetector {
             return false;
         }
         if (isTooSlow) {
-            this.keyCount = 0;
+            this.keys = [];
         }
-        this.keyCount += 1;
+        this.keys.push(key);
         this.lastKeyAt = now;
         return false;
     }

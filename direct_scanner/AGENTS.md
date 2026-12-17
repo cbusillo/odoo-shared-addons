@@ -10,7 +10,7 @@ what each match opens.
 
 - A refused or interrupted scan stays refused. Never replay or complete one
   later. Accepted scans run one at a time, in arrival order, on the screen they
-  arrived on.
+  arrived on. A held scan runs only when staff choose it.
 - Never send a direct scan to Odoo's `barcode` service or into a focused field.
 - Patch no Odoo component, controller, field or service. A screen or field
   takes scans only when a product's view `js_class` or field `widget` opts in.

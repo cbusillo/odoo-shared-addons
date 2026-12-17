@@ -38,10 +38,13 @@ class TestEmployeeName(common.TransactionCase):
         with self.assertRaises(ValidationError):
             self.Employee.create({"first_name": "  John  ", "last_name": "Doe"})
 
-    def test_name_search(self) -> None:
+    def test_name_search_filters_nickname_matches_by_domain(self) -> None:
         emp = self.Employee.create({"first_name": "Alice", "last_name": "Smith", "nick_name": "Ally"})
-        ids = [rid for rid, _ in self.Employee.name_search("Ally")]
-        self.assertIn(emp.id, ids)
+        self.assertEqual(
+            self.Employee.name_search("Ally", domain=[("id", "=", emp.id)]),
+            [(emp.id, emp.display_name)],
+        )
+        self.assertFalse(self.Employee.name_search("Ally", domain=[("id", "!=", emp.id)]))
 
     def test_inverse_on_name_write(self) -> None:
         self.ICP.set_str("user_name_extended.format", "asian")

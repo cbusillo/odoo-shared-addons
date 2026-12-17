@@ -191,19 +191,18 @@ export class ScanAssembler {
      * @returns {{ code?: string, refused?: string } | null}
      */
     add(data, refusal, now) {
-        const isWhole = data.byteLength >= this.layout.size;
-        if (isWhole && !isDecodedBarcode(this.layout, data)) {
+        const namesSymbology = data.byteLength > Math.max(...this.layout.symbologyAt);
+        if (namesSymbology && !isDecodedBarcode(this.layout, data)) {
+            this.interrupt(REFUSED.cutOff);
             return null;
         }
         if (this.lastPartAt !== null && now - this.lastPartAt > LONGEST_PAUSE_IN_MS) {
-            if (this.hasReportedRefusal) {
-                this.restart();
-            } else {
-                this.refused = REFUSED.cutOff;
-            }
+            // A late part may be the tail of the last scan or a new scan; say so.
+            this.refused = REFUSED.cutOff;
+            this.hasReportedRefusal = false;
         }
         this.lastPartAt = now;
-        if (!isWhole) {
+        if (data.byteLength < this.layout.size) {
             this.refused = REFUSED.unreadable;
             this.hasReportedRefusal = true;
             return { refused: this.refused };

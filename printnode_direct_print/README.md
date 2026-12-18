@@ -113,6 +113,9 @@ dimension, preferring exact matches, and send `fit_to_page=False`. When a CUPS
 paper has both dimensions missing, the matcher reads its size from the name:
 a standard CUPS PPD name such as `w162h288` (in points, as Zebra's driver
 uses) or the size field of a PWG media name such as `custom_label_4x2in`. Matching measured sizes take precedence.
+Equally close papers of the same measurement source are ranked by whether their
+across-feed and along-feed dimensions match the printed width and height within
+tolerance, then by paper name.
 Raw jobs skip PDF media capabilities/options; their template owns geometry and
 embedded quantities.
 PDF bytes cannot use raw transport. PDF copies use one job's `qty`; raw quantity

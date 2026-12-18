@@ -8,7 +8,7 @@ from odoo import Command, api
 from odoo.addons.bus.models.bus import channel_with_db
 from odoo.addons.bus.tools.notifications import json_dump
 from odoo.exceptions import AccessError, UserError, ValidationError
-from odoo.tests import TransactionCase, tagged
+from odoo.tests import HttpCase, TransactionCase, tagged
 from odoo.tools import mute_logger
 from odoo.tools.pdf import PdfReader
 from psycopg2 import IntegrityError
@@ -260,6 +260,22 @@ class TestRouting(TransactionCase):
                 with self.subTest(papers=papers), self.assertRaises(UserError):
                     self.service._matching_paper({**self.live_printer, "capabilities": {"papers": papers}}, paper)
 
+    def test_equally_close_cups_papers_follow_printed_orientation(self) -> None:
+        printer = {
+            **self.live_printer,
+            "capabilities": {"papers": {"w144h288": [None, None], "w288h144": [None, None]}},
+        }
+        cases = ((101, 50, "w288h144"), (50, 101, "w144h288"))
+        formats = self.env["report.paperformat"].create(
+            [
+                {"name": expected, "format": "custom", "page_width": width, "page_height": height, "orientation": "Portrait"}
+                for width, height, expected in cases
+            ]
+        )
+        for paper, (width, height, expected) in zip(formats, cases, strict=True):
+            with self.subTest(width=width, height=height):
+                self.assertEqual(self.service._matching_paper(printer, paper), expected)
+
     def test_raw_without_paper_capabilities_preserves_payload_and_own_quantities(self) -> None:
         self.client.printer.return_value = {**self.live_printer, "capabilities": None}
         payload = b"^XA^PQ7^XZ"
@@ -397,6 +413,7 @@ class TestRouting(TransactionCase):
         self.assertNotIn("arbitrary", authorized.env.context)
 
     def _use_native_template(self) -> None:
+        self.env["ir.config_parameter"].sudo().set_str("report.url", HttpCase.base_url())
         view = self.env["ir.ui.view"].create(
             {
                 "name": "Print fixture",

@@ -161,20 +161,20 @@ class TestRouting(TransactionCase):
         preferences_menu = self.env.ref("printnode_direct_print.menu_admin_printers").id
         driver_menu = self.env.ref("printnode_direct_print.menu_printer_driver_settings").id
 
-        staff_menus = menus.with_user(self.people[0]).load_menus(False)
+        staff_menus = menus.with_user(self.people[0]).load_menus(debug=False)
         self.assertNotIn(printers_app, staff_menus)
-        admin_menus = menus.with_user(printer_admin).load_menus(False)
+        admin_menus = menus.with_user(printer_admin).load_menus(debug=False)
         self.assertIn(preferences_menu, admin_menus[printers_app]["children"])
         self.assertNotIn(driver_menu, admin_menus)
-        settings_menus = menus.with_user(self.admin).load_menus(False)
+        settings_menus = menus.with_user(self.admin).load_menus(debug=False)
         self.assertIn(preferences_menu, settings_menus[printers_app]["children"])
         self.assertIn(driver_menu, settings_menus[printers_app]["children"])
 
-    def test_settings_admin_can_read_and_edit_staff_preferences(self) -> None:
+    def test_settings_admin_can_read_edit_and_delete_staff_preferences(self) -> None:
         preference = self.preference.with_user(self.admin)
-        self.assertEqual(preference.read(["user_id"])[0]["user_id"][0], self.people[0].id)
-        preference.write({"printer_id": self.printers[1].id})
-        self.assertEqual(preference.printer_id, self.printers[1])
+        self.assertEqual(preference.printer_id, self.printers[0])
+        preference.printer_id = self.printers[1]
+        self.assertEqual(self.service._resolve_printer(self.paper), self.printers[1])
         preference.unlink()
         self.assertFalse(preference.exists())
 

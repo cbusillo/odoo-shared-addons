@@ -8,7 +8,7 @@ from odoo import Command, api
 from odoo.addons.bus.models.bus import channel_with_db
 from odoo.addons.bus.tools.notifications import json_dump
 from odoo.exceptions import AccessError, UserError, ValidationError
-from odoo.tests import TransactionCase, tagged
+from odoo.tests import HttpCase, TransactionCase, tagged
 from odoo.tools import mute_logger
 from odoo.tools.pdf import PdfReader
 from psycopg2 import IntegrityError
@@ -413,6 +413,7 @@ class TestRouting(TransactionCase):
         self.assertNotIn("arbitrary", authorized.env.context)
 
     def _use_native_template(self) -> None:
+        self.env["ir.config_parameter"].sudo().set_str("report.url", HttpCase.base_url())
         view = self.env["ir.ui.view"].create(
             {
                 "name": "Print fixture",

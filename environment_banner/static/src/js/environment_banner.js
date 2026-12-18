@@ -6,6 +6,16 @@ class EnvironmentBanner extends Component {
     static template = "environment_banner.EnvironmentBanner";
 }
 
-if (session.show_environment_banner !== false) {
+const environment = session.environment_banner;
+if (environment) {
     registry.category("main_components").add("environment_banner", { Component: EnvironmentBanner });
+    registry.category("services").add("environment_banner", {
+        dependencies: ["title"],
+        start(env, { title }) {
+            document.documentElement.classList.add(
+                environment.testing ? "o_environment_testing" : "o_environment_nonproduction"
+            );
+            title.setParts({ environment: environment.label, action: title.current });
+        },
+    });
 }

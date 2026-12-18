@@ -1,3 +1,4 @@
+import json
 import os
 from unittest.mock import patch
 
@@ -6,16 +7,36 @@ from odoo.tests import HttpCase, tagged
 
 @tagged("-at_install", "post_install")
 class TestEnvironmentBannerBrowser(HttpCase):
-    def test_only_production_hides_the_warning(self) -> None:
-        for lane, shown in (("preview", True), ("testing", True), ("unknown", True), ("", True), ("prod", False)):
+    def test_only_nonproduction_marks_the_backend(self) -> None:
+        for lane, prefix, navbar_color in (
+            ("preview", "PREVIEW", "rgb(154, 65, 0)"),
+            ("testing", "TESTING", "rgb(165, 29, 45)"),
+            ("unknown", "UNKNOWN", "rgb(154, 65, 0)"),
+            ("", "NON-PRODUCTION", "rgb(154, 65, 0)"),
+            ("prod", "", None),
+        ):
             with self.subTest(lane=lane), patch.dict(os.environ, {"PLATFORM_INSTANCE": lane}):
                 self.browser_js(
-                    "/odoo",
+                    "/odoo/apps",
                     f"""
                     (async () => {{
                         await new Promise(requestAnimationFrame);
+                        const prefix = {json.dumps(prefix)};
+                        const expectedColor = {json.dumps(navbar_color)};
+                        const navbar = document.querySelector(".o_main_navbar");
+                        if (prefix ? !document.title.startsWith(prefix + " - ") : document.title !== "Apps") {{
+                            throw new Error("Unexpected tab title: " + document.title);
+                        }}
+                        const style = getComputedStyle(navbar);
+                        const marked = Boolean(style.getPropertyValue("--EnvironmentNavBar-background"));
+                        if (marked !== Boolean(prefix) || (prefix && style.backgroundColor !== expectedColor)) {{
+                            throw new Error("Unexpected navbar color: " + style.backgroundColor);
+                        }}
+                        if (prefix && getComputedStyle(navbar.querySelector(".o_menu_brand")).color !== "rgb(255, 255, 255)") {{
+                            throw new Error("Navbar text should be white on the warning color");
+                        }}
                         const banner = document.querySelector(".environment-banner");
-                        if (Boolean(banner) !== {str(shown).lower()}) {{
+                        if (Boolean(banner) !== Boolean(prefix)) {{
                             throw new Error("Environment banner visibility is incorrect");
                         }}
                         if (banner && !banner.textContent.includes("This is not production. Data you enter here can be lost.")) {{
@@ -31,6 +52,6 @@ class TestEnvironmentBannerBrowser(HttpCase):
                         console.log("test successful");
                     }})();
                     """,
-                    ready="Boolean(document.querySelector('.o_main_navbar'))",
+                    ready="Boolean(document.querySelector('.o_menu_brand')) && document.title.endsWith('Apps')",
                     login="admin",
                 )

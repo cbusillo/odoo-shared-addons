@@ -188,8 +188,8 @@ class PrintNodePreference(models.Model):
                 label = f"{preference.paperformat_id.format} ({label})"
             preference.size_label = label
 
-    def _check_owners(self, user_ids: list[int]) -> None:
-        if not self.env.user.has_group("base.group_system") and any(user_id != self.env.uid for user_id in user_ids):
+    def _check_owners(self, user_ids: list[int], manager_group: str = "printnode_direct_print.group_printer_admin") -> None:
+        if not self.env.user.has_group(manager_group) and any(user_id != self.env.uid for user_id in user_ids):
             raise AccessError(self.env._("You can change only your own printers."))
 
     @api.model_create_multi
@@ -207,7 +207,7 @@ class PrintNodePreference(models.Model):
         return super().write(values)
 
     def unlink(self) -> bool:
-        self._check_owners(self.user_id.ids)
+        self._check_owners(self.user_id.ids, "base.group_system")
         return super().unlink()
 
     @api.model

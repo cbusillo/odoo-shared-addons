@@ -24,7 +24,8 @@ class TestEnvironmentBannerBrowser(HttpCase):
                         const prefix = {json.dumps(prefix)};
                         const expectedColor = {json.dumps(navbar_color)};
                         const navbar = document.querySelector(".o_main_navbar");
-                        if (prefix ? !document.title.startsWith(prefix + " - ") : document.title !== "Apps") {{
+                        const expectedTitle = prefix ? prefix + " - Apps" : "Apps";
+                        if (document.title !== expectedTitle) {{
                             throw new Error("Unexpected tab title: " + document.title);
                         }}
                         const style = getComputedStyle(navbar);

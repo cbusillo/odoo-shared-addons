@@ -73,6 +73,10 @@ files without starting Odoo.
   follow the staff provisioning rules. Switching between Portal and Internal
   requires an administrator to reconcile Odoo access before sign-in.
 
+  On first staff provisioning, Odoo uses a valid browser timezone when one is
+  available. Otherwise, the new user receives the staff template's timezone or
+  the timezone of their assigned company.
+
   Set `callback_mode` to `existing_user` to link a verified email to the login
   or email of one active internal user. First linking trusts the provider to
   verify the current address and the Odoo account's login and email to identify

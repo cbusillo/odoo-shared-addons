@@ -63,11 +63,15 @@ class TestAuthentikSignin(UnitTestCase):
         # Uninvited signup stays closed; Authentik users must still be created.
         self.env["ir.config_parameter"].sudo().set_str("auth_signup.invitation_scope", "b2b")
 
-    def _signin(self, validation: dict[str, object], *, access_token: str = "token-1", token: str | None = None) -> str | None:
+    def _signin(
+        self, validation: dict[str, object], *, access_token: str = "token-1", token: str | None = None, signup_tz: str | None = None
+    ) -> str | None:
         params = {"access_token": access_token, "state": json.dumps({"t": token})}
         self.env.flush_all()
-        anonymous_env = api.Environment(self.env.cr, None, {})
-        anonymous_env = anonymous_env(context={"host_id": self.env.ref("base.default_website").id})
+        context: dict[str, int | str] = {"host_id": self.env.ref("base.default_website").id}
+        if signup_tz:
+            context["signup_tz"] = signup_tz
+        anonymous_env = api.Environment(self.env.cr, None, context)
         with patch.object(self.env.cr.transaction, "default_env", anonymous_env):
             login = anonymous_env["res.users"].with_user(SUPERUSER_ID)._auth_oauth_signin(self.provider.id, validation, params)
             anonymous_env.cr.flush()
@@ -80,17 +84,58 @@ class TestAuthentikSignin(UnitTestCase):
                 "login": "existing.staff@example.test",
                 "oauth_provider_id": self.provider.id,
                 "oauth_uid": "sub-existing",
+                "tz": "Asia/Tokyo",
             }
         )
 
         login = self._signin(
             {"sub": "sub-existing", "email": "existing.staff@example.test", "groups": ["Engineering"]},
             access_token="token-existing",
+            signup_tz="Europe/Rome",
         )
 
         self.assertEqual(login, user.login)
         self.assertEqual(user.sudo().oauth_access_token, "token-existing")
         self.assertIn(user, self.engineering_group.user_ids)
+        self.assertEqual(user.tz, "Asia/Tokyo")
+
+    def test_new_staff_timezone_prefers_browser_then_template_then_company(self) -> None:
+        template = self.env.ref("authentik_sso.authentik_template_user")
+        template.company_id.tz = "Pacific/Auckland"
+
+        for subject, browser_tz, template_tz in (
+            ("browser", "Asia/Tokyo", "Europe/Rome"),
+            ("template", None, "Europe/Rome"),
+            ("company", None, False),
+        ):
+            with self.subTest(source=subject):
+                template.tz = template_tz
+                login = self._signin({"sub": subject, "email": f"{subject}@example.test"}, signup_tz=browser_tz)
+                user = self.Users.search([("login", "=", login)])
+                self.assertEqual(user.tz, browser_tz or template_tz or template.company_id.tz)
+
+    def test_new_staff_uses_odoo_default_if_company_timezone_was_cleared(self) -> None:
+        template = self.env.ref("authentik_sso.authentik_template_user")
+        template.tz = False
+        template.company_id.tz = False
+
+        login = self._signin({"sub": "no-configured-tz", "email": "no-configured-tz@example.test"})
+        user = self.Users.search([("login", "=", login)])
+
+        self.assertTrue(user.tz)
+        self.assertFalse(template.company_id.tz)
+
+    def test_invited_staff_keeps_their_contacts_timezone_without_a_cookie(self) -> None:
+        address = "invited-staff@example.test"
+        partner = self.env["res.partner"].create({"name": "Invited Staff", "email": address, "tz": "Asia/Tokyo"})
+        self.env.ref("authentik_sso.authentik_template_user").tz = "Europe/Rome"
+        partner.signup_prepare()
+
+        login = self._signin({"sub": "invited-staff", "email": address}, token=partner._generate_signup_token())
+        user = self.Users.search([("login", "=", login)])
+
+        self.assertEqual(user.partner_id, partner)
+        self.assertEqual(user.tz, "Asia/Tokyo")
 
     def test_repeat_signin_keeps_the_first_session_without_keeping_the_old_oauth_credential(self) -> None:
         claims = {"sub": "second-device", "email": "second-device@example.test", "groups": ["Engineering"]}
@@ -257,12 +302,15 @@ class TestAuthentikSignin(UnitTestCase):
         address = "client@example.test"
         claims = {"id": "client-subject", "preferred_username": address, "groups": ["CLIENTS", "Unmapped"]}
         staff_action = self.env["ir.actions.act_window"].create({"name": "Staff Home", "res_model": "res.partner"})
-        self.env.ref("authentik_sso.authentik_template_user").action_id = staff_action.id
+        staff_template = self.env.ref("authentik_sso.authentik_template_user")
+        staff_template.write({"action_id": staff_action.id, "tz": "Europe/Rome"})
+        staff_template.company_id.tz = "Pacific/Auckland"
 
         self.assertEqual(self._signin(claims), address)
         user = self.Users.search([("login", "=", address)])
         self.assertEqual((user.oauth_provider_id, user.oauth_uid), (self.provider, "client-subject"))
         self.assertEqual(user.action_id, self.env.ref("base.template_portal_user_id").action_id)
+        self.assertFalse(user.tz)
         self.assertEqual(user.group_ids, self.portal_group)
         self.assertTrue(user.has_group("base.group_portal"))
         self.assertFalse(user.has_group("base.group_user"))
@@ -364,7 +412,7 @@ class TestAuthentikSignin(UnitTestCase):
         self.assertIsNone(login)
         self.assertFalse(self.Users.search([("login", "=", "unknown@example.test")]))
 
-    @mute_logger("odoo.addons.authentik_sso.models.res_users")
+    @mute_logger("odoo.addons.authentik_sso.models.res_users", "odoo.sql_db")
     def test_existing_local_user_is_not_linked_by_email(self) -> None:
         local_user = self.Users.create({"name": "Local Staff", "login": "local.staff@example.test"})
 

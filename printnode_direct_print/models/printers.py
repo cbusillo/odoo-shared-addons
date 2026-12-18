@@ -160,7 +160,7 @@ class PrintNodePreference(models.Model):
     width = fields.Integer(compute="_compute_size", store=True)
     height = fields.Integer(compute="_compute_size", store=True)
     printer_id = fields.Many2one("printnode.printer", required=True, ondelete="restrict", string="Printer")
-    _user_size_uniq = models.Constraint("unique(user_id, width, height)", "You already have a printer for this paper size.")
+    _user_size_uniq = models.Constraint("unique(user_id, width, height)", "This person already has a printer for this paper size.")
 
     @api.model
     def _paperformat_domain(self) -> list:

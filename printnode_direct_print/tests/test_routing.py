@@ -136,6 +136,8 @@ class TestRouting(TransactionCase):
         printer_admin.sudo().group_ids = [Command.link(self.env.ref("printnode_direct_print.group_printer_admin").id)]
         self.assertFalse(printer_admin.has_group("base.group_system"))
 
+        staff = self.people[0]
+        self.assertIn(staff.id, dict(self.env["res.users"].with_user(printer_admin).name_search(staff.name)))
         preference = self.preference.with_user(printer_admin)
         self.assertEqual(preference.search([("id", "=", preference.id)]), preference)
         self.assertEqual(preference.read(["user_id"])[0]["user_id"][0], self.people[0].id)
@@ -145,8 +147,9 @@ class TestRouting(TransactionCase):
             {"user_id": self.people[0].id, "paperformat_id": self.letter.id, "printer_id": self.printers[0].id}
         )
         self.assertEqual(new_preference.user_id, self.people[0])
-        with self.assertRaises(AccessError):
-            preference.unlink()
+        for record in (preference, preference.sudo()):
+            with self.assertRaises(AccessError):
+                record.unlink()
         with self.assertRaises(AccessError):
             self.printers[0].with_user(printer_admin).write({"printer_dpi": ZEBRA_DPI})
 
@@ -172,6 +175,8 @@ class TestRouting(TransactionCase):
         self.assertEqual(preference.read(["user_id"])[0]["user_id"][0], self.people[0].id)
         preference.write({"printer_id": self.printers[1].id})
         self.assertEqual(preference.printer_id, self.printers[1])
+        preference.unlink()
+        self.assertFalse(preference.exists())
 
     def test_named_letter_and_size_picker_use_native_dimensions_without_aliases(self) -> None:
         choices = self.env["printnode.preference"]._paperformat_domain()[0][2]

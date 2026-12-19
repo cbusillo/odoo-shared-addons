@@ -21,7 +21,7 @@ check_query() {
   local database="$1" expected="$2" query="$3" actual
   actual=$(psql -XAt --no-password --set=ON_ERROR_STOP=1 --dbname="$database" --command "$query")
   if [[ "$actual" != "$expected" ]]; then
-    printf '%s expected [%s], found [%s].\n' "$database" "$expected" "$actual" >&2
+    printf '%s expected [%s], found [%s] for %s\n' "$database" "$expected" "$actual" "$query" >&2
     exit 1
   fi
 }

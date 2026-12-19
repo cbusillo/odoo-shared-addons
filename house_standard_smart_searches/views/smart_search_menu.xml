@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="base_name_search_improved.menu_improved_name_search" model="ir.ui.menu" forcecreate="0">
+        <field name="parent_id" ref="base.menu_custom"/>
+    </record>
+</odoo>

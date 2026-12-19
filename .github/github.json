@@ -49,7 +49,7 @@
       "local": "addon_test_command=$(jq -er '.qualityGate.test.addonOdoo | strings | select(test(\"\\\\S\"))' .github/github.json) && ADDON_TEST_ROOT=\"${ADDON_TEST_ROOT:?Set ADDON_TEST_ROOT to an absolute prepared directory containing selected owned addon directories}\" bash -euo pipefail -c \"$addon_test_command\"",
       "ci": "addon_test_command=$(jq -er '.qualityGate.test.addonOdoo | strings | select(test(\"\\\\S\"))' .github/github.json) && ADDON_TEST_ROOT=\"$PWD\" bash -euo pipefail -c \"$addon_test_command\"",
       "addonOdoo": "uv --directory \"${ODOO_DEVKIT_REPO:-../odoo-devkit}\" run --locked python -m odoo_devkit.addon_ci --image \"${ADDON_TEST_IMAGE:?Set ADDON_TEST_IMAGE to the community devtools image used by CI}\" --addons-root \"${ADDON_TEST_ROOT:-$PWD}\" --support-root \"${ODOO_SHARED_ADDONS_REPO:-$PWD}\" --output \"${ADDON_TEST_OUTPUT:?Set ADDON_TEST_OUTPUT to an absolute task-evidence directory}\" --log-ignore \"${ODOO_SHARED_ADDONS_REPO:-$PWD}/.github/odoo-log-ignore.txt\"",
-      "addonImage": "ghcr.io/cbusillo/odoo-docker@sha256:745dec5ddd0213199f79bb662b87b34b36ccdb5a55803f8b6eb4975344a3d07f"
+      "addonImage": "ghcr.io/cbusillo/odoo-docker@sha256:704715219f3d78ec52ac7047a33b2361d5ae31181b2e3f80d3f7ca20814c20bc"
     },
     "inspection": {
       "ide": "PyCharm",

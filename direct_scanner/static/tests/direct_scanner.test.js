@@ -197,6 +197,38 @@ test("a non-production page closes on blur while an accepted scan finishes its l
     expect(".o_notification").toHaveText(/Open shelf 1G07C02/);
 });
 
+test("Forget scanner asks first, then revokes this site's grant and clears its status", async () => {
+    const { scanner, hid } = await openOdoo();
+    patchWithCleanup(scanner, {
+        async forget() {
+            expect.step("forget");
+            hid.allowed = [];
+            await this.close();
+        },
+    });
+    const forgetButton = `${PANEL} .o_direct_scanner_forget`;
+    const confirmButton = ".modal-footer button:contains(Forget scanner)";
+    await contains(BUTTON).click();
+    await contains(forgetButton).click();
+    expect(".modal-body").toHaveText(/Forget Voyager 1472g .* for this site/);
+    await contains(".modal-footer button:contains(Cancel)").click();
+    expect.verifySteps([]);
+    expect(scanner.opened).toBe(true);
+
+    if (!queryAll(PANEL).length) {
+        await contains(BUTTON).click();
+    }
+    await contains(forgetButton).click();
+    await contains(confirmButton).click();
+    await animationFrame();
+    expect.verifySteps(["forget"]);
+    expect(scanner.opened).toBe(false);
+    expect(CONNECTED).toHaveCount(0);
+    window.dispatchEvent(new Event("focus"));
+    await animationFrame();
+    expect(scanner.opened).toBe(false);
+});
+
 test("staff choose the scanner once from the button", async () => {
     const { hid } = await openOdoo({ allowed: [] });
     await connectFromPanel();

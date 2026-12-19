@@ -12,6 +12,7 @@ import {
     xml,
 } from "@odoo/owl";
 import { isMobileOS } from "@web/core/browser/feature_detection";
+import { ConfirmationDialog } from "@web/core/confirmation_dialog/confirmation_dialog";
 import { Dialog } from "@web/core/dialog/dialog";
 import { DialogPlugin } from "@web/core/dialog/dialog_plugin";
 import { Dropdown } from "@web/core/dropdown/dropdown";
@@ -63,6 +64,8 @@ class ScannerPanel extends Component {
     setup() {
         this.scanner = usePlugin(DirectScannerPlugin);
         this.orm = usePlugin(ORM);
+        this.dialog = usePlugin(DialogPlugin);
+        this.notification = usePlugin(NotificationPlugin);
         this.hasWebHid = canUseDirectScanner();
         this.mode = this.props.mode || (this.isConnected ? "keyboard" : "direct");
         this.state = proxy({ guides: [], chosenId: null, test: null });
@@ -126,6 +129,24 @@ class ScannerPanel extends Component {
 
     remember(id) {
         localStorage.setItem(CHOSEN_MODEL_KEY, String(id));
+    }
+
+    async forgetScanner() {
+        const device = await this.scanner.scannerToForget();
+        if (!device) {
+            this.notification.add(_t("This site has no available scanner to forget."), { type: "info" });
+            return;
+        }
+        this.dialog.add(ConfirmationDialog, {
+            body: _t(
+                "Forget %s for this site? To use it here again, click Connect scanner.",
+                describeDevice(device)
+            ),
+            confirmLabel: _t("Forget scanner"),
+            confirm: () => this.scanner.forgetDevice(device),
+            cancel: () => {},
+            cancelLabel: _t("Cancel"),
+        });
     }
 
     async testScan() {

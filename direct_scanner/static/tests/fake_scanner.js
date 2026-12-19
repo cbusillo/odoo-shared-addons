@@ -84,6 +84,10 @@ export class FakeScanner extends EventTarget {
         this.opened = false;
     }
 
+    async forget() {
+        await this.close();
+    }
+
     async sendFeatureReport(reportId, data) {
         if (!this.replies) {
             throw new DOMException("No such report", "NotAllowedError");

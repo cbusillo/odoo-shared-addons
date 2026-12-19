@@ -95,6 +95,67 @@ test("an allowed scanner reconnects by itself, and the status follows the plug",
     expect(CONNECTED).toHaveCount(1);
 });
 
+test("Forget scanner asks first, then revokes this site's grant and clears its status", async () => {
+    const { scanner, hid } = await openOdoo();
+    const forget = scanner.forget.bind(scanner);
+    patchWithCleanup(scanner, {
+        async forget() {
+            expect.step("forget");
+            hid.allowed = [];
+            await forget();
+        },
+    });
+    const forgetButton = `${PANEL} .o_direct_scanner_forget`;
+    const confirmButton = ".modal-footer button:contains(Forget scanner)";
+    await contains(BUTTON).click();
+    await contains(forgetButton).click();
+    expect(".modal-body").toHaveText(/Forget Voyager 1472g .* for this site/);
+    await contains(".modal-footer button:contains(Cancel)").click();
+    expect.verifySteps([]);
+    expect(scanner.opened).toBe(true);
+
+    if (!queryAll(PANEL).length) {
+        await contains(BUTTON).click();
+    }
+    await contains(forgetButton).click();
+    await contains(confirmButton).click();
+    await animationFrame();
+    expect.verifySteps(["forget"]);
+    expect(scanner.opened).toBe(false);
+    expect(CONNECTED).toHaveCount(0);
+    window.dispatchEvent(new Event("focus"));
+    await animationFrame();
+    expect(scanner.opened).toBe(false);
+    expect(await hid.getDevices()).toEqual([]);
+
+    patchWithCleanup(hid, {
+        async requestDevice() {
+            expect.step("request permission again");
+            return [];
+        },
+    });
+    if (queryAll(PANEL).length) {
+        await contains(BUTTON).click();
+    }
+    await connectFromPanel();
+    expect.verifySteps(["request permission again"]);
+});
+
+test("Forget scanner can undo a grant made to a barcode scanner Odoo cannot read", async () => {
+    const scanner = new FakeScanner();
+    scanner.collections[0].inputReports = [];
+    const unrelated = new FakeScanner();
+    unrelated.collections = [{ usagePage: 1, usage: 0 }];
+    await openOdoo({ allowed: [unrelated, scanner] });
+    expect(CONNECTED).toHaveCount(0);
+    patchWithCleanup(scanner, { forget: () => expect.step("forget barcode scanner") });
+    await contains(BUTTON).click();
+    await contains(`${PANEL} .o_direct_scanner_forget`).click();
+    await contains(".modal-footer button:contains(Forget scanner)").click();
+    await animationFrame();
+    expect.verifySteps(["forget barcode scanner"]);
+});
+
 test("staff choose the scanner once from the button", async () => {
     const { hid } = await openOdoo({ allowed: [] });
     await connectFromPanel();

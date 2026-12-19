@@ -168,6 +168,33 @@ export class DirectScannerPlugin extends Plugin {
         }
     }
 
+    async scannerToForget() {
+        const devices = await navigator.hid.getDevices();
+        const connected = this.scanners();
+        return (
+            devices.find((device) => connected.includes(device)) ||
+            devices.find((device) =>
+                device.collections.some(({ usagePage }) => usagePage === BARCODE_SCANNER_PAGE)
+            )
+        );
+    }
+
+    async forgetDevice(device) {
+        try {
+            await device.forget();
+        } catch (error) {
+            console.warn("The barcode scanner could not be forgotten", error);
+            this.notification.add(_t("The browser couldn't forget this scanner."), {
+                type: "warning",
+            });
+            return false;
+        }
+        const connection = this.connections.get(device);
+        if (connection) {
+            this.forget(connection);
+        }
+    }
+
     addScreenHandler(handler) {
         this.screenHandlers.add(handler);
         return () => this.screenHandlers.delete(handler);

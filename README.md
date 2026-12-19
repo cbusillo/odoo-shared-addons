@@ -34,6 +34,8 @@ files without starting Odoo.
 
 ## Addon Inventory
 
+- [`urdu_language`](urdu_language/README.md) makes Urdu available for activation in Odoo.
+
 - [`website_consent_analytics`](website_consent_analytics/README.md) loads GA4 after native optional-cookie consent on selected websites.
 
 - [`website_cover_preload`](website_cover_preload/README.md) starts loading the first native cover photo from the page head.

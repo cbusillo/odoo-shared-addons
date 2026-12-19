@@ -67,12 +67,23 @@ add its own under **Scanner Models**.
 - **A model without HID POS** shows no setup codes. It types like a keyboard and
   works in any field.
 - **Setup codes** come from the maker's guide. Decode the guide's own barcode to
-  check each one, and keep one barcode per step. Every code is drawn as Code 128
-  with a leading FNC3, the mark that tells a scanner to program itself.
+  check each one, and keep one barcode per step. Codes use Code 128 with FNC3
+  before the value by default. The bundled Voyager reread barcode uses trailing
+  FNC3 to match Honeywell's guide.
 
 | Model | USB IDs | Straight to Odoo | Like a keyboard |
 | --- | --- | --- | --- |
-| Honeywell Voyager 1472g ([guide](https://www.posnet.com.pl/files/products_download/385/vg147x-ug1.pdf), pages 14, 15, 78 and 79) | Honeywell's vendor ID `0c2e`; Honeywell doesn't publish the product ID | USB HID Bar Code Scanner, then Presentation Mode | USB Keyboard (PC), then Manual Trigger - Normal |
+| Honeywell Voyager 1472g ([guide](https://www.posnet.com.pl/files/products_download/385/vg147x-ug1.pdf), pages 14, 15, 78 and 79) | Honeywell's vendor ID `0c2e`; Honeywell doesn't publish the product ID | USB HID Bar Code Scanner, then choose Presentation Mode or trigger only | USB Keyboard (PC), then Manual Trigger - Normal |
+
+For hands-free scanning on the Voyager 1472g, scan **Presentation Mode** and then
+**Slow down repeat reads (1 second)**. This programs Honeywell's Long Reread
+Delay (`DLYRRD1000`). In Presentation Mode the scanner waits at least one second
+before reading the same barcode again. Different barcodes can still be read
+in succession. Honeywell's factory default is Medium (750 ms).
+[Honeywell guide, printed page 84](https://inquirecontent2.ingrammicro.com/User-Manual/1064630308.pdf#page=100)
+
+If you want the trigger to control each scan instead, use **Presentation mode
+off (trigger only)**.
 
 ## What happens to a scan
 
@@ -101,6 +112,9 @@ for one that was refused, unknown or failed. A question makes no sound. When
 the scanner declares the USB point-of-sale beep controls (Sound Good Read Beep
 and Sound Error Beep, as the Honeywell Voyager does), Odoo makes the scanner
 beep the same way. Scanners that don't declare them are sent nothing.
+
+When a scan offers records to open, the code and match text appear above a
+vertical list of choices. Cancel dismisses the offer.
 
 Every accepted scan shows its code. A direct scan never reaches Odoo's own
 barcode listener, so a scanned command code can't save or discard a form.

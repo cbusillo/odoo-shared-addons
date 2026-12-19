@@ -33,6 +33,9 @@ The button changes to **Scanner connected**. Odoo reconnects by itself while
 the browser still allows that scanner. The browser may ask again after a swap,
 or after unplugging a scanner that reports no serial number.
 
+Use **Forget scanner** in the panel and confirm to remove this site's grant.
+To grant access again, choose **Connect scanner**.
+
 While a scanner is connected, Odoo picks its model from the scanner's USB vendor
 and product ID, and the panel shows the codes that make it type like a keyboard
 again. Each browser remembers the model chosen last, so the panel opens on it

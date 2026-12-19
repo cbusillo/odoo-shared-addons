@@ -482,31 +482,40 @@ export class DirectScannerPlugin extends Plugin {
      * @param {string} question
      * @param {{ label: string, isMain?: boolean, outcome?: string, onChoose: () => any }[]} choices
      */
-    ask(question, choices) {
+    ask(question, choices, { isOffer = false } = {}) {
         this.hasAnswered = true;
         const scan = this.currentScan;
         this.describe(scan, question);
         let isAnswered = false;
+        const dismiss = () => {
+            isAnswered = true;
+            close();
+        };
+        const buttons = choices.map(({ label, isMain, outcome, onChoose }) => ({
+            name: label,
+            primary: Boolean(isMain),
+            onClick: () => {
+                if (isAnswered) {
+                    return;
+                }
+                dismiss();
+                return this.whileBusy(
+                    () => this.choose(scan, label, outcome, onChoose),
+                    () => {}
+                );
+            },
+        }));
+        if (isOffer) {
+            buttons.push({ name: _t("Cancel"), onClick: dismiss });
+        }
         const close = this.notification.add(question, {
             title: this.scanTitle,
             type: "info",
-            className: "o_direct_scanner_question",
+            className: isOffer
+                ? "o_direct_scanner_question o_direct_scanner_offer"
+                : "o_direct_scanner_question",
             sticky: true,
-            buttons: choices.map(({ label, isMain, outcome, onChoose }) => ({
-                name: label,
-                primary: Boolean(isMain),
-                onClick: () => {
-                    if (isAnswered) {
-                        return;
-                    }
-                    isAnswered = true;
-                    close();
-                    return this.whileBusy(
-                        () => this.choose(scan, label, outcome, onChoose),
-                        () => {}
-                    );
-                },
-            })),
+            buttons,
         });
         this.closeQuestion = close;
     }
@@ -536,12 +545,15 @@ export class DirectScannerPlugin extends Plugin {
         if (others.length) {
             this.ask(
                 _t("This code matches more than one record. Which one do you want?"),
-                matches.map(open)
+                matches.map(open),
+                { isOffer: true }
             );
             return;
         }
         const main = { ...open(first), label: _t("Open"), isMain: true };
-        this.ask(_t("Open %s?", first.label), [main, ...(first.related || []).map(open)]);
+        this.ask(_t("Open %s?", first.label), [main, ...(first.related || []).map(open)], {
+            isOffer: true,
+        });
     }
 }
 

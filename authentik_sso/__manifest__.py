@@ -1,6 +1,6 @@
 {
     "name": "Authentik SSO",
-    "version": "20.0.0.7",
+    "version": "20.0.0.8",
     "category": "Authentication",
     "summary": "Authentik OAuth2/OpenID Connect integration",
     "description": "Authentik SSO configuration and user mapping.",
@@ -11,6 +11,7 @@
         "auth_oauth",
         "auth_signup",
         "authentik_sso_login",
+        "resource",
     ],
     "data": [
         "security/ir.access.csv",

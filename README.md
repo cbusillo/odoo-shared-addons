@@ -166,7 +166,8 @@ files without starting Odoo.
   device information when raw User-Agent telemetry is unavailable.
 - `environment_banner`: backend banner for identifying non-production
   environments.
-- `external_ids`: generic external-system identity and URL-link management.
+- `external_ids`: generic external-system identity and URL-link management
+  under Settings → Technical in developer mode.
 - `hr_employee_name_extended`: structured employee-name fields and formatting.
 - [`house_standard`](house_standard/README.md): installs the house backend
   standard from the base image (MuK's Community backend theme and OCA's
@@ -175,6 +176,11 @@ files without starting Odoo.
   a choice of Light, Dark, or Follow the device.
 - [`house_standard_hr`](house_standard/README.md#employee-hierarchy): styles the
   native employee hierarchy when Employees and House Standard are installed.
+- `house_standard_smart_searches`: moves Smart Searches to Settings → Technical
+  in developer mode. Odoo auto-installs the bridge when installing the second of
+  House Standard and OCA Smart Searches. If a database already has both addons
+  when this bridge first becomes available, include it in that release's addon
+  installation list.
 - [`launchplane_settings`](launchplane_settings/README.md): adapter for applying
   Launchplane-managed instance settings inside Odoo, with a pure installed
   payload projection for verified readers.

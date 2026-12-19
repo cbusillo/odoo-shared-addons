@@ -130,7 +130,53 @@ class TestRouting(TransactionCase):
                 model.with_context(default_user_id=self.people[0].id).create(
                     {"paperformat_id": self.letter.id, "printer_id": self.printers[0].id}
                 )
-        self.preference.with_user(self.admin).write({"printer_id": self.printers[1].id})
+
+    def test_printer_admin_can_assign_staff_preferences_without_settings(self) -> None:
+        printer_admin = self.people[1]
+        printer_admin.sudo().group_ids = [Command.link(self.env.ref("printnode_direct_print.group_printer_admin").id)]
+        self.assertFalse(printer_admin.has_group("base.group_system"))
+
+        staff = self.people[0]
+        self.assertIn(staff.id, dict(self.env["res.users"].with_user(printer_admin).name_search(staff.name)))
+        preference = self.preference.with_user(printer_admin)
+        self.assertEqual(preference.search([("id", "=", preference.id)]), preference)
+        self.assertEqual(preference.read(["user_id"])[0]["user_id"][0], self.people[0].id)
+        preference.write({"printer_id": self.printers[1].id})
+        self.assertEqual(preference.printer_id, self.printers[1])
+        new_preference = preference.create(
+            {"user_id": self.people[0].id, "paperformat_id": self.letter.id, "printer_id": self.printers[0].id}
+        )
+        self.assertEqual(new_preference.user_id, self.people[0])
+        for record in (preference, preference.sudo()):
+            with self.assertRaises(AccessError):
+                record.unlink()
+        with self.assertRaises(AccessError):
+            self.printers[0].with_user(printer_admin).write({"printer_dpi": ZEBRA_DPI})
+
+    def test_printer_admin_menu_exposes_staff_preferences_and_settings_keeps_driver_controls(self) -> None:
+        printer_admin = self.people[1]
+        printer_admin.sudo().group_ids = [Command.link(self.env.ref("printnode_direct_print.group_printer_admin").id)]
+        menus = self.env["ir.ui.menu"]
+        printers_app = self.env.ref("printnode_direct_print.menu_printer_settings").id
+        preferences_menu = self.env.ref("printnode_direct_print.menu_admin_printers").id
+        driver_menu = self.env.ref("printnode_direct_print.menu_printer_driver_settings").id
+
+        staff_menus = menus.with_user(self.people[0]).load_menus(debug=False)
+        self.assertNotIn(printers_app, staff_menus)
+        admin_menus = menus.with_user(printer_admin).load_menus(debug=False)
+        self.assertIn(preferences_menu, admin_menus[printers_app]["children"])
+        self.assertNotIn(driver_menu, admin_menus)
+        settings_menus = menus.with_user(self.admin).load_menus(debug=False)
+        self.assertIn(preferences_menu, settings_menus[printers_app]["children"])
+        self.assertIn(driver_menu, settings_menus[printers_app]["children"])
+
+    def test_settings_admin_can_read_edit_and_delete_staff_preferences(self) -> None:
+        preference = self.preference.with_user(self.admin)
+        self.assertEqual(preference.printer_id, self.printers[0])
+        preference.printer_id = self.printers[1]
+        self.assertEqual(self.service._resolve_printer(self.paper), self.printers[1])
+        preference.unlink()
+        self.assertFalse(preference.exists())
 
     def test_named_letter_and_size_picker_use_native_dimensions_without_aliases(self) -> None:
         choices = self.env["printnode.preference"]._paperformat_domain()[0][2]

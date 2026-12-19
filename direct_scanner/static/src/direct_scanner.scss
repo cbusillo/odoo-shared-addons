@@ -35,6 +35,8 @@
 
     .o_direct_scanner_code {
         display: block;
+        max-width: 100%;
+        height: auto;
         background: white;
         padding: map-get($spacers, 2) 0;
     }

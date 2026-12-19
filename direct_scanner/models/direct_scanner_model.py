@@ -6,6 +6,7 @@ from odoo.exceptions import ValidationError
 from reportlab.graphics.barcode import createBarcodeDrawing
 
 CODE_128_FNC3 = "\xf3"
+SETUP_BARCODE_PANEL_WIDTH = 288
 USB_ID = re.compile(r"[0-9a-fA-F]{4}")
 
 
@@ -70,9 +71,14 @@ class DirectScannerSetupCode(models.Model):
     sequence = fields.Integer()
     name = fields.Char(required=True, translate=True)
     value = fields.Char(required=True)
+    fnc3_at_end = fields.Boolean("FNC3 After Barcode Value")
 
     def _image(self) -> str:
         self.ensure_one()
-        barcode = createBarcodeDrawing("Code128", value=f"{CODE_128_FNC3}{self.value}", barWidth=2, barHeight=64, quiet=True)
+        value = f"{self.value}{CODE_128_FNC3}" if self.fnc3_at_end else f"{CODE_128_FNC3}{self.value}"
+        barcode = createBarcodeDrawing("Code128", value=value, barWidth=2, barHeight=64, quiet=True)
+        if barcode.width > SETUP_BARCODE_PANEL_WIDTH:
+            barcode.scale(0.5, 1)
+            barcode.width /= 2
         svg = barcode.asString("svg")
         return f"data:image/svg+xml;base64,{b64encode(svg.encode()).decode()}"

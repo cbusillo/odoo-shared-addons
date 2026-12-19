@@ -29,6 +29,21 @@
     }
 }
 
+.o_direct_scanner_offer {
+    .o_notification_body {
+        min-width: 0;
+    }
+
+    .o_notification_buttons {
+        flex-flow: column nowrap !important;
+        width: 100% !important;
+
+        .btn {
+            overflow-wrap: anywhere;
+        }
+    }
+}
+
 .o_direct_scanner_panel {
     width: 340px;
     max-width: 100vw;

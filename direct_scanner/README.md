@@ -113,6 +113,9 @@ the scanner declares the USB point-of-sale beep controls (Sound Good Read Beep
 and Sound Error Beep, as the Honeywell Voyager does), Odoo makes the scanner
 beep the same way. Scanners that don't declare them are sent nothing.
 
+When a scan offers records to open, the code and match text appear above a
+vertical list of choices. Cancel dismisses the offer.
+
 Every accepted scan shows its code. A direct scan never reaches Odoo's own
 barcode listener, so a scanned command code can't save or discard a form.
 

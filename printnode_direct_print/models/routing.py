@@ -184,8 +184,9 @@ class PrintNodeRouting(models.AbstractModel):
 
     def _matching_paper(self, printer: dict, paperformat: "odoo.model.report_paperformat") -> str:
         size = physical_size(paperformat)
+        printed_size = size[::-1] if paperformat.print_page_width > paperformat.print_page_height else size
         papers = (printer.get("capabilities") or {}).get("papers") or {}
-        matches = []
+        matches: list[tuple[bool, float, bool, str]] = []
         for name, dimensions in papers.items():
             named_size = cups_paper_size(name)
             inferred = named_size is not None and (dimensions is None or dimensions == [None, None])
@@ -195,9 +196,10 @@ class PrintNodeRouting(models.AbstractModel):
                 continue
             difference = max(abs(a - b) for a, b in zip(sorted(dimensions), size, strict=True))
             if difference <= PAPER_TOLERANCE_TENTHS_MM:
-                matches.append((inferred, difference, name))
+                rotated = any(abs(a - b) > PAPER_TOLERANCE_TENTHS_MM for a, b in zip(dimensions, printed_size, strict=True))
+                matches.append((inferred, difference, rotated, name))
         if matches:
-            return min(matches)[2]
+            return min(matches)[-1]
         raise UserError(
             self.env._(
                 "%(printer)s has no matching %(width)s × %(height)s mm paper size. Nothing was submitted.",

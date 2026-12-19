@@ -110,6 +110,10 @@ export class DirectScannerPlugin extends Plugin {
     /** @private */
     connections = new Map();
     /** @private */
+    pendingDevices = [];
+    /** @private */
+    destroyed = false;
+    /** @private */
     screenHandlers = new Set();
     /** @private */
     turns = Promise.resolve();
@@ -135,13 +139,19 @@ export class DirectScannerPlugin extends Plugin {
         useListener(navigator.hid, "disconnect", ({ device }) => this.onDisconnect(device));
         useListener(window, "blur", () => this.onBlur());
         if (this.manualConnection) {
-            useListener(document, "visibilitychange", () => this.onBlur());
+            useListener(window, "focus", () => this.openPendingDevices());
+            useListener(document, "visibilitychange", () => {
+                this.onBlur();
+                this.openPendingDevices();
+            });
         } else {
             useListener(navigator.hid, "connect", ({ device }) => this.open(device));
             useListener(window, "focus", () => this.reopenClosed());
             this.reconnect();
         }
         onWillDestroy(() => {
+            this.destroyed = true;
+            this.pendingDevices = [];
             for (const connection of this.connections.values()) {
                 if (this.manualConnection) {
                     this.release(connection);
@@ -159,7 +169,7 @@ export class DirectScannerPlugin extends Plugin {
 
     /** @private */
     get isForeground() {
-        return document.hasFocus() && !document.hidden;
+        return !this.destroyed && document.hasFocus() && !document.hidden;
     }
 
     async connect() {
@@ -175,6 +185,27 @@ export class DirectScannerPlugin extends Plugin {
             );
             return;
         }
+        if (this.manualConnection && !this.isForeground) {
+            // The chooser can resolve before the browser restores page focus.
+            if (!this.destroyed) {
+                this.pendingDevices = devices;
+            }
+            return;
+        }
+        return this.openSelectedDevices(devices);
+    }
+
+    /** @private */
+    openPendingDevices() {
+        if (this.isForeground && this.pendingDevices.length) {
+            const devices = this.pendingDevices;
+            this.pendingDevices = [];
+            return this.openSelectedDevices(devices);
+        }
+    }
+
+    /** @private */
+    async openSelectedDevices(devices) {
         const opened = await Promise.all(devices.map((device) => this.open(device)));
         if ((!this.manualConnection || this.isForeground) && !opened.some(Boolean)) {
             this.notification.add(
@@ -265,8 +296,11 @@ export class DirectScannerPlugin extends Plugin {
         if (!connection) {
             return;
         }
+        const wasInUse = !this.manualConnection || connection.isReady;
         this.forget(connection);
-        this.notification.add(_t("Scanner disconnected."), { type: "warning" });
+        if (wasInUse) {
+            this.notification.add(_t("Scanner disconnected."), { type: "warning" });
+        }
     }
 
     /** @private */
@@ -288,6 +322,7 @@ export class DirectScannerPlugin extends Plugin {
                     this.release(connection);
                 }
                 this.scanners.set([]);
+                this.testScan?.finish({ status: "cancelled" });
             }
         }
     }

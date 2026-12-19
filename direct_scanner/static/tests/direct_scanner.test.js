@@ -108,6 +108,7 @@ test("production reconnects a permitted scanner and keeps it open on blur", asyn
 });
 
 test("a non-production page only holds the scanner after Connect and releases it when hidden", async () => {
+    answerWith(SHELF);
     const { scanner, hid, focus } = await openOdoo({ manualConnection: true });
     expect(scanner.opened).toBe(false);
     hid.notify("connect", scanner);
@@ -122,6 +123,9 @@ test("a non-production page only holds the scanner after Connect and releases it
     await animationFrame();
     expect(scanner.opened).toBe(false);
     expect(CONNECTED).toHaveCount(0);
+    scanner.scan("AFTER-CLOSE");
+    await animationFrame();
+    expect.verifySteps([]);
 
     focus.hidden = false;
     document.dispatchEvent(new Event("visibilitychange"));
@@ -130,6 +134,47 @@ test("a non-production page only holds the scanner after Connect and releases it
     expect(scanner.opened).toBe(false);
     await connectFromPanel();
     expect(scanner.opened).toBe(true);
+    expect(CONNECTED).toHaveCount(1);
+    scanner.scan("RECONNECTED");
+    await animationFrame();
+    expect.verifySteps(["RECONNECTED"]);
+});
+
+test("a non-production device selected before the chooser restores focus opens on return", async () => {
+    const { scanner, focus, hid } = await openOdoo({ manualConnection: true });
+    patchWithCleanup(hid, {
+        async requestDevice() {
+            focus.inOdoo = false;
+            window.dispatchEvent(new Event("blur"));
+            return [scanner];
+        },
+    });
+    await connectFromPanel();
+    expect(scanner.opened).toBe(false);
+    focus.inOdoo = true;
+    window.dispatchEvent(new Event("focus"));
+    await animationFrame();
+    expect(scanner.opened).toBe(true);
+    expect(CONNECTED).toHaveCount(1);
+});
+
+test("an open completing after non-production blur is immediately closed", async () => {
+    const { scanner, focus, hid } = await openOdoo({ manualConnection: true });
+    const { promise: opening, resolve: opened } = Promise.withResolvers();
+    patchWithCleanup(scanner, {
+        async open() {
+            await opening;
+            this.opened = true;
+        },
+    });
+    hid.choices = [scanner];
+    await connectFromPanel();
+    focus.inOdoo = false;
+    window.dispatchEvent(new Event("blur"));
+    opened();
+    await animationFrame();
+    expect(scanner.opened).toBe(false);
+    expect(CONNECTED).toHaveCount(0);
 });
 
 test("a non-production page closes on blur while an accepted scan finishes its lookup", async () => {

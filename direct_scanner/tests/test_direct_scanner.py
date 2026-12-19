@@ -1,4 +1,5 @@
 import json
+import os
 from base64 import b64decode
 from itertools import pairwise
 from unittest.mock import patch
@@ -22,17 +23,22 @@ class TestDirectScanner(HttpCase):
         cls.staff = new_test_user(cls.env, "scanner_staff", groups="base.group_user")
         cls.portal = new_test_user(cls.env, "scanner_portal", groups="base.group_portal")
 
-    def _enabled_in_browser(self) -> bool:
+    def _browser_session(self) -> dict:
         self.authenticate(self.staff.login, self.staff.login)
         response = self.url_open(
             "/web/session/get_session_info", data=json.dumps({"params": {}}), headers={"Content-Type": "application/json"}
         )
-        return response.json()["result"]["direct_scanner_enabled"]
+        return response.json()["result"]
 
     def test_scanner_stays_off_until_the_setting_is_saved(self) -> None:
-        self.assertFalse(self._enabled_in_browser())
+        self.assertFalse(self._browser_session()["direct_scanner_enabled"])
         self.env["res.config.settings"].create({"direct_scanner_enabled": True}).execute()
-        self.assertTrue(self._enabled_in_browser())
+        self.assertTrue(self._browser_session()["direct_scanner_enabled"])
+
+    def test_only_production_allows_automatic_scanner_connections(self) -> None:
+        for lane, manual in (("prod", False), ("testing", True), ("preview", True)):
+            with self.subTest(lane=lane), patch.dict(os.environ, PLATFORM_INSTANCE=lane):
+                self.assertIs(self._browser_session()["direct_scanner_manual_connection"], manual)
 
     def test_record_match_opens_that_record(self) -> None:
         action = ScanMatch.for_record("staff contact", self.staff.partner_id).action

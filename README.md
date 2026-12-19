@@ -34,6 +34,8 @@ files without starting Odoo.
 
 ## Addon Inventory
 
+- [`urdu_language`](urdu_language/README.md) makes Urdu available for activation in Odoo.
+
 - [`website_consent_analytics`](website_consent_analytics/README.md) loads GA4 after native optional-cookie consent on selected websites.
 
 - [`website_cover_preload`](website_cover_preload/README.md) starts loading the first native cover photo from the page head.
@@ -72,6 +74,10 @@ files without starting Odoo.
   configured portal template. New accounts with missing or unmatched claims
   follow the staff provisioning rules. Switching between Portal and Internal
   requires an administrator to reconcile Odoo access before sign-in.
+
+  On first staff provisioning, Odoo uses a valid browser timezone when one is
+  available. Otherwise, the new user receives the staff template's timezone or
+  the timezone of their assigned company.
 
   Set `callback_mode` to `existing_user` to link a verified email to the login
   or email of one active internal user. First linking trusts the provider to

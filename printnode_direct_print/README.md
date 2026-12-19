@@ -4,9 +4,11 @@ Each person chooses one printer for each physical paper size in **My printers**
 in the user menu. **Find printers** explicitly refreshes the list of discovered
 printers and says how many it found; the person then adds a choice with **New**.
 Opening settings does not contact PrintNode. Saved choices remain
-visible when a printer is removed or disconnected. Settings administrators can
-help through **Settings → Personal printers**. Other people cannot read or change
-someone's defaults.
+visible when a printer is removed or disconnected. In a user's Access Rights,
+a Settings administrator can set **Printers** to **Administrator**. People with
+that privilege can view, add, and edit everyone's choices in **Printers →
+Personal printers**. Settings administrators also have this access and can
+delete a choice for someone else. Ordinary users can manage only their own choices.
 
 Sizes come from native `report.paperformat` records, including named formats
 such as Letter. The picker deduplicates equal sizes and names each choice by
@@ -26,8 +28,8 @@ in My printers rather than silently moving the old default.
 ### Printing dot for dot
 
 Each discovered printer can hold its **Printer DPI** and a short list of
-**Driver papers**, one per label stock it takes, under Settings → Printers.
-Settings administrators edit them; tenants may grant other managers too.
+**Driver papers**, one per label stock it takes, under **Printers → Printer settings**.
+Settings administrators edit them.
 A driver paper is the printer driver's own paper name, such as `w162h288`:
 its first number is the width across the printhead and its second the length
 along the feed, so the name carries the driver's orientation. The list shows
@@ -113,6 +115,9 @@ dimension, preferring exact matches, and send `fit_to_page=False`. When a CUPS
 paper has both dimensions missing, the matcher reads its size from the name:
 a standard CUPS PPD name such as `w162h288` (in points, as Zebra's driver
 uses) or the size field of a PWG media name such as `custom_label_4x2in`. Matching measured sizes take precedence.
+Equally close papers of the same measurement source are ranked by whether their
+across-feed and along-feed dimensions match the printed width and height within
+tolerance, then by paper name.
 Raw jobs skip PDF media capabilities/options; their template owns geometry and
 embedded quantities.
 PDF bytes cannot use raw transport. PDF copies use one job's `qty`; raw quantity

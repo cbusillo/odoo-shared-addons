@@ -19,7 +19,12 @@ class IrHttp(models.AbstractModel):
     @api.model
     def session_info(self) -> dict:
         session_info = super().session_info()
-        session_info["show_environment_banner"] = self._platform_instance() != "prod"
+        lane = self._platform_instance()
+        if lane != "prod":
+            session_info["environment_banner"] = {
+                "testing": lane == "testing",
+                "label": lane.upper() or self.env._("NON-PRODUCTION"),
+            }
         return session_info
 
     @api.model

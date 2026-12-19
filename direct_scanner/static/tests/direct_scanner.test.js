@@ -261,7 +261,11 @@ test("the code's own record is the main choice, and related documents follow it"
     scanner.scan("41941951");
     await animationFrame();
     await animationFrame();
-    expect(queryAllTexts(".o_notification_buttons button")).toEqual(["Open", "receipt WH/IN/1"]);
+    expect(queryAllTexts(".o_notification_buttons button")).toEqual([
+        "Open",
+        "receipt WH/IN/1",
+        "Cancel",
+    ]);
     expect(".o_notification_buttons .btn-primary").toHaveText("Open");
     await contains(".o_notification_buttons button:contains(receipt)").click();
     expect.verifySteps(["41941951", "receipt"]);
@@ -288,6 +292,38 @@ test("Odoo asks before opening a record and leaves typed text and the cursor alo
     note.remove();
 });
 
+test("scan offers stack full-width choices below the match text and put Cancel last", async () => {
+    const longLabel = "Replacement display assembly reserved for the front counter repair";
+    const matches = [SHELF, { label: longLabel, action: { tag: "part" } }];
+    onRpc("direct.scanner", "find", () => matches);
+    mockService("action", { doAction: (action) => expect.step(action.tag) });
+    const { scanner } = await openOdoo();
+    scanner.scan("1G07C02");
+    await animationFrame();
+    await animationFrame();
+
+    const offer = ".o_direct_scanner_offer";
+    const content = `${offer} .o_notification_content`;
+    const buttons = `${offer} .o_notification_buttons button`;
+    expect(content).toHaveText(/1G07C02.*matches more than one record/);
+    expect(queryAllTexts(buttons)).toEqual([SHELF.label, longLabel, "Cancel"]);
+    const [message] = queryAll(content);
+    const [first, second, cancel] = queryAll(buttons).map((button) =>
+        button.getBoundingClientRect()
+    );
+    expect(first.top >= message.getBoundingClientRect().bottom).toBe(true);
+    expect(second.top >= first.bottom && cancel.top >= second.bottom).toBe(true);
+    const list = message.parentElement.getBoundingClientRect();
+    for (const choice of [first, second, cancel]) {
+        expect(choice.left).toBe(list.left);
+        expect(choice.width).toBe(list.width);
+    }
+
+    await contains(`${offer} button:contains(Cancel)`).click();
+    expect(offer).toHaveCount(0);
+    expect.verifySteps([]);
+});
+
 test("two matches become a choice, and no match opens nothing", async () => {
     const matches = [SHELF, { label: "part 1G07C02", action: { tag: "part" } }];
     onRpc("direct.scanner", "find", ({ args }) => (args[0] === "1G07C02" ? matches : []));
@@ -296,7 +332,7 @@ test("two matches become a choice, and no match opens nothing", async () => {
     scanner.scan("1G07C02");
     await animationFrame();
     await animationFrame();
-    expect(".o_notification_buttons button").toHaveCount(2);
+    expect(".o_notification_buttons button").toHaveCount(3);
     await contains(".o_notification_buttons button:contains(part)").click();
     expect.verifySteps(["part"]);
     scanner.scan("UNKNOWN");

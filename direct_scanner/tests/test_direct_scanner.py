@@ -86,14 +86,27 @@ class TestDirectScanner(HttpCase):
             with self.subTest(values=values), self.assertRaises(ValidationError):
                 self.env["direct.scanner.model"].create({"name": "Z", **values})
 
-    def test_every_setup_code_is_drawn_as_a_programming_barcode(self) -> None:
-        codes = self.env["direct.scanner.setup.code"].search([])
+    def test_setup_codes_use_leading_fnc3_by_default(self) -> None:
+        codes = self.env["direct.scanner.setup.code"].search([("fnc3_at_end", "=", False)])
         self.assertTrue(codes)
         for code in codes:
             with self.subTest(code=code.value):
                 start, programming, *text, _checksum, _stop = self._symbols_drawn(code._image())
                 self.assertEqual((start, programming), (CODE_B_START, CODE_B_FNC3))
                 self.assertEqual("".join(chr(symbol + 32) for symbol in text), code.value)
+
+    def test_voyager_reread_delay_follows_presentation_and_matches_the_guide(self) -> None:
+        delay = self.env.ref("direct_scanner.honeywell_voyager_1472g_reread_delay")
+        presentation = self.env.ref("direct_scanner.honeywell_voyager_1472g_presentation")
+        steps = delay.model_id._setup_steps()["direct"]
+        presentation_index = next(index for index, step in enumerate(steps) if step["id"] == presentation.id)
+        step = steps[presentation_index + 1]
+        self.assertEqual(step["id"], delay.id)
+        # https://inquirecontent2.ingrammicro.com/User-Manual/1064630308.pdf#page=100
+        self.assertEqual(
+            self._symbols_drawn(step["image"]),
+            [CODE_B_START, 94, 36, 44, 57, 50, 50, 36, 17, 16, 16, 16, 14, CODE_B_FNC3, 65, 106],
+        )
 
     @staticmethod
     def _symbols_drawn(image: str) -> list[int]:

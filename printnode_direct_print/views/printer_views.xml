@@ -12,7 +12,7 @@
         <field name="arch" type="xml">
             <list>
                 <header><button name="%(discover_printers)d" type="action" string="Find printers" display="always"/></header>
-                <field name="user_id" groups="base.group_system"/>
+                <field name="user_id" groups="printnode_direct_print.group_printer_admin"/>
                 <field name="size_label"/>
                 <field name="printer_id" options="{'no_create': True, 'no_open': True}"/>
             </list>
@@ -25,7 +25,7 @@
             <form>
                 <header><button name="%(discover_printers)d" type="action" string="Find printers"/></header>
                 <sheet><group>
-                    <field name="user_id" groups="base.group_system"/>
+                    <field name="user_id" groups="printnode_direct_print.group_printer_admin" options="{'no_create': True, 'no_open': True}"/>
                     <field name="paperformat_id" options="{'no_create': True, 'no_open': True}"/>
                     <field name="size_label"/>
                     <field name="printer_id" options="{'no_create': True, 'no_open': True}"/>
@@ -74,6 +74,14 @@
         <field name="res_model">printnode.printer</field>
         <field name="view_mode">list,form</field>
     </record>
-    <menuitem id="menu_printer_settings" name="Printers" parent="base.menu_administration" action="printer_settings" groups="base.group_system"/>
-    <menuitem id="menu_admin_printers" name="Personal printers" parent="base.menu_administration" action="admin_printers" groups="base.group_system"/>
+    <record id="menu_printer_settings" model="ir.ui.menu">
+        <field name="name">Printers</field>
+        <field name="parent_id" eval="False"/>
+        <field name="action" eval="False"/>
+        <field name="group_ids" eval="[Command.set([ref('group_printer_admin')])]"/>
+    </record>
+    <menuitem id="menu_admin_printers" name="Personal printers" parent="menu_printer_settings"
+              action="admin_printers" groups="group_printer_admin" sequence="10"/>
+    <menuitem id="menu_printer_driver_settings" name="Printer settings" parent="menu_printer_settings"
+              action="printer_settings" groups="base.group_system" sequence="20"/>
 </odoo>

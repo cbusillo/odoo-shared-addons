@@ -118,7 +118,12 @@ class ResUsers(models.Model):
             if email and self.with_context(active_test=False).search_count(self._get_email_domain(email), limit=1):
                 raise UserError(self.env._("Another user is already registered using this email address."))
         if signup_user_type in ("internal", "portal"):
-            return self._create_user_from_template(values)
+            user = self._create_user_from_template(values)
+            if signup_user_type == "internal" and not values.get("tz") and not (values.get("partner_id") and user.tz):
+                template_user = self._resolve_authentik_template_user()
+                company = user.company_id
+                user.tz = template_user.tz or company.tz or company.new({"country_id": company.country_id.id}).tz
+            return user
         return super()._signup_create_user(values)
 
     def _authentik_setting(self, key: str, *, default: str) -> str:

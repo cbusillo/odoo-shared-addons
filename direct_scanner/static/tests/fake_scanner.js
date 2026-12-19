@@ -80,6 +80,10 @@ export class FakeScanner extends EventTarget {
         this.opened = true;
     }
 
+    async close() {
+        this.opened = false;
+    }
+
     async sendFeatureReport(reportId, data) {
         if (!this.replies) {
             throw new DOMException("No such report", "NotAllowedError");
@@ -130,11 +134,19 @@ class FakeHid extends EventTarget {
     }
 }
 
-export function useFakeHid({ allowed = [], choices = [], enabled = true, hasWebHid = true } = {}) {
+export function useFakeHid({ allowed = [], choices = [], enabled = true, hasWebHid = true, manualConnection = false } = {}) {
     const hid = Object.assign(new FakeHid(), { allowed, choices });
-    const focus = { inOdoo: true };
+    const focus = { inOdoo: true, hidden: false };
     patchWithCleanup(navigator, { hid: hasWebHid ? hid : undefined });
-    patchWithCleanup(document, { hasFocus: () => focus.inOdoo });
-    patchWithCleanup(session, { direct_scanner_enabled: enabled });
+    patchWithCleanup(document, {
+        hasFocus: () => focus.inOdoo,
+        get hidden() {
+            return focus.hidden;
+        },
+    });
+    patchWithCleanup(session, {
+        direct_scanner_enabled: enabled,
+        direct_scanner_manual_connection: manualConnection,
+    });
     return { hid, focus };
 }

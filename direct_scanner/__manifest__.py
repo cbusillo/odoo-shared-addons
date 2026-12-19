@@ -4,7 +4,7 @@
     "summary": "Send scans straight to Odoo from a USB scanner in HID POS mode",
     "author": "Shiny Computers",
     "license": "LGPL-3",
-    "depends": ["web", "base_setup"],
+    "depends": ["web", "base_setup", "environment_banner"],
     "data": [
         "security/ir.access.csv",
         "data/scanner_models.xml",

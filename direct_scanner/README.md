@@ -11,6 +11,10 @@ Safari and Firefox on a computer show a short hint instead: use Chrome or Edge
 for direct scanning; keyboard scanning still works. Scanners in keyboard mode
 keep working everywhere as before.
 
+On non-production Odoo copies, click **Connect scanner** after opening the page
+or returning to it. Testing and preview pages release the scanner when you
+switch tabs or windows.
+
 ## Turn it on
 
 The setting is off by default. While it's off, Odoo shows no scanner button and

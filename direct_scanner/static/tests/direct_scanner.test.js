@@ -95,6 +95,63 @@ test("an allowed scanner reconnects by itself, and the status follows the plug",
     expect(CONNECTED).toHaveCount(1);
 });
 
+test("production reconnects a permitted scanner and keeps it open on blur", async () => {
+    const { scanner, focus } = await openOdoo();
+    expect(scanner.opened).toBe(true);
+    focus.inOdoo = false;
+    window.dispatchEvent(new Event("blur"));
+    focus.hidden = true;
+    document.dispatchEvent(new Event("visibilitychange"));
+    await animationFrame();
+    expect(scanner.opened).toBe(true);
+    expect(CONNECTED).toHaveCount(1);
+});
+
+test("a non-production page only holds the scanner after Connect and releases it when hidden", async () => {
+    const { scanner, hid, focus } = await openOdoo({ manualConnection: true });
+    expect(scanner.opened).toBe(false);
+    hid.notify("connect", scanner);
+    await animationFrame();
+    expect(scanner.opened).toBe(false);
+
+    hid.choices = [scanner];
+    await connectFromPanel();
+    expect(scanner.opened).toBe(true);
+    focus.hidden = true;
+    document.dispatchEvent(new Event("visibilitychange"));
+    await animationFrame();
+    expect(scanner.opened).toBe(false);
+    expect(CONNECTED).toHaveCount(0);
+
+    focus.hidden = false;
+    document.dispatchEvent(new Event("visibilitychange"));
+    window.dispatchEvent(new Event("focus"));
+    await animationFrame();
+    expect(scanner.opened).toBe(false);
+    await connectFromPanel();
+    expect(scanner.opened).toBe(true);
+});
+
+test("a non-production page closes on blur while an accepted scan finishes its lookup", async () => {
+    const { promise: lookup, resolve: answer } = Promise.withResolvers();
+    onRpc("direct.scanner", "find", () => lookup);
+    const { focus, scanner, hid } = await openOdoo({ manualConnection: true });
+    hid.choices = [scanner];
+    await connectFromPanel();
+    await contains(BUTTON).click();
+    scanner.scan("SHELF");
+    await animationFrame();
+    focus.inOdoo = false;
+    window.dispatchEvent(new Event("blur"));
+    await animationFrame();
+    expect(scanner.opened).toBe(false);
+
+    answer([SHELF]);
+    await animationFrame();
+    expect(".o_notification").toHaveCount(1);
+    expect(".o_notification").toHaveText(/Open shelf 1G07C02/);
+});
+
 test("staff choose the scanner once from the button", async () => {
     const { hid } = await openOdoo({ allowed: [] });
     await connectFromPanel();

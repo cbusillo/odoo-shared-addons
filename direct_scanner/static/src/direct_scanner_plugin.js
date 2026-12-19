@@ -56,12 +56,12 @@ class ScannerConnection {
         };
     }
 
-    async start() {
+    async start(shouldUseDevice) {
         this.device.addEventListener("inputreport", this.listener);
         if (!this.device.opened) {
             await this.device.open();
         }
-        if (this.device.vendorId === HONEYWELL) {
+        if (shouldUseDevice() && this.device.vendorId === HONEYWELL) {
             await this.askHoneywellToUseHidPos();
         }
     }
@@ -132,16 +132,34 @@ export class DirectScannerPlugin extends Plugin {
         if (!canUseDirectScanner()) {
             return;
         }
-        useListener(navigator.hid, "connect", ({ device }) => this.open(device));
         useListener(navigator.hid, "disconnect", ({ device }) => this.onDisconnect(device));
         useListener(window, "blur", () => this.onBlur());
-        useListener(window, "focus", () => this.reopenClosed());
+        if (this.manualConnection) {
+            useListener(document, "visibilitychange", () => this.onBlur());
+        } else {
+            useListener(navigator.hid, "connect", ({ device }) => this.open(device));
+            useListener(window, "focus", () => this.reopenClosed());
+            this.reconnect();
+        }
         onWillDestroy(() => {
             for (const connection of this.connections.values()) {
-                connection.stop();
+                if (this.manualConnection) {
+                    this.release(connection);
+                } else {
+                    connection.stop();
+                }
             }
         });
-        this.reconnect();
+    }
+
+    /** @private */
+    get manualConnection() {
+        return Boolean(session.direct_scanner_manual_connection);
+    }
+
+    /** @private */
+    get isForeground() {
+        return document.hasFocus() && !document.hidden;
     }
 
     async connect() {
@@ -158,7 +176,7 @@ export class DirectScannerPlugin extends Plugin {
             return;
         }
         const opened = await Promise.all(devices.map((device) => this.open(device)));
-        if (!opened.some(Boolean)) {
+        if ((!this.manualConnection || this.isForeground) && !opened.some(Boolean)) {
             this.notification.add(
                 _t(
                     "Odoo couldn't use that scanner. Unplug its base, plug it back in, and try again."
@@ -190,19 +208,28 @@ export class DirectScannerPlugin extends Plugin {
     }
 
     /** @private */
-    open(device) {
-        const current = this.connections.get(device);
-        if (current) {
-            return current.opened;
-        }
-        const layout = findScanLayout(device.collections);
-        if (!layout) {
+    async open(device) {
+        if (this.manualConnection && !this.isForeground) {
             return false;
         }
-        const connection = new ScannerConnection(device, layout, (data, timeStamp) =>
-            this.onReport(connection, data, timeStamp)
-        );
-        this.connections.set(device, connection);
+        let connection = this.connections.get(device);
+        if (connection?.closing) {
+            await connection.closing;
+            return this.open(device);
+        }
+        if (connection?.opened) {
+            return connection.opened;
+        }
+        if (!connection) {
+            const layout = findScanLayout(device.collections);
+            if (!layout) {
+                return false;
+            }
+            connection = new ScannerConnection(device, layout, (data, timeStamp) =>
+                this.onReport(connection, data, timeStamp)
+            );
+            this.connections.set(device, connection);
+        }
         connection.opened = this.start(connection);
         return connection.opened;
     }
@@ -211,17 +238,17 @@ export class DirectScannerPlugin extends Plugin {
     async start(connection) {
         const { device } = connection;
         try {
-            await connection.start();
+            await connection.start(() => !this.manualConnection || this.isForeground);
         } catch (error) {
             console.warn("The barcode scanner could not be opened", error);
             this.drop(connection);
         }
         const isCurrent = this.connections.get(device) === connection;
-        connection.isReady = isCurrent;
-        if (isCurrent) {
+        connection.isReady = isCurrent && !connection.closing;
+        if (connection.isReady) {
             this.scanners.set([...this.scanners(), device]);
         }
-        return isCurrent;
+        return connection.isReady;
     }
 
     /** @private */
@@ -254,8 +281,43 @@ export class DirectScannerPlugin extends Plugin {
 
     /** @private */
     onBlur() {
-        if (!document.hasFocus()) {
+        if (this.manualConnection ? !this.isForeground : !document.hasFocus()) {
             this.interruptScans(REFUSED.background);
+            if (this.manualConnection) {
+                for (const connection of this.connections.values()) {
+                    this.release(connection);
+                }
+                this.scanners.set([]);
+            }
+        }
+    }
+
+    /** @private */
+    release(connection) {
+        if (connection.closing || (!connection.opened && !connection.device.opened)) {
+            return;
+        }
+        connection.stop();
+        connection.isReady = false;
+        connection.closing = this.closeDevice(connection);
+    }
+
+    /** @private */
+    async closeDevice(connection) {
+        const { device } = connection;
+        try {
+            if (!device.opened) {
+                await connection.opened;
+            }
+            if (device.opened) {
+                await device.close();
+            }
+        } catch (error) {
+            console.warn("The barcode scanner could not be closed", error);
+        } finally {
+            await connection.opened;
+            connection.opened = null;
+            connection.closing = null;
         }
     }
 
@@ -268,7 +330,7 @@ export class DirectScannerPlugin extends Plugin {
 
     /** @private */
     get refusal() {
-        if (!document.hasFocus()) {
+        if (this.manualConnection ? !this.isForeground : !document.hasFocus()) {
             return REFUSED.background;
         }
         return this.ui.isBlocked() ? REFUSED.busy : null;
@@ -307,7 +369,7 @@ export class DirectScannerPlugin extends Plugin {
         this.feedback.play(kind);
         const connection = scan?.connection;
         const isOpen = connection && this.connections.get(connection.device) === connection;
-        if (kind === "error" && isOpen) {
+        if (kind === "error" && isOpen && (!this.manualConnection || connection.isReady)) {
             connection.beepError();
         }
     }

@@ -3,15 +3,19 @@ import threading
 import urllib.error
 import urllib.parse
 import urllib.request
+from base64 import b64decode
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from unittest.mock import patch
 
 from odoo.addons.ebay_connector_core.services import ebay_client
 from odoo.addons.ebay_connector_core.services.ebay_client import (
+    ENVIRONMENT_HOSTS,
     ORDER_IDS_PER_REQUEST,
+    PRODUCTION,
     SELLER_CREDENTIAL_KEYS,
     SELLER_SCOPES,
+    TOKEN_EXPIRY_MARGIN_SECONDS,
     TOKEN_PATH,
     EbayApiError,
     EbayConnectionError,
@@ -31,7 +35,8 @@ CREDENTIALS = EbayCredentials(
     client_secret="test-cert-id",
     refresh_token="test-refresh-token",
 )
-TOKEN = answer(200, {"access_token": "test-access-token", "expires_in": 7200})
+TOKEN_TTL = 7200
+TOKEN = answer(200, {"access_token": "test-access-token", "expires_in": TOKEN_TTL})
 WINDOW = (datetime(2026, 11, 1), datetime(2026, 11, 15))
 
 
@@ -57,7 +62,7 @@ class TestEbayReadClient(BaseCase):
         self.assertEqual([request.get_method() for request in api_requests], ["GET", "GET"])
         self.assertFalse(any(request.data for request in api_requests))
 
-    def test_token_exchange_asks_only_for_the_declared_scopes(self) -> None:
+    def test_token_exchange_sends_the_declared_seller_scopes(self) -> None:
         client, send = _client(answer(200, {"orders": []}))
 
         client.get_orders(["12-34567-89012"])
@@ -86,7 +91,7 @@ class TestEbayReadClient(BaseCase):
         self.assertEqual([transaction["transactionId"] for transaction in transactions], ["1", "2", "3"])
         self.assertEqual([_query(request.full_url)["offset"] for request in send.requests[1:]], [["0"], ["2"]])
 
-    def test_orders_are_asked_for_in_batches_ebay_accepts(self) -> None:
+    def test_order_ids_are_split_across_bounded_batches(self) -> None:
         order_ids = [f"12-00000-{number:05d}" for number in range(ORDER_IDS_PER_REQUEST + 1)]
         client, send = _client(
             answer(200, {"orders": [{"orderId": order_ids[0]}]}), answer(200, {"orders": [{"orderId": order_ids[-1]}]})
@@ -100,15 +105,12 @@ class TestEbayReadClient(BaseCase):
     def test_redirect_is_refused_so_credentials_never_follow_it(self) -> None:
         paths_asked: list[str] = []
 
-        def answer_with_a_redirect(handler: BaseHTTPRequestHandler) -> None:
-            paths_asked.append(handler.path)
-            handler.send_response(302)
-            handler.send_header("Location", "/elsewhere")
-            handler.end_headers()
-
         class Redirecting(BaseHTTPRequestHandler):
             def do_GET(self) -> None:
-                answer_with_a_redirect(self)
+                paths_asked.append(self.path)
+                self.send_response(302)
+                self.send_header("Location", "/elsewhere")
+                self.end_headers()
 
             def log_message(self, format: str, *args: object) -> None:
                 return None
@@ -118,7 +120,10 @@ class TestEbayReadClient(BaseCase):
         serving.start()
         try:
             request = urllib.request.Request(f"http://127.0.0.1:{server.server_port}/first", headers={"Authorization": "Bearer x"})
-            with self.assertRaises(urllib.error.HTTPError) as refused:
+            with (
+                patch.object(urllib.request, "proxy_bypass", return_value=True),
+                self.assertRaises(urllib.error.HTTPError) as refused,
+            ):
                 ebay_client._OPENER.open(request, timeout=1)
             with refused.exception as redirect:
                 redirected = HttpAnswer(redirect.code, redirect.read())
@@ -145,13 +150,14 @@ class TestEbayReadClient(BaseCase):
             self.assertNotIn(secret, str(refused.exception))
             self.assertNotIn(secret, repr(CREDENTIALS))
 
-    def test_refresh_token_is_reused_until_its_expiry_margin(self) -> None:
+    def test_access_token_refreshes_at_the_expiry_margin(self) -> None:
         client, send = _client(answer(200, {}), answer(200, {}), TOKEN, answer(200, {}))
 
         with patch.object(ebay_client.time, "monotonic", return_value=0) as clock:
             client.get_orders(["first"])
+            clock.return_value = TOKEN_TTL - TOKEN_EXPIRY_MARGIN_SECONDS - 1
             client.get_orders(["second"])
-            clock.return_value = 7200
+            clock.return_value += 1
             client.get_orders(["third"])
 
         self.assertEqual([request.get_method() for request in send.requests], ["POST", "GET", "GET", "POST", "GET"])
@@ -191,7 +197,10 @@ class TestEbayReadClient(BaseCase):
             client = EbayReadClient.from_environment(send=send)
             assert client is not None
             client.get_orders(["order"])
-        self.assertEqual([request.full_url.split("/")[2] for request in send.requests], ["api.ebay.com", "api.ebay.com"])
+        expected_host = urllib.parse.urlsplit(ENVIRONMENT_HOSTS[PRODUCTION].api).netloc
+        self.assertEqual(
+            [urllib.parse.urlsplit(request.full_url).netloc for request in send.requests], [expected_host, expected_host]
+        )
 
         with patch.dict(os.environ, {"PLATFORM_INSTANCE": "preview"}, clear=True), self.assertRaises(EbayConnectionError):
             client.get_orders(["order"])
@@ -236,6 +245,10 @@ class TestEbayReadClient(BaseCase):
             assert client is not None
             client._current_access_token()
 
-        form = sent_form(send.requests[0])
+        request = send.requests[0]
+        authorization = request.get_header("Authorization")
+        assert authorization is not None
+        self.assertEqual(b64decode(authorization.removeprefix("Basic ")), b"other-app:other-secret")
+        form = sent_form(request)
         self.assertEqual(form["refresh_token"], ["other-refresh-token"])
         self.assertEqual(form["scope"], ["test-purpose"])

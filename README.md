@@ -101,22 +101,33 @@ files without starting Odoo.
   Other OAuth providers retain native signup, invitation, and portal-template
   behavior.
 
+  Set `callback_mode` or the product's `_authentik_callback_mode` to
+  `provision_once` to create accounts with the same initial groups as
+  `provision`. Returning linked accounts keep the groups their administrator
+  assigns in Odoo, including accounts created with an exclusive backend role.
+  Linked portal users still require an explicit portal mapping at sign-in.
+  Start Authentik users with their first Authentik sign-in. Accounts created in
+  Odoo need their own Odoo sign-in. Use Odoo's invitation and password reset
+  flows directly. Selecting `provision` again resumes group sync on sign-in.
+  Exclusive roles replace the account's groups on sign-in in either other mode.
+
   For a restricted backend role, declare the product's Odoo group and its
   custom implied groups as light groups through Odoo's
   `res.groups._get_light_group_xmlids()`. Declare an active
   `authentik.sso.group.mapping` with `authentik_group` set to the explicit
   Authentik group name, `odoo_groups` set to the product role, and
   `exclusive_internal` set to true (Exclusive Backend Role in the mapping form).
-  On each Authentik sign-in the account receives exactly those direct groups
-  plus `base.group_user`. Odoo still applies their native implications.
+  The role assigns exactly those direct groups plus `base.group_user`.
+  Odoo still applies their native implications. `provision` and `existing_user`
+  apply the role on each sign-in. `provision_once` applies it at account creation.
   Exclusive mappings take precedence over ordinary staff mappings. Entering the
   role uses Odoo's configured default home action. An empty
   or conflicting exclusive mapping, or one implying Regular User, Portal, or
   Public, refuses sign-in.
 
   In `existing_user` mode the account must still already exist as an internal
-  user. After an account takes an exclusive role, return to staff requires an
-  explicit nonempty staff mapping. That mapping supplies the new groups.
+  user. With `provision` or `existing_user`, returning from an exclusive role
+  to staff requires an explicit nonempty staff mapping that supplies the new groups.
   Missing and unmatched claims cannot return the account to staff defaults.
   The product owns its menus, model permissions, and record rules for the role.
 

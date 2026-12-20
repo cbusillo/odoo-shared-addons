@@ -9,7 +9,9 @@ _logger = logging.getLogger(__name__)
 AUTHENTIK_ADMIN_GROUP_PARAM = "authentik_sso.admin_group"
 AUTHENTIK_CALLBACK_MODE_PARAM = "authentik_sso.callback_mode"
 PROVISION_MODE = "provision"
+PROVISION_ONCE_MODE = "provision_once"
 EXISTING_USER_MODE = "existing_user"
+AUTHENTIK_CALLBACK_MODES = (PROVISION_MODE, PROVISION_ONCE_MODE, EXISTING_USER_MODE)
 AUTHENTIK_GROUP_CLAIM_PARAM = "authentik_sso.group_claim"
 AUTHENTIK_LOGIN_CLAIMS_PARAM = "authentik_sso.login_claims"
 AUTHENTIK_NONCE_SESSION_KEY = "authentik_sso.nonce"
@@ -62,7 +64,7 @@ class AuthentikSsoConfig(models.AbstractModel):
     def _apply_runtime_settings(self, overrides: Mapping[str, str | None]) -> None:
         parameter_model = self.env["ir.config_parameter"].sudo()
         mode = overrides.get("callback_mode", PROVISION_MODE)
-        if mode not in (PROVISION_MODE, EXISTING_USER_MODE):
+        if mode not in AUTHENTIK_CALLBACK_MODES:
             raise ValidationError(self.env._("Unsupported Authentik callback mode."))
         parameter_model.set_str(AUTHENTIK_CALLBACK_MODE_PARAM, mode)
         parameter_model.set_str(

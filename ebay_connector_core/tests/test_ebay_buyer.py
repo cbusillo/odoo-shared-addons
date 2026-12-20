@@ -1,0 +1,142 @@
+import json
+import os
+from datetime import UTC, datetime
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
+from unittest.mock import patch
+
+from odoo.addons.ebay_connector_core.services.ebay_buyer import BUYER_SCOPES, EbayBuyerClient, EbayBuyerResponseError
+from odoo.addons.ebay_connector_core.services.ebay_client import PRODUCTION, EbayConnectionError, EbayCredentials
+from odoo.addons.ebay_connector_core.tests.fixtures.fake_ebay import FakeSend, answer, sent_form
+from odoo.tests import TransactionCase
+
+WINDOW_START = datetime(2026, 10, 1, tzinfo=UTC)
+WINDOW_END = datetime(2026, 11, 1, tzinfo=UTC)
+
+
+def _fixture(name: str) -> dict[str, Any]:
+    return json.loads((Path(__file__).parent / "fixtures" / name).read_text())
+
+
+def _first_page() -> dict[str, Any]:
+    return _fixture("buyer_orders.json")
+
+
+def _first_order(response: dict[str, Any]) -> dict[str, Any]:
+    return response["data"]["orders"]["buyerOrders"]["orders"][0]
+
+
+class TestEbayBuyer(TransactionCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.enterContext(patch.dict(os.environ, {"PLATFORM_INSTANCE": "prod"}))
+
+    @staticmethod
+    def _client(*responses: dict[str, Any]) -> tuple[EbayBuyerClient, FakeSend]:
+        send = FakeSend(
+            [
+                answer(200, {"access_token": "buyer-access-fixture", "expires_in": 7200}),
+                *(answer(200, response) for response in responses),
+            ]
+        )
+        client = EbayBuyerClient(EbayCredentials(PRODUCTION, "buyer-app-fixture", "buyer-secret-fixture", "buyer-refresh"), send)
+        return client, send
+
+    def test_cursor_keeps_all_orders_and_multiple_packages(self) -> None:
+        first = _first_page()
+        later = _first_page()
+        later_order = _first_order(later)
+        later_order["orderId"] = "second-order"
+        later_order["orderLineItems"][0]["fulfillmentExecution"] = later_order["logistics"]["fulfillmentExecution"]
+        later_order["logistics"]["fulfillmentExecution"] = None
+        later["data"]["orders"]["buyerOrders"]["pagination"]["nextCursor"] = None
+        client, send = self._client(first, later)
+
+        orders = client.get_purchases(WINDOW_START, WINDOW_END, by_updated_date=True)
+
+        self.assertEqual([order.order_number for order in orders], [_first_order(first)["orderId"], "second-order"])
+        expected_tracking = ["fixture-tracking-1", "fixture-tracking-2"]
+        self.assertEqual([package.tracking_number for package in orders[0].packages], expected_tracking)
+        self.assertEqual([package.tracking_number for package in orders[1].lines[0].packages], expected_tracking)
+        line = orders[0].lines[0]
+        self.assertEqual(orders[0].packages[0].line_ids, (line.line_id,))
+        self.assertEqual(line.seller_id, "fixture-seller-id")
+        self.assertEqual(line.seller_username, "fixture-seller")
+        self.assertEqual(line.item_id, _first_order(first)["orderLineItems"][0]["lineItem"]["item"]["itemId"])
+        self.assertEqual(line.quantity, 1)
+        self.assertEqual((line.subtotal.value, line.total.value, line.total.currency), (Decimal("18.50"), Decimal("21.75"), "USD"))
+
+        refresh, first_query, next_query = send.requests
+        self.assertEqual(sent_form(refresh)["scope"], [" ".join(BUYER_SCOPES)])
+        self.assertEqual(sent_form(refresh)["refresh_token"], ["buyer-refresh"])
+        self.assertEqual(first_query.full_url, "https://graphqlapi.ebay.com/graphql")
+        first_input = json.loads(first_query.data)["variables"]["input"]["ordersFirstPage"]
+        self.assertEqual(first_input["filter"]["dateRange"]["dateType"], "UPDATED")
+        next_input = json.loads(next_query.data)["variables"]["input"]["ordersPage"]
+        self.assertEqual(next_input["pageCursor"], first["data"]["orders"]["buyerOrders"]["pagination"]["nextCursor"])
+
+    def test_http_success_with_identity_scope_error_fails_entire_window(self) -> None:
+        client, _send = self._client(_first_page(), _fixture("buyer_identity_scope_error.json"))
+        with self.assertRaisesRegex(EbayBuyerResponseError, "identity scopes"):
+            client.get_purchases(WINDOW_START, WINDOW_END)
+
+    def test_graphql_error_reports_numeric_code_without_echoing_response_text(self) -> None:
+        client, _send = self._client({"errors": [{"message": "private fixture", "extensions": {"code": 1234}}]})
+        with self.assertRaises(EbayBuyerResponseError) as caught:
+            client.get_purchases(WINDOW_START, WINDOW_END)
+        self.assertIn("1234", str(caught.exception))
+        self.assertNotIn("private fixture", str(caught.exception))
+
+    def test_missing_cursor_cannot_turn_partial_page_into_success(self) -> None:
+        partial = _first_page()
+        del partial["data"]["orders"]["buyerOrders"]["pagination"]["nextCursor"]
+        client, _send = self._client(partial)
+        with self.assertRaises(EbayBuyerResponseError):
+            client.get_purchases(WINDOW_START, WINDOW_END)
+
+    def test_repeated_cursor_cannot_loop_indefinitely(self) -> None:
+        client, _send = self._client(_first_page(), _first_page())
+        with self.assertRaisesRegex(EbayBuyerResponseError, "repeated"):
+            client.get_purchases(WINDOW_START, WINDOW_END)
+
+    def test_missing_seller_id_cannot_look_like_an_anonymous_purchase(self) -> None:
+        response = _first_page()
+        _first_order(response)["orderLineItems"][0]["seller"]["userId"] = None
+        client, _send = self._client(response)
+        with self.assertRaisesRegex(EbayBuyerResponseError, "seller ID"):
+            client.get_purchases(WINDOW_START, WINDOW_END)
+
+    def test_orders_and_lines_by_id_use_the_same_purchase_fields(self) -> None:
+        order = _first_order(_first_page())
+        line = order["orderLineItems"][0] | {"orderReference": {"orderId": order["orderId"]}}
+        client, send = self._client(
+            {"data": {"ordersByIds": {"__typename": "OrdersByIdsSuccess", "orders": [order]}}},
+            {"data": {"orderLineItemsByIds": {"__typename": "OrderLineItemsByIdsSuccess", "lineItems": [line]}}},
+        )
+        orders = client.get_orders([order["orderId"]])
+        lines = client.get_order_lines([line["orderLineItemId"]])
+        self.assertEqual(tuple(lines), orders[0].lines)
+        self.assertEqual(json.loads(send.requests[1].data)["variables"]["input"], {"orderIds": [order["orderId"]]})
+        self.assertEqual(json.loads(send.requests[2].data)["variables"]["input"], {"lineItemIds": [line["orderLineItemId"]]})
+
+    def test_by_id_partial_failure_cannot_be_used_as_success(self) -> None:
+        order = _first_order(_first_page())
+        for result_type in ("OrdersByIdsPartialFailure", "OrdersByIdsSuccess"):
+            with self.subTest(result_type=result_type):
+                client, _send = self._client({"data": {"ordersByIds": {"__typename": result_type, "orders": [order]}}})
+                with self.assertRaises(EbayBuyerResponseError):
+                    client.get_orders([order["orderId"], "missing-order"])
+
+    def test_refresh_with_narrower_scope_fails_before_reading_an_empty_window(self) -> None:
+        send = FakeSend([answer(200, {"access_token": "buyer-access-fixture", "scope": BUYER_SCOPES[0]})])
+        client = EbayBuyerClient(EbayCredentials(PRODUCTION, "buyer-app-fixture", "buyer-secret-fixture", "buyer-refresh"), send)
+        with self.assertRaisesRegex(EbayConnectionError, "required OAuth scopes"):
+            client.get_purchases(WINDOW_START, WINDOW_END)
+        self.assertEqual(len(send.requests), 1)
+
+    def test_production_lane_gate_is_checked_before_network(self) -> None:
+        client, send = self._client(_first_page())
+        with patch.dict(os.environ, {"PLATFORM_INSTANCE": "preview"}), self.assertRaises(EbayConnectionError):
+            client.get_purchases(WINDOW_START, WINDOW_END)
+        self.assertEqual(send.requests, [])

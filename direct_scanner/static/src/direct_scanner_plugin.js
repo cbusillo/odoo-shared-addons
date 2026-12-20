@@ -14,7 +14,6 @@ import { services } from "@web/core/services";
 import { UIPlugin } from "@web/core/ui/ui_plugin";
 import { session } from "@web/session";
 import { ActionPlugin } from "@web/webclient/actions/action_plugin";
-import { ScanFeedback } from "./scan_feedback";
 import {
     BARCODE_SCANNER_PAGE,
     REFUSED,
@@ -38,6 +37,8 @@ const REFUSAL_MESSAGES = {
     [REFUSED.unreadable]: _t("Odoo couldn't read that scan. Scan again."),
 };
 export const NOTHING_CHANGED = Symbol("nothing changed");
+
+/** @typedef {string | boolean | typeof NOTHING_CHANGED | void} ScanResult */
 const IGNORED_IN_BACKGROUND = _t("Ignored, because another window was in front.");
 
 export function canUseDirectScanner() {
@@ -126,7 +127,9 @@ export class DirectScannerPlugin extends Plugin {
     /** @private */
     testScan = null;
     /** @private */
-    feedback = new ScanFeedback();
+    ignoredScans = 0;
+    /** @private */
+    closeIgnoredWarning = null;
 
     setup() {
         if (!canUseDirectScanner()) {
@@ -135,7 +138,7 @@ export class DirectScannerPlugin extends Plugin {
         useListener(navigator.hid, "connect", ({ device }) => this.open(device));
         useListener(navigator.hid, "disconnect", ({ device }) => this.onDisconnect(device));
         useListener(window, "blur", () => this.onBlur());
-        useListener(window, "focus", () => this.reopenClosed());
+        useListener(window, "focus", () => this.onFocus());
         onWillDestroy(() => {
             for (const connection of this.connections.values()) {
                 connection.stop();
@@ -280,8 +283,36 @@ export class DirectScannerPlugin extends Plugin {
     }
 
     /** @private */
+    onFocus() {
+        if (!this.closeIgnoredWarning) {
+            this.showIgnoredScans();
+        }
+        return this.reopenClosed();
+    }
+
+    /** @private */
+    showIgnoredScans() {
+        const count = this.ignoredScans;
+        if (!count) {
+            return;
+        }
+        this.closeIgnoredWarning?.();
+        this.closeIgnoredWarning = this.notification.add(
+            count === 1
+                ? _t("Odoo ignored 1 scan while this window was out of focus. Scan it again here.")
+                : _t(
+                      "Odoo ignored %s scans while this window was out of focus. Scan them again here.",
+                      count
+                  )
+        );
+    }
+
+    /** @private */
     onBlur() {
         if (!document.hasFocus()) {
+            this.ignoredScans = 0;
+            this.closeIgnoredWarning?.();
+            this.closeIgnoredWarning = null;
             this.interruptScans(REFUSED.background);
         }
     }
@@ -303,39 +334,42 @@ export class DirectScannerPlugin extends Plugin {
 
     /** @private */
     async onReport(connection, data, timeStamp) {
-        const scan = connection.assembler.add(data, this.refusal, timeStamp);
-        const isForTest = ![REFUSED.busy, REFUSED.background].includes(scan?.refused);
-        if (scan && this.testScan && isForTest) {
+        const refusal = this.refusal;
+        const scan = connection.assembler.add(data, refusal, timeStamp);
+        if (!scan) {
+            return;
+        }
+        const isForTest = !refusal && ![REFUSED.busy, REFUSED.background].includes(scan.refused);
+        if (this.testScan && isForTest) {
             this.takeTestScan(connection, scan);
             return;
         }
-        if (scan?.code) {
+        if (scan.code) {
             const destination = this.destination();
             const recent = this.remember(connection, scan.code, _t("Waiting for the scan before it…"));
             await this.whileBusy(() => this.accept(recent, destination), destination.closeQuestion);
             return;
         }
-        if (!scan) {
-            return;
+        const unfocused = refusal === REFUSED.background;
+        const ignored = unfocused || scan.refused === REFUSED.background;
+        const message = unfocused ? IGNORED_IN_BACKGROUND : this.refusalMessage(scan);
+        this.remember(connection, "", message);
+        if (ignored) {
+            this.ignoredScans++;
+            if (!unfocused) {
+                this.showIgnoredScans();
+            }
+        } else {
+            this.notification.add(message);
         }
-        const message = REFUSAL_MESSAGES[scan.refused];
-        const recent = this.remember(connection, "", this.refusalMessage(scan));
-        if (message && document.hasFocus()) {
-            this.notification.add(message, { type: "warning" });
-            this.signal(recent, "error");
-        }
+        this.beepError(connection);
     }
 
-    /**
-     * @private
-     * @param {"good" | "error"} kind
-     */
-    signal(scan, kind) {
-        this.feedback.play(kind);
-        const connection = scan?.connection;
+    /** @private */
+    beepError(connection) {
         const isOpen = connection && this.connections.get(connection.device) === connection;
-        if (kind === "error" && isOpen) {
-            connection.beepError();
+        if (isOpen) {
+            void connection.beepError();
         }
     }
 
@@ -367,10 +401,10 @@ export class DirectScannerPlugin extends Plugin {
         const outcome = scan.code
             ? _t("Test scan: arrived straight to Odoo.")
             : this.refusalMessage(scan);
-        this.signal(
-            this.remember(connection, scan.code || "", outcome),
-            scan.code ? "good" : "error"
-        );
+        this.remember(connection, scan.code || "", outcome);
+        if (!scan.code) {
+            this.beepError(connection);
+        }
         this.testScan.finish({ status: scan.code ? "arrived" : "refused", scan });
     }
 
@@ -432,7 +466,7 @@ export class DirectScannerPlugin extends Plugin {
             await work();
         } catch (error) {
             this.describe(scan, _t("Something went wrong. Scan again."));
-            this.signal(scan, "error");
+            this.beepError(scan?.connection);
             throw error;
         }
     }
@@ -442,12 +476,11 @@ export class DirectScannerPlugin extends Plugin {
         const taken = await this.giveToScreen(code, destination.handlers);
         if (taken === NOTHING_CHANGED) {
             if (!this.hasAnswered) {
-                this.describe(this.currentScan, _t("Nothing changed. Scan again."));
+                this.warn(_t("Nothing changed. Scan again."));
             }
         } else if (taken !== false) {
             if (!this.hasAnswered) {
                 this.describe(this.currentScan, taken || _t("Used on this screen."));
-                this.signal(this.currentScan, "good");
             }
         } else if (!destination.takesScans) {
             this.warn(_t("This window doesn't take scans. Close it, then scan again."));
@@ -497,7 +530,7 @@ export class DirectScannerPlugin extends Plugin {
     warn(message) {
         this.hasAnswered = true;
         this.describe(this.currentScan, message);
-        this.signal(this.currentScan, "error");
+        this.beepError(this.currentScan?.connection);
         this.notification.add(message, { title: this.scanTitle, type: "warning" });
     }
 
@@ -549,14 +582,13 @@ export class DirectScannerPlugin extends Plugin {
         await this.recordingFailure(scan, onChoose);
         if (!this.hasAnswered) {
             this.describe(scan, outcome || _t("Chose %s.", label));
-            this.signal(scan, "good");
         }
     }
 
     /** @private */
     offer(matches) {
         if (!matches.length) {
-            this.warn(_t("Odoo doesn't know this code."));
+            this.warn(_t("Odoo doesn't know this code. Check the label and scan again."));
             return;
         }
         const [first, ...others] = matches;
@@ -584,7 +616,7 @@ services.add(DirectScannerPlugin);
 
 /**
  * @param {() => HTMLElement | null} element
- * @param {(code: string, arrival: any) => Promise<string | boolean | void> | string | boolean | void} onScan
+ * @param {(code: string, arrival: any) => Promise<ScanResult> | ScanResult} onScan
  * @param {{ onlyFocused?: boolean, atArrival?: () => any }} [options]
  */
 export function useDirectScan(element, onScan, { onlyFocused = false, atArrival } = {}) {

@@ -97,9 +97,6 @@ function findBeep(collections, usage) {
     return null;
 }
 
-// Only the error beep is ever sent. A Honeywell base on a Windows PC lost about
-// half of all scans while it answered a good beep after each one, and the
-// scanner already beeps on its own good read.
 /** @returns {Beep | null} */
 export function findErrorBeep(collections) {
     return findBeep(collections, ERROR_BEEP);

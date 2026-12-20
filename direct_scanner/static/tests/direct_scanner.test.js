@@ -21,7 +21,6 @@ import {
 import { Dialog } from "@web/core/dialog/dialog";
 import { ConfirmationDialog } from "@web/core/confirmation_dialog/confirmation_dialog";
 import { WebClient } from "@web/webclient/webclient";
-import { ScanFeedback } from "@direct_scanner/scan_feedback";
 import { NO_SWITCH_OFFER_KEY } from "@direct_scanner/scanner_systray";
 import { FakeScanner, honeywellReply, honeywellReport, useFakeHid } from "./fake_scanner";
 
@@ -56,8 +55,7 @@ async function connectFromPanel() {
     await animationFrame();
 }
 
-async function openOdoo(options) {
-    const scanner = new FakeScanner();
+async function openOdoo({ scanner = new FakeScanner(), ...options } = {}) {
     const browser = useFakeHid({ allowed: [scanner], ...options });
     await mountWithCleanup(WebClient);
     await animationFrame();
@@ -404,17 +402,16 @@ test("two matches become a choice, and no match opens nothing", async () => {
     expect.verifySteps([]);
 });
 
-test("a scan in the background is gone for good, even when it ends back in Odoo", async () => {
+test("a partial scan cut off by focus loss never reaches a screen or lookup", async () => {
     answerWith(SHELF);
     const { focus, scanner } = await openOdoo();
     focus.inOdoo = false;
-    scanner.scan("BACKGROUND");
-    scanner.send(honeywellReport("UNREADABLE", { length: 60 }));
     scanner.send(honeywellReport("HALF", { continued: true }));
     focus.inOdoo = true;
+    window.dispatchEvent(new Event("focus"));
     scanner.send(honeywellReport("TAIL"));
     await animationFrame();
-    expect(".o_notification").toHaveCount(0);
+    expect(".o_notification").toHaveText(/ignored 1 scan.*Scan it again/);
 
     scanner.send(honeywellReport("HALF", { continued: true }));
     focus.inOdoo = false;
@@ -427,6 +424,45 @@ test("a scan in the background is gone for good, even when it ends back in Odoo"
     scanner.scan("1G07C02");
     await animationFrame();
     expect.verifySteps(["1G07C02"]);
+});
+
+test("background scans beep immediately and leave one count on return, without replay", async () => {
+    const { focus, scanner } = await openOdoo({
+        scanner: new FakeScanner({ canBeep: true, replies: true }),
+    });
+    answerWith();
+    await mountWithCleanup(ScanBox);
+    focus.inOdoo = false;
+    window.dispatchEvent(new Event("blur"));
+    scanner.scan("BACKGROUND1");
+    scanner.scan("BACKGROUND2");
+    expect(scanner.sent).toEqual([HONEYWELL_ERROR_BEEP, HONEYWELL_ERROR_BEEP]);
+    await animationFrame();
+    expect(".o_notification").toHaveCount(0);
+    scanner.send(honeywellReport("BACKGROUND3", { continued: true }));
+
+    focus.inOdoo = true;
+    window.dispatchEvent(new Event("focus"));
+    window.dispatchEvent(new Event("focus"));
+    await animationFrame();
+    expect(".o_notification").toHaveCount(1);
+    expect(".o_notification").toHaveText(/ignored 2 scans.*Scan them again here/);
+    scanner.send(honeywellReport("TAIL"));
+    await animationFrame();
+    expect(".o_notification").toHaveCount(1);
+    expect(".o_notification").toHaveText(/ignored 3 scans.*Scan them again here/);
+    expect(".o_notification").not.toHaveText(/BACKGROUND/);
+    expect.verifySteps([]);
+
+    scanner.send(honeywellReport("PA", { continued: true }));
+    await scanAndSettle(scanner, "RT");
+    expect.verifySteps(["screen PART"]);
+    expect(scanner.sent).toEqual([
+        HONEYWELL_ERROR_BEEP,
+        HONEYWELL_ERROR_BEEP,
+        HONEYWELL_ERROR_BEEP,
+    ]);
+    expect(".o_notification").toHaveCount(1);
 });
 
 test("a scan during the last one's lookup waits its turn", async () => {
@@ -549,7 +585,7 @@ test("the last scans keep the order they arrived in while they wait", async () =
     await animationFrame();
     await animationFrame();
     await animationFrame();
-    await contains(BUTTON).click();
+    await openLastScans();
     expect(recentCodes()).toEqual(["SECOND", "FIRST"]);
 });
 
@@ -594,12 +630,12 @@ test("a scan box that does its work and returns nothing counts as used, like CM'
     await animationFrame();
     expect.verifySteps(["counted PART"]);
     expect(".o_notification").toHaveCount(0);
-    await contains(BUTTON).click();
+    await openLastScans();
     expect(recentOutcomes()).toEqual(["Used on this screen."]);
 });
 
-test("a screen that changes nothing shows no Scanned message", async () => {
-    const { scanner } = await openOdoo();
+test("a screen that refuses a scan without its own reason gets one warning and one bad beep", async () => {
+    const { scanner } = await openOdoo({ scanner: new FakeScanner({ canBeep: true }) });
     class IdleScreen extends Component {
         static template = xml`<div t-ref="this.root"/>`;
         root = signal.ref();
@@ -612,9 +648,9 @@ test("a screen that changes nothing shows no Scanned message", async () => {
     scanner.scan("PART");
     await animationFrame();
     await animationFrame();
-    expect(".o_notification").toHaveCount(0);
-    await contains(BUTTON).click();
-    expect(recentOutcomes()).toEqual(["Nothing changed. Scan again."]);
+    expect(".o_notification").toHaveCount(1);
+    expect(".o_notification").toHaveText(/Nothing changed. Scan again/);
+    expect(scanner.sent).toEqual([HONEYWELL_ERROR_BEEP]);
 });
 
 test("a scanner whose connection closed shows disconnected and reopens when Odoo gets focus", async () => {
@@ -744,9 +780,15 @@ test("a closed screen stops taking scans", async () => {
     expect.verifySteps(["PART"]);
 });
 
-const RECENT = `${PANEL} .o_direct_scanner_recent li`;
+const LAST_SCANS = `${PANEL} .o_direct_scanner_recent`;
+const RECENT = `${LAST_SCANS} li`;
 const recentOutcomes = () => queryAllTexts(`${RECENT} .o_direct_scanner_outcome`);
 const recentCodes = () => queryAllTexts(`${RECENT} code`);
+
+async function openLastScans() {
+    await contains(BUTTON).click();
+    await contains(`${LAST_SCANS} summary`).click();
+}
 
 async function scanAndSettle(scanner, code) {
     scanner.scan(code);
@@ -763,22 +805,26 @@ test("the last scans show newest first, with what happened to each", async () =>
     scanner.send(honeywellReport("UNREADABLE", { length: 60 }));
     await animationFrame();
     await contains(BUTTON).click();
+    expect(`${PANEL} .o_direct_scanner_test + .o_direct_scanner_recent:not([open])`).toHaveCount(1);
+    await contains(`${LAST_SCANS} summary`).click();
     expect(recentCodes()).toEqual(["ELSEWHERE", "PART"]);
     expect(recentOutcomes()).toEqual([
         "Odoo couldn't read that scan. Scan again.",
-        "Odoo doesn't know this code.",
+        "Odoo doesn't know this code. Check the label and scan again.",
         "Used on this screen.",
     ]);
     expect.verifySteps(["screen PART", "screen ELSEWHERE"]);
 });
 
-test("the last scans keep only the newest ten", async () => {
+test("the last ten scans stay available to diagnose a disconnected scanner", async () => {
     onRpc("direct.scanner", "find", () => []);
-    const { scanner } = await openOdoo();
+    const { hid, scanner } = await openOdoo();
     for (let number = 1; number <= 11; number++) {
         await scanAndSettle(scanner, `CODE${number}`);
     }
-    await contains(BUTTON).click();
+    hid.notify("disconnect", scanner);
+    await animationFrame();
+    await openLastScans();
     expect(recentCodes()).toEqual(
         [11, 10, 9, 8, 7, 6, 5, 4, 3, 2].map((number) => `CODE${number}`)
     );
@@ -793,7 +839,7 @@ test("an answer chosen later updates its own scan, not the newest one", async ()
     await scanAndSettle(scanner, "BACKGROUND");
     focus.inOdoo = true;
     await contains(".o_notification .btn-primary").click();
-    await contains(BUTTON).click();
+    await openLastScans();
     expect(recentCodes()).toEqual(["1G07C02"]);
     expect(recentOutcomes()).toEqual([
         "Ignored, because another window was in front.",
@@ -809,7 +855,7 @@ test("a lookup that fails is listed as failed, not left checking", async () => {
     });
     const { scanner } = await openOdoo();
     await scanAndSettle(scanner, "1G07C02");
-    await contains(BUTTON).click();
+    await openLastScans();
     expect(recentOutcomes()).toEqual(["Something went wrong. Scan again."]);
     expect.verifyErrors(["Offline"]);
 });
@@ -832,12 +878,31 @@ test("a test scan confirms the scanner sends straight to Odoo, and isn't used an
     await scanAndSettle(scanner, "ANY CODE");
     expect(TEST_RESULT).toHaveText(/ANY CODE arrived straight to Odoo/);
     expect(TEST_RESULT).toHaveClass("text-success");
+    await contains(`${LAST_SCANS} summary`).click();
     expect(recentCodes()).toEqual(["ANY CODE"]);
     expect(recentOutcomes()).toEqual(["Test scan: arrived straight to Odoo."]);
     expect(".o_notification").toHaveCount(0);
     expect.verifySteps([]);
     await scanAndSettle(scanner, "PART");
     expect.verifySteps(["screen PART"]);
+});
+
+test("a truncated report received out of focus does not complete Test scan", async () => {
+    const { focus, scanner } = await openOdoo({ scanner: new FakeScanner({ canBeep: true }) });
+    await startTest();
+    focus.inOdoo = false;
+    window.dispatchEvent(new Event("blur"));
+    const report = honeywellReport("PART");
+    scanner.send(new DataView(report.buffer, 0, report.byteLength - 1));
+    await animationFrame();
+    expect(TEST_RESULT).toHaveText("Scan any barcode now.");
+    expect(scanner.sent).toEqual([HONEYWELL_ERROR_BEEP]);
+
+    focus.inOdoo = true;
+    window.dispatchEvent(new Event("focus"));
+    await animationFrame();
+    expect(".o_notification").toHaveCount(1);
+    expect(".o_notification").toHaveText(/ignored 1 scan.*Scan it again/);
 });
 
 test("a test scan with nothing arriving points to the codes that send straight to Odoo", async () => {
@@ -882,53 +947,52 @@ test("unplugging the scanner ends its test, so the next scan is used as usual", 
 
 const HONEYWELL_ERROR_BEEP = [4, [0x20]];
 
-function hearFeedback() {
-    patchWithCleanup(ScanFeedback.prototype, { play: (kind) => expect.step(`odoo ${kind}`) });
-}
-
-// Found on a Honeywell base on a Windows PC: it lost about half of all scans
-// while it answered a good beep after each one.
-test("a used scan sends the scanner nothing, and a scan Odoo can't use still beeps the error", async () => {
-    hearFeedback();
+test("a good scan sends no host beep, and an unknown scan warns once and sends a bad beep", async () => {
     onRpc("direct.scanner", "find", () => []);
-    const scanner = new FakeScanner({ canBeep: true });
-    useFakeHid({ allowed: [scanner] });
-    await mountWithCleanup(WebClient);
-    await animationFrame();
+    const { scanner } = await openOdoo({ scanner: new FakeScanner({ canBeep: true }) });
     await mountWithCleanup(ScanBox);
     await scanAndSettle(scanner, "PART");
-    expect.verifySteps(["screen PART", "odoo good"]);
+    expect.verifySteps(["screen PART"]);
     expect(scanner.sent).toEqual([]);
     await scanAndSettle(scanner, "ELSEWHERE");
-    expect.verifySteps(["screen ELSEWHERE", "odoo error"]);
+    expect.verifySteps(["screen ELSEWHERE"]);
+    expect(".o_notification").toHaveCount(1);
+    expect(".o_notification").toHaveText(/ELSEWHERE.*doesn't know this code.*scan again/is);
     expect(scanner.sent).toEqual([HONEYWELL_ERROR_BEEP]);
 });
 
-test("an answer chosen later sounds good once it has opened, and sends the scanner nothing", async () => {
-    hearFeedback();
+test("opening a record from a scan sends no host beep", async () => {
     answerWith(SHELF);
     mockService("action", { doAction: () => expect.step("opened") });
-    const scanner = new FakeScanner({ canBeep: true });
-    useFakeHid({ allowed: [scanner] });
-    await mountWithCleanup(WebClient);
-    await animationFrame();
+    const { scanner } = await openOdoo({ scanner: new FakeScanner({ canBeep: true }) });
     await scanAndSettle(scanner, "1G07C02");
     expect.verifySteps(["1G07C02"]);
     expect(scanner.sent).toEqual([]);
     await contains(".o_notification .btn-primary").click();
-    expect.verifySteps(["opened", "odoo good"]);
+    expect.verifySteps(["opened"]);
     expect(scanner.sent).toEqual([]);
 });
 
-test("a scanner that doesn't declare a beep is sent nothing, and Odoo still signals", async () => {
-    hearFeedback();
-    onRpc("direct.scanner", "find", () => []);
+test("a scanner without a beep control still gives one unreadable-scan warning", async () => {
     const { scanner } = await openOdoo();
-    await scanAndSettle(scanner, "UNKNOWN");
     scanner.send(honeywellReport("UNREADABLE", { length: 60 }));
     await animationFrame();
-    expect.verifySteps(["odoo error", "odoo error"]);
+    expect(".o_notification").toHaveCount(1);
+    expect(".o_notification").toHaveText(/couldn't read that scan/);
     expect(scanner.sent).toEqual([]);
+});
+
+test("a command-shaped direct read reaches only the opted-in screen without keyboard events", async () => {
+    const { scanner } = await openOdoo();
+    await mountWithCleanup(ScanBox);
+    const onKeydown = () => expect.step("keydown");
+    window.addEventListener("keydown", onKeydown, true);
+    try {
+        await scanAndSettle(scanner, "OCDSAVE");
+        expect.verifySteps(["screen OCDSAVE"]);
+    } finally {
+        window.removeEventListener("keydown", onKeydown, true);
+    }
 });
 
 async function openRepliesScanner() {
@@ -943,20 +1007,19 @@ async function openRepliesScanner() {
 // Found on a Honeywell base in HID POS mode: its reply to an error beep came
 // back as a scan, was unknown, beeped again and looped.
 test("the scanner's replies to its output switch and to the error beep are not scans", async () => {
-    hearFeedback();
     answerWith();
     const scanner = await openRepliesScanner();
     await scanAndSettle(scanner, "PART");
     await scanAndSettle(scanner, "ELSEWHERE");
     await animationFrame();
     expect(scanner.replyCount).toBe(2);
-    expect.verifySteps(["screen PART", "odoo good", "screen ELSEWHERE", "ELSEWHERE", "odoo error"]);
+    expect.verifySteps(["screen PART", "screen ELSEWHERE", "ELSEWHERE"]);
     expect(scanner.sent).toEqual([HONEYWELL_ERROR_BEEP]);
-    await contains(BUTTON).click();
+    await openLastScans();
     expect(recentCodes()).toEqual(["ELSEWHERE", "PART"]);
 });
 
-test("a reply while a test waits is not the test scan, and the reply to its beep is not used", async () => {
+test("a device reply doesn't complete a test scan", async () => {
     answerWith(SHELF);
     const scanner = await openRepliesScanner();
     await startTest();
@@ -966,12 +1029,12 @@ test("a reply while a test waits is not the test scan, and the reply to its beep
     await scanAndSettle(scanner, "PART");
     await animationFrame();
     expect(TEST_RESULT).toHaveText(/PART arrived straight to Odoo/);
+    await contains(`${LAST_SCANS} summary`).click();
     expect(recentCodes()).toEqual(["PART"]);
     expect.verifySteps([]);
 });
 
 test("a reply to a scanned setup code and a status report are not scans", async () => {
-    hearFeedback();
     answerWith(SHELF);
     const { scanner } = await openOdoo();
     await mountWithCleanup(ScanBox);
@@ -983,63 +1046,7 @@ test("a reply to a scanned setup code and a status report are not scans", async 
     await contains(BUTTON).click();
     expect(recentCodes()).toEqual([]);
     await scanAndSettle(scanner, "PART");
-    expect.verifySteps(["screen PART", "odoo good"]);
-});
-
-test("the screen flashes each result for a moment, restarting for the next one", async () => {
-    patchWithCleanup(ScanFeedback.prototype, { sound: () => {} });
-    const feedback = new ScanFeedback();
-    feedback.play("good");
-    expect(document.body).toHaveClass("o_direct_scanner_flash_good");
-    feedback.play("error");
-    expect(document.body).toHaveClass("o_direct_scanner_flash_error");
-    expect(document.body).not.toHaveClass("o_direct_scanner_flash_good");
-    await advanceTime(400);
-    expect(document.body).not.toHaveClass("o_direct_scanner_flash_error");
-});
-
-class FakeAudio {
-    static played = [];
-    state = "running";
-    currentTime = 0;
-    destination = {};
-
-    createGain() {
-        return { gain: {}, connect: (target) => target };
-    }
-
-    createOscillator() {
-        const oscillator = {
-            frequency: {},
-            connect: (target) => target,
-            start: (at) => FakeAudio.played.push([oscillator.frequency.value, at]),
-            stop: () => {},
-        };
-        return oscillator;
-    }
-
-    resume() {
-        this.state = "running";
-    }
-}
-
-test("a good result is one high beep and an error two low ones, and blocked audio plays nothing late", async () => {
-    FakeAudio.played = [];
-    patchWithCleanup(window, { AudioContext: FakeAudio });
-    patchWithCleanup(ScanFeedback.prototype, { flash: () => {} });
-    const feedback = new ScanFeedback();
-    feedback.play("good");
-    feedback.play("error");
-    expect(FakeAudio.played).toEqual([
-        [1760, 0],
-        [330, 0],
-        [330, 0.2],
-    ]);
-    FakeAudio.played = [];
-    feedback.audio.state = "suspended";
-    feedback.play("error");
-    expect(FakeAudio.played).toEqual([]);
-    expect(feedback.audio.state).toBe("running");
+    expect.verifySteps(["screen PART"]);
 });
 
 const SWITCH_OFFER = ".o_notification:contains(Switch the scanner?)";

@@ -3,8 +3,7 @@
 Sends scans from a USB barcode scanner straight to Odoo through the browser's
 [WebHID](https://developer.mozilla.org/en-US/docs/Web/API/WebHID_API), instead
 of typing them. The scanner has to be in **HID POS** mode, which makers also
-call "USB HID Bar Code Scanner". Nothing is typed into a field, and a scan made
-while another app is in front does nothing.
+call "USB HID Bar Code Scanner". The scanner sends the label without typing it.
 
 It works in Chrome and Edge on a computer, including the installed Odoo app.
 Safari and Firefox on a computer show a short hint instead: use Chrome or Edge
@@ -105,22 +104,20 @@ the screen that was open when it arrived.
    someone chooses. If several records match, Odoo lists them and opens none by
    itself.
 
-The scanner panel lists the last 10 scans in this window, newest first, with
-what happened to each: used on the screen, looked up and opened, unknown, or
-refused and why. The list starts empty when the page reloads.
+A good scan is visible where it took effect, such as in a changed quantity
+or field. The scanner gives its own good-read beep. Odoo uses its standard
+warning when it can't use a scan and asks a supported scanner to give its bad
+beep. If Odoo receives a scan while another window is in front, it drops the
+scan and sends the bad beep immediately. When you return, one warning gives
+the number of ignored scans and asks you to scan them again.
 
-Each result also has a short sound and a colored edge around the screen: one
-high beep and green for a scan that was used or opened, two low beeps and red
-for one that was refused, unknown or failed. A question makes no sound. When
-the scanner declares the USB point-of-sale beep controls (Sound Good Read Beep
-and Sound Error Beep, as the Honeywell Voyager does), Odoo makes the scanner
-beep the same way. Scanners that don't declare them are sent nothing.
+Expand **Last scans** below **Test scan** to see the last 10 results for this
+window, newest first. This diagnostic list starts empty on reload.
 
 When a scan offers records to open, the code and match text appear above a
 vertical list of choices. Cancel dismisses the offer.
 
-A successful scan shows in the screen it changed. A direct scan never reaches
-Odoo's own barcode listener, so a scanned command code can't save or discard a form.
+A direct scan never reaches Odoo's own barcode listener, so a scanned command code can't save or discard a form.
 
 ## Add a product's codes
 
@@ -162,10 +159,11 @@ takes one until a product's view or field asks for it.
 A form or list with one clear place for a code gets its own view. Wrap the view
 it extends with `withDirectScans` and a handler, register the result in the
 `views` registry, and set that name as the view's `js_class`. Return `false`
-when the handler can't use the code. Return a message for the last-scans list. Return
-`NOTHING_CHANGED` (from `@direct_scanner/direct_scanner_plugin`) when it took
-the code but changed nothing, for example because the record moved on.
-Anything else, including nothing, means the scan was used.
+when the handler can't use the code. A success message goes in the **Last
+scans** diagnostic list. Return `NOTHING_CHANGED` (from
+`@direct_scanner/direct_scanner_plugin`) when the handler took the code but
+changed nothing. Odoo asks the worker to scan again unless the handler already
+explained what to do. Anything else, including nothing, means the scan was used.
 
 ```js
 import { withDirectScans } from "@direct_scanner/screen_scans";

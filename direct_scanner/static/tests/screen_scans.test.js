@@ -365,6 +365,7 @@ test("a list made to take scans gets them, and leaves other codes to the lookup"
     await scan("KEYBOARD");
     expect(".o_notification").toHaveCount(0);
     await contains(".o_menu_systray .o_direct_scanner").click();
+    await contains(".o_direct_scanner_recent summary").click();
     expect(".o_direct_scanner_recent").toHaveText(/KEYBOARD in 4 orders of order/);
     await contains(".o_menu_systray .o_direct_scanner").click();
     await scan("1G07C02");

@@ -56,21 +56,3 @@
         padding: map-get($spacers, 2) 0;
     }
 }
-
-@each $kind, $color in (good: $success, error: $danger) {
-    .o_direct_scanner_flash_#{$kind}::after {
-        content: "";
-        position: fixed;
-        inset: 0;
-        z-index: $zindex-tooltip + 1;
-        pointer-events: none;
-        box-shadow: inset 0 0 0 6px $color;
-        animation: o_direct_scanner_flash_#{$kind} 400ms ease-out forwards;
-    }
-
-    @keyframes o_direct_scanner_flash_#{$kind} {
-        to {
-            opacity: 0;
-        }
-    }
-}

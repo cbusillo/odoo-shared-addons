@@ -14,6 +14,7 @@ from odoo.tools import single_email_re
 
 from .authentik_config import (
     AUTHENTIK_CALLBACK_MODE_PARAM,
+    AUTHENTIK_CALLBACK_MODES,
     AUTHENTIK_GROUP_CLAIM_PARAM,
     AUTHENTIK_LOGIN_CLAIMS_PARAM,
     AUTHENTIK_NAME_CLAIMS_PARAM,
@@ -27,6 +28,7 @@ from .authentik_config import (
     DEFAULT_USER_ID_CLAIMS,
     EXISTING_USER_MODE,
     PROVISION_MODE,
+    PROVISION_ONCE_MODE,
 )
 from .id_token import NoRsaSigningKey, authentik_issuer_prefix, is_authentik_authorize_endpoint, verified_id_token_claims
 
@@ -439,18 +441,19 @@ class ResUsers(models.Model):
         portal_groups = self.env["res.groups"]
         exclusive_groups = self.env["res.groups"]
         matching_mappings = self.env["authentik.sso.group.mapping"]
+        mode = None
         if is_authentik_provider:
             mode = self._authentik_callback_mode
             if mode is None:
                 mode = self.env["ir.config_parameter"].sudo().get_str(AUTHENTIK_CALLBACK_MODE_PARAM, PROVISION_MODE)
-            if mode not in (PROVISION_MODE, EXISTING_USER_MODE):
+            if mode not in AUTHENTIK_CALLBACK_MODES:
                 raise AccessDenied()
             _, matching_mappings = self._authentik_group_mappings(normalized_validation)
             portal_groups = self._authentik_portal_groups(matching_mappings)
             exclusive_groups = self._authentik_exclusive_internal_groups(matching_mappings)
             if portal_groups and exclusive_groups:
                 raise AccessDenied()
-            if mode == EXISTING_USER_MODE or portal_groups or exclusive_groups:
+            if mode != PROVISION_MODE or portal_groups or exclusive_groups:
                 if (
                     not provider_record.enabled
                     or json.loads(params["state"]).get("t")
@@ -476,6 +479,11 @@ class ResUsers(models.Model):
             signin_values = {"oauth_access_token": params["access_token"]}
             if is_authentik_provider:
                 signin_values = oauth_user._authentik_signin_values(params["access_token"])
+            if mode == PROVISION_ONCE_MODE:
+                if not (oauth_user._is_portal() if portal_groups else oauth_user._is_internal()):
+                    raise AccessDenied
+                oauth_user.write(signin_values)
+                return oauth_user.login
             if not is_authentik_provider or not self._write_authentik_exclusive_internal_role(
                 oauth_user, matching_mappings, exclusive_groups, signin_values
             ):

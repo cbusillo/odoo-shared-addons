@@ -1,6 +1,6 @@
 import hmac
 import time
-from urllib.error import URLError
+from http.client import HTTPException
 
 from odoo import http
 from odoo.addons.ebay_connector_core.services.buyer_connection import (
@@ -12,7 +12,6 @@ from odoo.addons.ebay_connector_core.services.buyer_connection import (
 )
 from odoo.addons.ebay_connector_core.services.ebay_client import EbayApiError, EbayConnectionError
 from odoo.http import Response, request
-from werkzeug.exceptions import Forbidden
 
 
 class EbayBuyerOAuth(http.Controller):

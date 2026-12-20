@@ -67,13 +67,7 @@ class TestBuyerConsent(HttpCase):
             patch("odoo.addons.ebay_connector_core.services.ebay_client._send_over_https", fake_send),
         ):
             self.assertFalse(settings.ebay_buyer_connected)
-            result = self.make_jsonrpc_request(
-                "/web/dataset/call_kw/res.config.settings/action_connect_ebay_buyer",
-                {"model": "res.config.settings", "method": "action_connect_ebay_buyer", "args": [[settings.id]], "kwargs": {}},
-            )
-            consent_url = urlsplit(result["url"])
-            self.assertEqual(consent_url.netloc, "auth.ebay.com")
-            consent = parse_qs(consent_url.query)
+            consent = self._start_consent(settings.id)
             self.assertEqual(consent["scope"], [" ".join(BUYER_SCOPES)])
             self.assertEqual(consent["redirect_uri"], [BUYER_ENV["EBAY_BUYER_RUNAME"]])
             self.assertEqual(consent["response_type"], ["code"])
@@ -103,3 +97,32 @@ class TestBuyerConsent(HttpCase):
             self.assertEqual(grant, {"client_id": BUYER_ENV["EBAY_BUYER_CLIENT_ID"], "refresh_token": "buyer-refresh-fixture"})
             self.assertIsNotNone(buyer_client(self.env))
             self.assertTrue(self.env["res.config.settings"].create({}).ebay_buyer_connected)
+
+    def test_rejected_exchange_consumes_state_without_storing_or_echoing_the_code(self) -> None:
+        self.authenticate("admin", "admin")
+        settings = self.env["res.config.settings"].create({})
+        fake_send = FakeSend([answer(400, {"error": "invalid_grant", "error_description": "private fixture"})])
+        with (
+            patch.dict(os.environ, BUYER_ENV),
+            patch("odoo.addons.ebay_connector_core.services.ebay_client._send_over_https", fake_send),
+        ):
+            consent = self._start_consent(settings.id)
+            query = urlencode({"state": consent["state"][0], "code": "rejected-fixture-code"})
+            callback_url = f"{BUYER_CALLBACK_PATH}?{query}"
+            rejected = self.url_open(callback_url, allow_redirects=False)
+            self.assertEqual(rejected.status_code, 502)
+            self.assertEqual(rejected.headers["Cache-Control"], "no-store")
+            self.assertNotIn("rejected-fixture-code", rejected.text)
+            self.assertNotIn("private fixture", rejected.text)
+            self.assertFalse(self.env["ir.config_parameter"].sudo().get_str(BUYER_GRANT_PARAMETER))
+            self.assertEqual(self.url_open(callback_url, allow_redirects=False).status_code, 400)
+            self.assertEqual(len(fake_send.requests), 1)
+
+    def _start_consent(self, settings_id: int) -> dict[str, list[str]]:
+        result = self.make_jsonrpc_request(
+            "/web/dataset/call_kw/res.config.settings/action_connect_ebay_buyer",
+            {"model": "res.config.settings", "method": "action_connect_ebay_buyer", "args": [[settings_id]], "kwargs": {}},
+        )
+        consent_url = urlsplit(result["url"])
+        self.assertEqual(consent_url.netloc, "auth.ebay.com")
+        return parse_qs(consent_url.query)

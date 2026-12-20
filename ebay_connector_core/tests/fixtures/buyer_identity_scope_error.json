@@ -1,0 +1,9 @@
+{
+  "data": {"orders": null},
+  "errors": [
+    {
+      "message": "The caller cannot read seller identity",
+      "path": ["orders", "buyerOrders", "orders", 0, "orderLineItems", 0, "seller", "userId"]
+    }
+  ]
+}

@@ -446,10 +446,6 @@ export class DirectScannerPlugin extends Plugin {
             }
         } else if (taken !== false) {
             if (!this.hasAnswered) {
-                this.notification.add(taken || this.scanTitle, {
-                    title: taken && this.scanTitle,
-                    type: "info",
-                });
                 this.describe(this.currentScan, taken || _t("Used on this screen."));
                 this.signal(this.currentScan, "good");
             }

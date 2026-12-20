@@ -448,7 +448,7 @@ test("a scan during the last one's lookup waits its turn", async () => {
     expect.verifySteps(["SECOND"]);
 });
 
-test("ten scans 140 ms apart against a slow screen all count, in order", async () => {
+test("ten scans 140 ms apart all count in order without success notifications", async () => {
     const { scanner } = await openOdoo();
     const counted = [];
     let working = 0;
@@ -480,7 +480,7 @@ test("ten scans 140 ms apart against a slow screen all count, in order", async (
     await animationFrame();
     expect(counted).toEqual(codes);
     expect(mostAtOnce).toBe(1);
-    expect(".o_notification:contains(Scan this one again)").toHaveCount(0);
+    expect(".o_notification").toHaveCount(0);
 });
 
 test("a scan waiting its turn never goes to a screen opened after it arrived", async () => {
@@ -593,7 +593,7 @@ test("a scan box that does its work and returns nothing counts as used, like CM'
     await animationFrame();
     await animationFrame();
     expect.verifySteps(["counted PART"]);
-    expect(".o_notification:contains(Scanned PART)").toHaveCount(1);
+    expect(".o_notification").toHaveCount(0);
     await contains(BUTTON).click();
     expect(recentOutcomes()).toEqual(["Used on this screen."]);
 });
@@ -709,7 +709,7 @@ test("the open screen gets the scan first, and a scan it can't use is looked up"
     await mountWithCleanup(ScanBox);
     scanner.scan("PART");
     await animationFrame();
-    expect(".o_notification").toHaveText(/PART/);
+    expect(".o_notification").toHaveCount(0);
     expect.verifySteps(["screen PART"]);
     scanner.scan("ELSEWHERE");
     await animationFrame();

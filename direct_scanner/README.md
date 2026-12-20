@@ -119,8 +119,8 @@ beep the same way. Scanners that don't declare them are sent nothing.
 When a scan offers records to open, the code and match text appear above a
 vertical list of choices. Cancel dismisses the offer.
 
-Every accepted scan shows its code. A direct scan never reaches Odoo's own
-barcode listener, so a scanned command code can't save or discard a form.
+A successful scan shows in the screen it changed. A direct scan never reaches
+Odoo's own barcode listener, so a scanned command code can't save or discard a form.
 
 ## Add a product's codes
 
@@ -162,11 +162,10 @@ takes one until a product's view or field asks for it.
 A form or list with one clear place for a code gets its own view. Wrap the view
 it extends with `withDirectScans` and a handler, register the result in the
 `views` registry, and set that name as the view's `js_class`. Return `false`
-when the handler can't use the code. Return a message to show it. Return
+when the handler can't use the code. Return a message for the last-scans list. Return
 `NOTHING_CHANGED` (from `@direct_scanner/direct_scanner_plugin`) when it took
-the code but changed nothing, for example because the record moved on; staff
-then see no "Scanned" message. Anything else, including nothing, means the scan
-was used.
+the code but changed nothing, for example because the record moved on.
+Anything else, including nothing, means the scan was used.
 
 ```js
 import { withDirectScans } from "@direct_scanner/screen_scans";

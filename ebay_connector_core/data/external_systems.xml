@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <function model="external.system" name="_ensure_ebay_connector_system"/>
+</odoo>

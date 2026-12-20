@@ -81,6 +81,13 @@ class TestEbayBuyer(TransactionCase):
         with self.assertRaisesRegex(EbayBuyerResponseError, "identity scopes"):
             client.get_purchases(WINDOW_START, WINDOW_END)
 
+    def test_graphql_error_reports_numeric_code_without_echoing_response_text(self) -> None:
+        client, _send = self._client({"errors": [{"message": "private fixture", "extensions": {"code": 1234}}]})
+        with self.assertRaises(EbayBuyerResponseError) as caught:
+            client.get_purchases(WINDOW_START, WINDOW_END)
+        self.assertIn("1234", str(caught.exception))
+        self.assertNotIn("private fixture", str(caught.exception))
+
     def test_missing_cursor_cannot_turn_partial_page_into_success(self) -> None:
         partial = _first_page()
         del partial["data"]["orders"]["buyerOrders"]["pagination"]["nextCursor"]

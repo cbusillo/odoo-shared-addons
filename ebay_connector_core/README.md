@@ -10,8 +10,9 @@ Configure `EBAY_BUYER_CLIENT_ID`, `EBAY_BUYER_CLIENT_SECRET`, and
 `EBAY_BUYER_RUNAME` for the production buyer purpose. The production OAuth
 RuName's accepted URL is the database's HTTPS URL followed by
 `/ebay/buyer/oauth/callback`. The same path can handle a declined authorization.
-Configure proxy and application access logging to omit the callback query
-string, which contains the short-lived authorization code. The refresh token
+Before live consent, verify the proxy and Odoo access logs omit the callback
+query string, which contains the short-lived authorization code. Odoo logs
+the query string at its default HTTP access log level. The refresh token
 is stored in the database under the buyer purpose and removed on
 neutralization. Protect database backups as credentials.
 

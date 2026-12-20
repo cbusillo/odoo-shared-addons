@@ -16,11 +16,11 @@ from werkzeug.exceptions import Forbidden
 
 
 class EbayBuyerOAuth(http.Controller):
-    @http.route(BUYER_CALLBACK_PATH, type="http", auth="user", methods=["GET"])
+    @http.route(BUYER_CALLBACK_PATH, type="http", auth="public", methods=["GET"])
     def buyer_callback(self, state: str = "", code: str = "", error: str = "", **_kwargs: str) -> Response:
         env = request.env
         if not env.user.has_group("base.group_system"):
-            raise Forbidden()
+            return _result(env._("Return to the Odoo Settings session that started the eBay authorization."), 403)
         consent = buyer_consent(env)
         pending = request.session.get(BUYER_CONSENT_SESSION)
         if (
@@ -41,7 +41,7 @@ class EbayBuyerOAuth(http.Controller):
             return _result(env._("eBay buyer authorization was declined or incomplete. Start again in Settings."), 400)
         try:
             refresh_token = consent.exchange(code)
-        except (EbayApiError, EbayConnectionError, URLError, TimeoutError):
+        except (EbayApiError, EbayConnectionError, OSError, HTTPException):
             return _result(env._("eBay could not authorize the buyer account. Check the buyer scopes and retry from Settings."), 502)
         save_buyer_grant(env, consent, refresh_token)
         response = request.redirect("/odoo/settings")

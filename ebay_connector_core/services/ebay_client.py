@@ -111,7 +111,23 @@ class EbayApiError(Exception):
 
 
 class EbayOAuthClient:
+    _credential_keys: ClassVar[EbayCredentialKeys | None] = None
     _scopes: ClassVar[tuple[str, ...]]
+
+    @classmethod
+    def from_environment(cls, *, send: Send | None = None) -> Self | None:
+        keys = cls._credential_keys
+        if keys is None:
+            return None
+        credentials = EbayCredentials(
+            environment=os.environ.get(keys.environment, "").strip(),
+            client_id=os.environ.get(keys.client_id, "").strip(),
+            client_secret=os.environ.get(keys.client_secret, "").strip(),
+            refresh_token=os.environ.get(keys.refresh_token, "").strip(),
+        )
+        if not _connection_permitted(credentials):
+            return None
+        return cls(credentials, send=send)
 
     def __init__(self, credentials: EbayCredentials, send: Send | None = None) -> None:
         if not _connection_permitted(credentials):
@@ -160,19 +176,6 @@ class EbayOAuthClient:
 class EbayReadClient(EbayOAuthClient):
     _credential_keys = SELLER_CREDENTIAL_KEYS
     _scopes = SELLER_SCOPES
-
-    @classmethod
-    def from_environment(cls, *, send: Send | None = None) -> Self | None:
-        keys = cls._credential_keys
-        credentials = EbayCredentials(
-            environment=os.environ.get(keys.environment, "").strip(),
-            client_id=os.environ.get(keys.client_id, "").strip(),
-            client_secret=os.environ.get(keys.client_secret, "").strip(),
-            refresh_token=os.environ.get(keys.refresh_token, "").strip(),
-        )
-        if not _connection_permitted(credentials):
-            return None
-        return cls(credentials, send=send)
 
     def iter_transactions(self, booked_from: datetime, booked_to: datetime) -> Iterator[dict[str, Any]]:
         date_filter = f"transactionDate:[{_ebay_timestamp(booked_from)}..{_ebay_timestamp(booked_to)}]"

@@ -215,8 +215,29 @@ class EbayBuyerClient(EbayOAuthClient):
         )
         payload = self._request_json(request, GRAPHQL_PATH, exact_amounts=True)
         if "errors" in payload and payload["errors"] != []:
-            raise EbayBuyerResponseError("eBay rejected the buyer query. Check the buyer order and seller identity scopes.")
+            raise _graphql_error(payload["errors"])
         return _object(payload.get("data"))
+
+
+def _graphql_error(errors: object) -> EbayBuyerResponseError:
+    codes: set[int] = set()
+    seller_identity_failed = False
+    for error in errors if isinstance(errors, list) else []:
+        if not isinstance(error, dict):
+            continue
+        extensions = error.get("extensions")
+        code = extensions.get("code") if isinstance(extensions, dict) else None
+        if type(code) is int and 0 < code < 10**19:
+            codes.add(code)
+        path = error.get("path")
+        if isinstance(path, list) and path[-2:] in (["seller", "userId"], ["seller", "username"]):
+            seller_identity_failed = True
+    message = "eBay returned GraphQL errors for the buyer query"
+    if codes:
+        message += f" (codes {', '.join(map(str, sorted(codes)))})"
+    if seller_identity_failed:
+        message += ". Check the buyer order and seller identity scopes."
+    return EbayBuyerResponseError(message)
 
 
 def _utc_timestamp(moment: datetime) -> str:

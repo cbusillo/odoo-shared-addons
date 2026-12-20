@@ -19,6 +19,10 @@ BUYER_ENV = {
 
 class TestBuyerConnection(TransactionCase):
     def test_seller_environment_cannot_supply_buyer_connection(self) -> None:
+        self.env["ir.config_parameter"].sudo().set_str(
+            BUYER_GRANT_PARAMETER,
+            json.dumps({"client_id": "seller-app-fixture", "refresh_token": "buyer-refresh-fixture"}),
+        )
         with patch.dict(
             os.environ,
             {
@@ -27,6 +31,7 @@ class TestBuyerConnection(TransactionCase):
                 "EBAY_CLIENT_ID": "seller-app-fixture",
                 "EBAY_CLIENT_SECRET": "seller-secret-fixture",
                 "EBAY_REFRESH_TOKEN": "seller-refresh-fixture",
+                "EBAY_BUYER_RUNAME": BUYER_ENV["EBAY_BUYER_RUNAME"],
             },
             clear=True,
         ):
@@ -46,6 +51,12 @@ class TestBuyerConnection(TransactionCase):
 
 @tagged("post_install", "-at_install")
 class TestBuyerConsent(HttpCase):
+    def test_callback_without_settings_session_does_not_forward_code_to_login(self) -> None:
+        response = self.url_open(f"{BUYER_CALLBACK_PATH}?code=fixture-code", allow_redirects=False)
+        self.assertEqual(response.status_code, 403)
+        self.assertNotIn("Location", response.headers)
+        self.assertNotIn("fixture-code", response.text)
+
     def test_callback_binds_state_and_saves_only_the_buyer_grant(self) -> None:
         self.authenticate("admin", "admin")
         settings = self.env["res.config.settings"].create({})

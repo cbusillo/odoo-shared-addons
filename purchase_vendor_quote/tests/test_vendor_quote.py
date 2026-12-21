@@ -194,11 +194,17 @@ class TestVendorQuote(HttpCase):
 
     def test_refuses_quote_after_requested_parts_change(self) -> None:
         with patch.object(type(self.order), "_vendor_quote_enabled", return_value=True):
+            for values in ({"product_qty": 7}, {"name": "Revised sample quote adapter"}):
+                with self.subTest(values=values):
+                    form = self._form()
+                    self.line.write(values)
+                    price = self.line.price_unit
+                    self.assertEqual(self._submit({**form, f"price-{self.line.id}": "90"}), 409)
+                    self.assertEqual(self.line.price_unit, price)
             form = self._form()
-            self.line.product_qty = 7
-            price = self.line.price_unit
-            self.assertEqual(self._submit({**form, f"price-{self.line.id}": "90"}), 409)
-            self.assertEqual(self.line.price_unit, price)
+            form[f"price-{self.blank.id}"] = "19.50"
+            self.blank.unlink()
+            self.assertEqual(self._submit(form), 409)
             self.assertEqual(self._submit({**self._form(), f"price-{self.line.id}": "90"}), 303)
 
     def test_prior_token_is_refused_after_vendor_changes(self) -> None:

@@ -44,13 +44,13 @@ class PurchaseVendorQuotePortal(CustomerPortal):
         lines = order._vendor_quote_lines()
         if lines != lines.try_lock_for_update():
             raise Conflict(request.env._("These parts are being updated. Reload the page."))
+        if form.get("quote_parts") != order._vendor_quote_parts(lines):
+            raise Conflict(request.env._("The parts or currency have changed. Reload the page before quoting."))
         allowed_fields = {"access_token", "csrf_token", "quote_parts"} | {
             f"{field}-{line.id}" for line in lines for field in ("price", "date", "note")
         }
         if set(form) - allowed_fields or any(len(values) != 1 for _, values in form.lists()):
             raise BadRequest(request.env._("This submission does not match the request for quotation. Reload the page."))
-        if form.get("quote_parts") != order._vendor_quote_parts(lines):
-            raise Conflict(request.env._("The parts or currency have changed. Reload the page before quoting."))
 
         try:
             order._apply_vendor_quote(lines, form.to_dict())

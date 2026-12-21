@@ -30,7 +30,7 @@ class PurchaseOrder(models.Model):
         return str(
             (
                 self.currency_id.id,
-                [(line.id, line.product_id.id, line.uom_id.id, line.product_qty) for line in lines],
+                [(line.id, line.name, line.product_id.id, line.uom_id.id, line.product_qty) for line in lines],
             )
         )
 

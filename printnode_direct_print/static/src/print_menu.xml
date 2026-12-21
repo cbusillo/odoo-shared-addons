@@ -10,7 +10,7 @@
             <DropdownItem tag="'button'"
                           class="'o_printnode_download_pdf flex-shrink-0 w-auto px-2'"
                           attrs="this.downloadAttrs" onSelected="this.props.onDownload">
-                <i class="fa fa-download" aria-hidden="true"/>
+                <i class="oi" data-icon="download" aria-hidden="true"/>
             </DropdownItem>
         </div>
         <DropdownItem t-else="" class="this.props.item.class" attrs="this.printAttrs"

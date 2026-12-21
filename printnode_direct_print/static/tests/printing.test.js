@@ -1,4 +1,4 @@
-import { expect, press, queryOne, test } from "@odoo/hoot";
+import { animationFrame, expect, press, queryOne, test } from "@odoo/hoot";
 import { download } from "@web/core/network/download";
 import { routeReport } from "@printnode_direct_print/printing";
 import {
@@ -159,10 +159,15 @@ for (const menu of ["form", "single report", "list"]) {
             await contains(downloadButton).click();
         }
         await expect.waitForSteps(["download"]);
+        await animationFrame();
+        if (isList) {
+            await contains("thead .o_list_record_selector input:not(:checked)").click();
+        }
         expect(".o-dropdown--menu").toHaveCount(0);
         await openPrintMenu();
         await contains(".o-dropdown-item:contains(Direct report)").click();
         await expect.waitForSteps(["print"]);
+        await animationFrame();
         expect(".o-dropdown--menu").toHaveCount(0);
     });
 }

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <template id="portal_my_purchase_order" inherit_id="purchase.portal_my_purchase_order">
+        <xpath expr="//h2[@data-id='total_amount']" position="attributes">
+            <attribute name="t-if" add="order.state == 'purchase'" separator="and"/>
+        </xpath>
+        <xpath expr="//div[@id='portal_connect_software_modal']" position="attributes">
+            <attribute name="t-if" add="order._get_edi_builders()" separator="and"/>
+        </xpath>
+    </template>
+</odoo>

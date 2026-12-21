@@ -65,6 +65,11 @@ class PrintMenuRow extends Component {
     }
 
     get downloadAttrs() {
+        return {
+            type: "button",
+            "aria-label": _t("Download %s as PDF", this.props.item.description),
+            "data-tooltip": _t("Download PDF"),
+        };
     }
 }
 

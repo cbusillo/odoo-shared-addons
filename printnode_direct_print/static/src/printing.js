@@ -56,6 +56,7 @@ class PrintMenuRow extends Component {
         item: t.object(),
         onPrint: t.function(),
         onDownload: t.function(),
+        itemClass: t.string().optional(),
         ariaLabel: t.string().optional(),
         printIcon: t.boolean().optional(),
     });

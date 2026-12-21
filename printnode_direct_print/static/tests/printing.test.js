@@ -147,6 +147,8 @@ for (const menu of ["form", "single report", "list"]) {
         await openPrintMenu();
         const downloadButton = "button.o_printnode_download_pdf[aria-label][data-tooltip]";
         expect(downloadButton).toHaveCount(1);
+        const accessibleName = queryOne(downloadButton).getAttribute("aria-label");
+        expect(accessibleName.includes(reports[0].name)).toBe(true);
         if (menu !== "single report") {
             expect(".o-dropdown-item:contains(Ordinary report)").toHaveCount(1);
         }
@@ -161,7 +163,7 @@ for (const menu of ["form", "single report", "list"]) {
         await expect.waitForSteps(["download"]);
         await animationFrame();
         if (isList) {
-            await contains("thead .o_list_record_selector input:not(:checked)").click();
+            await contains("thead .o_list_record_selector input").check();
         }
         expect(".o-dropdown--menu").toHaveCount(0);
         await openPrintMenu();

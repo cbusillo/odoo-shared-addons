@@ -1,4 +1,5 @@
 from collections.abc import Mapping
+from typing import Literal
 
 from markupsafe import Markup
 from odoo import fields, models
@@ -24,7 +25,7 @@ class PurchaseOrder(models.Model):
         self.ensure_one()
         return self.order_line.filtered(lambda line: not line.display_type and not line.is_downpayment and line.product_qty > 0)
 
-    def write(self, vals: "odoo.values.purchase_order") -> bool:
+    def write(self, vals: "odoo.values.purchase_order") -> Literal[True]:
         if "partner_id" not in vals:
             return super().write(vals)
         changed_vendor = self.filtered(lambda order: order.partner_id.id != vals["partner_id"] and order._vendor_quote_enabled())
@@ -41,9 +42,10 @@ class PurchaseOrder(models.Model):
         entries = []
         for line, proposal in proposals:
             entries.append(order._vendor_quote_history_entry(line.with_env(order.env), proposal))
-            if proposal.price is None:
+            price = proposal.price
+            if price is None:
                 continue
-            line._write_vendor_price(proposal.price)
+            line._write_vendor_price(price)
             if proposal.delivery_date:
                 line._update_date_planned(line._convert_to_middle_of_day(proposal.delivery_date))
 
@@ -68,8 +70,9 @@ class PurchaseOrder(models.Model):
             difference = abs(proposal.price - line.price_unit)
             if difference and difference >= abs(line.price_unit) * BIG_PRICE_CHANGE_FRACTION:
                 change = self.env._("%(change)s (big change)", change=change)
-        if proposal.delivery_date:
-            change = self.env._("%(change)s. Proposed delivery: %(date)s.", change=change, date=proposal.delivery_date.isoformat())
+        delivery_date = proposal.delivery_date
+        if delivery_date is not None:
+            change = self.env._("%(change)s. Proposed delivery: %(date)s.", change=change, date=delivery_date.isoformat())
         if proposal.note:
             change = self.env._("%(change)s Vendor note: %(note)s", change=change, note=proposal.note)
         return Markup("<li><strong>%s</strong> — %s</li>") % (line.name, change)

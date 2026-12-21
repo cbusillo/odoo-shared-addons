@@ -24,10 +24,11 @@ class PurchaseVendorQuotePortal(CustomerPortal):
             )
         return values
 
+    # noinspection PyArgumentList
     @http.route("/my/purchase/<int:order_id>/quote", type="http", auth="public", website=True, methods=["POST"])
     def submit_vendor_quote(self, order_id: int, **_kwargs: Any) -> http.Response:
         form = request.httprequest.form
-        access_token = form.get("access_token")
+        access_token = form.get("access_token") or ""
         try:
             order = self._document_check_access("purchase.order", order_id, access_token=access_token)
         except (AccessError, MissingError) as error:
@@ -51,4 +52,4 @@ class PurchaseVendorQuotePortal(CustomerPortal):
             order._apply_vendor_quote(lines, form.to_dict())
         except ValidationError as error:
             raise BadRequest(error.args[0]) from error
-        return request.redirect(order.get_portal_url(query_string="&vendor_quote_submitted=1"), code=303)
+        return request.redirect(order.get_portal_url(query_string="&vendor_quote_submitted=1"))

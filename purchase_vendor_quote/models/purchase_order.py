@@ -37,10 +37,10 @@ class PurchaseOrder(models.Model):
         self.ensure_one()
         proposals = [(line, line._parse_vendor_quote(form)) for line in lines]
         buyer = self._vendor_quote_buyer()
-        self = self.with_context(lang=buyer.lang)
+        order = self.with_context(lang=buyer.lang)
         entries = []
         for line, proposal in proposals:
-            entries.append(self._vendor_quote_history_entry(line, proposal))
+            entries.append(order._vendor_quote_history_entry(line.with_env(order.env), proposal))
             if proposal.price is None:
                 continue
             line._write_vendor_price(proposal.price)
@@ -48,11 +48,11 @@ class PurchaseOrder(models.Model):
                 line._update_date_planned(line._convert_to_middle_of_day(proposal.delivery_date))
 
         body = Markup("<p>%s</p><ul>%s</ul>") % (
-            self.env._("Quote submitted through the RFQ link for %(vendor)s.", vendor=self.partner_id.display_name),
+            order.env._("Quote submitted through the RFQ link for %(vendor)s.", vendor=order.partner_id.display_name),
             Markup().join(entries),
         )
-        self.message_post(body=body, subtype_xmlid="mail.mt_note", notify_skip_followers=True)
-        self._schedule_vendor_quote_review(buyer)
+        order.message_post(body=body, subtype_xmlid="mail.mt_note", notify_skip_followers=True)
+        order._schedule_vendor_quote_review(buyer)
 
     def _vendor_quote_history_entry(self, line: "odoo.model.purchase_order_line", proposal: VendorPrice) -> Markup:
         if proposal.price is None:

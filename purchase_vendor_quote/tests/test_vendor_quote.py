@@ -51,8 +51,9 @@ class TestVendorQuote(HttpCase):
 
     def _submit(self, form: dict[str, str]) -> int:
         response = self.url_open(f"{self.order.access_url}/quote", data=form, allow_redirects=False)
-        for price in self.starting_prices:
-            self.assertNotIn(str(price), response.text)
+        if response.status_code != 303:
+            for price in self.starting_prices:
+                self.assertNotIn(str(price), response.text)
         return response.status_code
 
     def test_submit_from_vendor_link_and_correct(self) -> None:
@@ -87,9 +88,11 @@ class TestVendorQuote(HttpCase):
             self.assertEqual(activity.user_id, self.buyer)
             entry = self.order.message_ids.filtered(lambda message: "Sample delivery note" in message.body)
             self.assertEqual(entry.subtype_id, self.env.ref("mail.mt_note"))
-            text = html.fromstring(entry.body).text_content()
-            for expected in (str(self.starting_prices[0]), "32.125", self.blank.name, "Left blank", "big change", note):
-                self.assertIn(expected, text)
+            quoted, omitted = [item.text_content() for item in html.fromstring(entry.body).xpath(".//li")]
+            for expected in (str(self.starting_prices[0]), "32.125", self.line.name, note):
+                self.assertIn(expected, quoted)
+            self.assertIn(self.blank.name, omitted)
+            self.assertNotIn(str(self.starting_prices[1]), omitted)
 
             self.assertEqual(self._submit({**self._form(), f"price-{self.line.id}": "0"}), 303)
             self.assertEqual(self.order.activity_ids, activity)

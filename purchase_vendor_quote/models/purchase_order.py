@@ -1,10 +1,12 @@
 from collections.abc import Mapping
+from hashlib import sha256
+from json import dumps
 from typing import Literal
 
 from markupsafe import Markup
 from odoo import fields, models
 
-from .purchase_order_line import VendorPrice
+from .purchase_order_line import QuoteValues, VendorPrice
 
 QUOTE_ACTIVITY = "purchase_vendor_quote.mail_activity_type_vendor_quote"
 BIG_PRICE_CHANGE_FRACTION = 0.20
@@ -25,14 +27,24 @@ class PurchaseOrder(models.Model):
         self.ensure_one()
         return self.order_line.filtered(lambda line: not line.display_type and not line.is_downpayment and line.product_qty > 0)
 
-    def _vendor_quote_parts(self, lines: "odoo.model.purchase_order_line") -> str:
+    def _vendor_quote_link_key(self) -> str:
         self.ensure_one()
-        return str(
+        return sha256(self.access_token.encode()).hexdigest()
+
+    def _vendor_quote_previous(self, lines: "odoo.model.purchase_order_line") -> dict[int, QuoteValues]:
+        link_key = self._vendor_quote_link_key()
+        return {line.id: line._vendor_quote_previous(link_key) for line in lines}
+
+    def _vendor_quote_parts(self, lines: "odoo.model.purchase_order_line", previous: Mapping[int, QuoteValues]) -> str:
+        self.ensure_one()
+        terms = dumps(
             (
                 self.currency_id.id,
-                [(line.id, line.name, line.product_id.id, line.uom_id.id, line.product_qty) for line in lines],
-            )
+                [(line.id, line.name, line.product_id.id, line.uom_id.id, line.product_qty, previous[line.id]) for line in lines],
+            ),
+            sort_keys=True,
         )
+        return sha256(terms.encode()).hexdigest()
 
     def write(self, vals: "odoo.values.purchase_order") -> Literal[True]:
         if "partner_id" not in vals:
@@ -43,20 +55,20 @@ class PurchaseOrder(models.Model):
         super(PurchaseOrder, changed_vendor).write(dict(vals, access_token=False))
         return super(PurchaseOrder, self - changed_vendor).write(vals)
 
-    def _apply_vendor_quote(self, lines: "odoo.model.purchase_order_line", form: Mapping[str, str]) -> None:
+    def _apply_vendor_quote(
+        self, lines: "odoo.model.purchase_order_line", form: Mapping[str, str], previous: Mapping[int, QuoteValues]
+    ) -> None:
         self.ensure_one()
         proposals = [(line, line._parse_vendor_quote(form)) for line in lines]
         buyer = self._vendor_quote_buyer()
         order = self.with_context(lang=buyer.lang)
+        link_key = self._vendor_quote_link_key()
         entries = []
         for line, proposal in proposals:
-            entries.append(order._vendor_quote_history_entry(line.with_env(order.env), proposal))
-            price = proposal.price
-            if price is None:
-                continue
-            line._write_vendor_price(price)
-            if proposal.delivery_date:
-                line._update_date_planned(line._convert_to_middle_of_day(proposal.delivery_date))
+            last_quote = previous[line.id]
+            entries.append(order._vendor_quote_history_entry(line.with_env(order.env), proposal, last_quote))
+            if any(f"{field}-{line.id}" in form for field in ("price", "date", "note")):
+                line._save_vendor_quote(proposal, last_quote, link_key)
 
         body = Markup("<p>%s</p><ul>%s</ul>") % (
             order.env._("Quote submitted through the RFQ link for %(vendor)s.", vendor=order.partner_id.display_name),
@@ -65,9 +77,13 @@ class PurchaseOrder(models.Model):
         order.message_post(body=body, subtype_xmlid="mail.mt_note", notify_skip_followers=True)
         order._schedule_vendor_quote_review(buyer)
 
-    def _vendor_quote_history_entry(self, line: "odoo.model.purchase_order_line", proposal: VendorPrice) -> Markup:
+    def _vendor_quote_history_entry(
+        self, line: "odoo.model.purchase_order_line", proposal: VendorPrice, previous: QuoteValues
+    ) -> Markup:
         if proposal.price is None:
             change = self.env._("Left blank. Part unchanged.")
+        elif proposal.price == previous.get("price"):
+            change = self.env._("Vendor resubmitted the same unit price.")
         else:
             change = self.env._(
                 "%(before)s → %(after)s %(currency)s per %(unit)s",

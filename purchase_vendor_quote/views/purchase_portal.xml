@@ -10,23 +10,26 @@
         <xpath expr="//table[@id='purchase_order_table']/tbody/t/tr" position="after">
             <tr t-if="vendor_quote_line_ids and line.id in vendor_quote_line_ids">
                 <td colspan="2" class="pb-3">
+                    <t t-set="submitted_quote" t-value="vendor_quote_previous[line.id]"/>
                     <div class="row g-2">
                         <div class="col-12 col-sm-6 col-lg-3">
                             <label class="form-label" t-att-for="'price-%s' % line.id">
                                 Unit price per <t t-out="line.uom_id.display_name"/>
                             </label>
                             <input type="number" min="0" step="any" inputmode="decimal" form="vendor_quote_form"
-                                   class="form-control" t-att-id="'price-%s' % line.id" t-att-name="'price-%s' % line.id"/>
+                                   class="form-control" t-att-id="'price-%s' % line.id" t-att-name="'price-%s' % line.id"
+                                   t-att-value="submitted_quote.get('price')"/>
                         </div>
                         <div class="col-12 col-sm-6 col-lg-4">
                             <label class="form-label" t-att-for="'date-%s' % line.id">Delivery date (optional)</label>
                             <input type="date" form="vendor_quote_form" class="form-control"
-                                   t-att-id="'date-%s' % line.id" t-att-name="'date-%s' % line.id"/>
+                                   t-att-id="'date-%s' % line.id" t-att-name="'date-%s' % line.id"
+                                   t-att-value="submitted_quote.get('delivery_date')"/>
                         </div>
                         <div class="col-12 col-lg-5">
                             <label class="form-label" t-att-for="'note-%s' % line.id">Note (optional)</label>
                             <textarea rows="1" maxlength="1000" form="vendor_quote_form" class="form-control"
-                                      t-att-id="'note-%s' % line.id" t-att-name="'note-%s' % line.id"/>
+                                      t-att-id="'note-%s' % line.id" t-att-name="'note-%s' % line.id"><t t-out="submitted_quote.get('note')"/></textarea>
                         </div>
                     </div>
                 </td>

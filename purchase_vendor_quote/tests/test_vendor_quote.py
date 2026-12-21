@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime
 from unittest.mock import patch
 
 from lxml import html
@@ -44,9 +44,6 @@ class TestVendorQuote(HttpCase):
             field.name: field.value for field in controls.xpath("//form[@id='vendor_quote_form']/input[@type='hidden']")
         }
         self.assertEqual(hidden_values["access_token"], self.token)
-        for line in self.order.order_line:
-            price = controls.get_element_by_id(f"price-{line.id}")
-            self.assertFalse(price.value)
         return hidden_values
 
     def _submit(self, form: dict[str, str]) -> int:
@@ -98,6 +95,36 @@ class TestVendorQuote(HttpCase):
             self.assertEqual(self.order.activity_ids, activity)
             self.assertEqual(self.line.price_unit, 0)
             self.assertNotIn("Sample delivery note", self.url_open(self.quote_url).text)
+
+    def test_form_shows_vendor_values_after_a_buyer_edits_the_quoted_line(self) -> None:
+        with patch.object(type(self.order), "_vendor_quote_enabled", return_value=True):
+            quote = self.url_open(self.quote_url)
+            self.assertNotIn(str(self.starting_prices[0]), quote.text)
+            self.assertFalse(html.fromstring(quote.content).get_element_by_id(f"price-{self.line.id}").value)
+            note = "Use <the original carton> & keep the label"
+            submitted_date = "2027-01-12"
+            vendor_price = "32.125"
+            fields = {
+                f"price-{self.line.id}": vendor_price,
+                f"date-{self.line.id}": submitted_date,
+                f"note-{self.line.id}": note,
+            }
+            self.assertEqual(self._submit({**self._form(), **fields}), 303)
+            buyer_price = 83.637
+            buyer_date = datetime(2027, 2, 9, 12)
+            self.line.write({"price_unit": buyer_price, "date_planned": buyer_date})
+            quote = self.url_open(self.quote_url)
+            controls = html.fromstring(quote.content)
+            self.assertEqual(controls.get_element_by_id(f"price-{self.line.id}").value, vendor_price)
+            self.assertEqual(controls.get_element_by_id(f"date-{self.line.id}").value, submitted_date)
+            self.assertEqual(controls.get_element_by_id(f"note-{self.line.id}").value, note)
+            self.assertNotIn(str(buyer_price), quote.text)
+            self.assertNotIn(str(self.starting_prices[1]), quote.text)
+            self.assertEqual(self._submit({**self._form(), **fields, f"note-{self.line.id}": "Updated carton note"}), 303)
+            self.assertEqual(self.line.price_unit, buyer_price)
+            self.assertEqual(self.line.date_planned, buyer_date)
+            self.assertEqual(self._submit({**self._form(), **fields, f"price-{self.line.id}": "31.5"}), 303)
+            self.assertEqual(self.line.price_unit, 31.5)
 
     def test_quote_equal_to_original_price_survives_supplier_price_recompute(self) -> None:
         self.env["product.supplierinfo"].create(
@@ -210,10 +237,31 @@ class TestVendorQuote(HttpCase):
     def test_prior_token_is_refused_after_vendor_changes(self) -> None:
         with patch.object(type(self.order), "_vendor_quote_enabled", return_value=True):
             form = self._form()
+            previous_price = "38.375"
+            previous_note = "Note for the original vendor only"
+            self.assertEqual(
+                self._submit({**form, f"price-{self.line.id}": previous_price, f"note-{self.line.id}": previous_note}), 303
+            )
+            old_form = self._form()
             new_vendor = self.env["res.partner"].create({"name": "Different sample supplier"})
             self.order.partner_id = new_vendor
             self.assertNotEqual(self.order._portal_ensure_token(), form["access_token"])
-            self.assertEqual(self._submit({**form, f"price-{self.line.id}": "90"}), 404)
+            self.assertEqual(self._submit({**old_form, f"price-{self.line.id}": "90"}), 404)
+            replacement = self.url_open(self.order.get_portal_url())
+            controls = html.fromstring(replacement.content)
+            self.assertFalse(controls.get_element_by_id(f"price-{self.line.id}").value)
+            self.assertNotIn(previous_price, replacement.text)
+            self.assertNotIn(previous_note, replacement.text)
+
+    def test_replacement_token_does_not_display_a_previous_link_submission(self) -> None:
+        with patch.object(type(self.order), "_vendor_quote_enabled", return_value=True):
+            previous_price = "28.625"
+            self.assertEqual(self._submit({**self._form(), f"price-{self.line.id}": previous_price}), 303)
+            self.order.access_token = False
+            replacement = self.url_open(self.order.get_portal_url())
+            self.assertEqual(replacement.status_code, 200)
+            self.assertFalse(html.fromstring(replacement.content).get_element_by_id(f"price-{self.line.id}").value)
+            self.assertNotIn(previous_price, replacement.text)
 
     def test_no_buyer_uses_purchase_manager(self) -> None:
         self.order.user_id = False

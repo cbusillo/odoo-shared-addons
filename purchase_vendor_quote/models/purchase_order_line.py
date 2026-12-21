@@ -4,11 +4,12 @@ from math import isfinite
 from re import fullmatch
 from typing import NamedTuple
 
-from odoo import models
+from odoo import fields, models
 from odoo.exceptions import ValidationError
 
 NOTE_LENGTH = 1000
 MANUAL_PRICE_BASELINE = -1.0
+QuoteValues = dict[str, float | str | None]
 
 
 class VendorPrice(NamedTuple):
@@ -19,6 +20,30 @@ class VendorPrice(NamedTuple):
 
 class PurchaseOrderLine(models.Model):
     _inherit = "purchase.order.line"
+
+    vendor_quote_submission = fields.Json(copy=False, groups="base.group_system")
+
+    def _vendor_quote_submission_scope(self, link_key: str) -> list[str | int]:
+        self.ensure_one()
+        return [link_key, self.order_id.partner_id.id, self.product_id.id, self.uom_id.id, self.currency_id.id]
+
+    def _vendor_quote_previous(self, link_key: str) -> QuoteValues:
+        self.ensure_one()
+        submission = self.vendor_quote_submission or {}
+        return submission["values"] if submission.get("scope") == self._vendor_quote_submission_scope(link_key) else {}
+
+    def _save_vendor_quote(self, quote: VendorPrice, previous: QuoteValues, link_key: str) -> None:
+        price = quote.price
+        delivery_date = quote.delivery_date
+        values = {"price": price, "delivery_date": delivery_date.isoformat() if delivery_date else None, "note": quote.note}
+        if values == previous:
+            return
+        if price is not None:
+            if price != previous.get("price"):
+                self._write_vendor_price(price)
+            if delivery_date and values["delivery_date"] != previous.get("delivery_date"):
+                self._update_date_planned(self._convert_to_middle_of_day(delivery_date))
+        self.vendor_quote_submission = {"scope": self._vendor_quote_submission_scope(link_key), "values": values}
 
     def _write_vendor_price(self, price: float) -> None:
         self.ensure_one()

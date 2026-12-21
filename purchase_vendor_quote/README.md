@@ -1,7 +1,8 @@
 # Purchase Vendor Quotes
 
 The vendor opens Odoo's usual emailed RFQ link and enters unit prices in
-the RFQ's currency and unit of measure. The form starts with empty fields.
+the RFQ's currency and unit of measure. The form shows what was last submitted
+through the current link. It starts empty before the vendor submits a quote.
 Prices and optional delivery dates are written to the quoted lines. Blank
 prices leave the corresponding lines alone. Optional notes go to the buyer
 in the order history.

@@ -40,9 +40,12 @@ class PurchaseOrderLine(models.Model):
             return
         if price != previous.get("price") and price is not None:
             self._write_vendor_price(price)
-        if price is not None:
-            if delivery_date and (previous.get("price") is None or values["delivery_date"] != previous.get("delivery_date")):
-                self._update_date_planned(self._convert_to_middle_of_day(delivery_date))
+        if (
+            price is not None
+            and delivery_date
+            and (previous.get("price") is None or values["delivery_date"] != previous.get("delivery_date"))
+        ):
+            self._update_date_planned(self._convert_to_middle_of_day(delivery_date))
         self.vendor_quote_submission = {"scope": self._vendor_quote_submission_scope(link_key), "values": values}
 
     def _write_vendor_price(self, price: float) -> None:

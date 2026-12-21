@@ -1,5 +1,5 @@
 from odoo import Command
-from odoo.tests import HttpCase, tagged
+from odoo.tests import HttpCase, TransactionCase, tagged
 
 
 @tagged("post_install", "-at_install")
@@ -46,3 +46,31 @@ class TestPersonalPrintersAction(HttpCase):
             login=person.login,
             timeout=120,
         )
+
+
+@tagged("post_install", "-at_install")
+class TestPrintMenuBindings(TransactionCase):
+    def test_only_direct_pdf_bindings_are_marked(self) -> None:
+        model = self.env.ref("base.model_res_partner")
+        direct_pdf, ordinary_pdf, direct_html = self.env["ir.actions.report"].create(
+            [
+                {
+                    "name": name,
+                    "model": model.model,
+                    "binding_model_id": model.id,
+                    "report_name": "printnode_direct_print.fixture",
+                    "report_type": report_type,
+                    "printnode_direct": direct,
+                }
+                for name, report_type, direct in (
+                    ("Direct PDF", "qweb-pdf", True),
+                    ("Ordinary PDF", "qweb-pdf", False),
+                    ("Direct HTML", "qweb-html", True),
+                )
+            ]
+        )
+        menu = self.env["ir.actions.actions"].with_user(self.env.ref("base.user_admin")).get_bindings(model.model)
+        reports = {item["id"]: item for item in menu["report"]}
+        self.assertTrue(reports[direct_pdf.id]["printnode_direct"])
+        self.assertNotIn("printnode_direct", reports[ordinary_pdf.id])
+        self.assertNotIn("printnode_direct", reports[direct_html.id])

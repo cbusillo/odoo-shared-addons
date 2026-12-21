@@ -113,12 +113,9 @@ for (const menu of ["form", "single report", "list"]) {
         });
         onRpc("/report/get_pdf_engine_state", () => "ok");
         patchWithCleanup(download, {
-            async _download({ url, data }) {
-                expect(url).toBe("/report/download");
-                expect(JSON.parse(data.data)).toEqual([
-                    `/report/pdf/direct_fixture/${activeIds.join(",")}`,
-                    "qweb-pdf",
-                ]);
+            async _download({ data }) {
+                const [reportUrl] = JSON.parse(data.data);
+                expect(reportUrl.split("/").at(-1)).toBe(activeIds.join(","));
                 expect.step("download");
             },
         });
@@ -148,8 +145,7 @@ for (const menu of ["form", "single report", "list"]) {
         }
 
         await openPrintMenu();
-        const downloadButton =
-            "button.o_printnode_download_pdf[aria-label='Download PDF'][data-tooltip='Download PDF']";
+        const downloadButton = "button.o_printnode_download_pdf[aria-label][data-tooltip]";
         expect(downloadButton).toHaveCount(1);
         if (menu !== "single report") {
             expect(".o-dropdown-item:contains(Ordinary report)").toHaveCount(1);

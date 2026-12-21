@@ -1,9 +1,10 @@
-import { usePlugin } from "@odoo/owl";
+import { Component, t, usePlugin, useProps } from "@odoo/owl";
 import { registry } from "@web/core/registry";
 import { _t } from "@web/core/l10n/translation";
 import { useService } from "@web/core/utils/hooks";
 import { ORM } from "@web/core/orm_plugin";
 import { patch } from "@web/core/utils/patch";
+import { DropdownItem } from "@web/core/dropdown/dropdown_item";
 import { ActionMenus } from "@web/search/action_menus/action_menus";
 
 export async function routeReport(action, orm) {
@@ -48,9 +49,28 @@ registry.category("user_menuitems").add("printnode_my_printers", myPrintersItem)
 
 const downloadAction = "printnode_direct_print.download_pdf";
 
+class PrintMenuRow extends Component {
+    static template = "printnode_direct_print.ReportMenuItem";
+    static components = { DropdownItem };
+    props = useProps({
+        item: t.object(),
+        onPrint: t.function(),
+        onDownload: t.function(),
+        ariaLabel: t.string().optional(),
+        printIcon: t.boolean().optional(),
+    });
+
+    get printAttrs() {
+        return this.props.ariaLabel ? { "aria-label": this.props.ariaLabel } : {};
+    }
+
+    get downloadAttrs() {
+    }
+}
+
 patch(ActionMenus.prototype, {
-    get downloadPdfLabel() {
-        return _t("Download PDF");
+    get PrintMenuRow() {
+        return PrintMenuRow;
     },
 
     async downloadPrintReport(item) {
@@ -67,6 +87,9 @@ patch(ActionMenus.prototype, {
 });
 
 registry.category("actions").add(downloadAction, async (env, action, options) => {
+    if (!action.params?.reportId) {
+        return;
+    }
     await env.services.action.doAction(action.params.reportId, {
         ...options,
         downloadPrintNodePdf: true,

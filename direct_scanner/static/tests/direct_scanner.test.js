@@ -947,9 +947,11 @@ test("unplugging the scanner ends its test, so the next scan is used as usual", 
 
 const HONEYWELL_ERROR_BEEP = [4, [0x20]];
 
-test("a good scan sends no host beep, and an unknown scan warns once and sends a bad beep", async () => {
+test("an unknown scan on another vendor's scanner uses the standard error bit", async () => {
     onRpc("direct.scanner", "find", () => []);
-    const { scanner } = await openOdoo({ scanner: new FakeScanner({ canBeep: true }) });
+    const device = new FakeScanner({ canBeep: true, canRazz: true });
+    device.vendorId = 0x1234;
+    const { scanner } = await openOdoo({ scanner: device });
     await mountWithCleanup(ScanBox);
     await scanAndSettle(scanner, "PART");
     expect.verifySteps(["screen PART"]);
@@ -1017,6 +1019,37 @@ test("the scanner's replies to its output switch and to the error beep are not s
     expect(scanner.sent).toEqual([HONEYWELL_ERROR_BEEP]);
     await openLastScans();
     expect(recentCodes()).toEqual(["ELSEWHERE", "PART"]);
+});
+
+test("a Honeywell refusal sends one razz and its reply leaves an incoming scan intact", async () => {
+    const scanner = new FakeScanner({ canBeep: true, canRazz: true, replies: true });
+    const { focus } = await openOdoo({ scanner });
+    await mountWithCleanup(ScanBox);
+    await scanAndSettle(scanner, "PART");
+    expect.verifySteps(["screen PART"]);
+    expect(scanner.sent).toEqual([]);
+
+    focus.inOdoo = false;
+    scanner.scan("IGNORED");
+    focus.inOdoo = true;
+    scanner.send(honeywellReport("PA", { continued: true }));
+    await Promise.resolve();
+    expect(scanner.replyCount).toBe(2);
+    expect(scanner.sent).toEqual([
+        [
+            0xfd,
+            [
+                0x0d, 0x16, 0x4d, 0x0d, 0x3a, 0x2a, 0x3a, 0x42, 0x45, 0x50, 0x45, 0x4d, 0x4e,
+                0x2e, ...Array(49).fill(0),
+            ],
+        ],
+    ]);
+    await scanAndSettle(scanner, "RT");
+    expect.verifySteps(["screen PART"]);
+    expect(scanner.sent).toHaveLength(1);
+    await openLastScans();
+    expect(recentCodes()).toEqual(["PART", "PART"]);
+    expect(recentOutcomes()).toHaveLength(3);
 });
 
 test("a device reply doesn't complete a test scan", async () => {

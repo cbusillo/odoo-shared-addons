@@ -6,6 +6,9 @@ const DECODED_DATA = scannerUsage(0xfe);
 const DATA_CONTINUED = scannerUsage(0xff);
 // https://www.usb.org/sites/default/files/pos1_03.pdf#page=21
 const ERROR_BEEP = scannerUsage(0x85);
+const HONEYWELL_COMMAND_REPORT = 0xfd;
+const HONEYWELL_RAZZ = "BEPEMN";
+const HONEYWELL_RAZZ_PAYLOAD = new TextEncoder().encode("\x16M\r:*:" + HONEYWELL_RAZZ + ".");
 const LONGEST_PAUSE_IN_MS = 1000;
 const AIM_FLAG = 0x5d;
 // ISO/IEC 15424:2025 4.4.38: code character Z is data that came from no
@@ -112,6 +115,28 @@ export function beepReport({ size, bit }) {
     return data;
 }
 
+// https://sps-support.honeywell.com/s/article/How-to-send-a-beep-from-the-host-to-the-scanner
+export function findHoneywellRazz(collections) {
+    for (const collection of collections) {
+        for (const report of collection.outputReports || []) {
+            if (report.reportId === HONEYWELL_COMMAND_REPORT) {
+                const size = reportSize(report);
+                if (size > HONEYWELL_RAZZ_PAYLOAD.length) {
+                    const data = new Uint8Array(size);
+                    data[0] = HONEYWELL_RAZZ_PAYLOAD.length;
+                    data.set(HONEYWELL_RAZZ_PAYLOAD, 1);
+                    return { reportId: report.reportId, data };
+                }
+            }
+        }
+        const nested = findHoneywellRazz(collection.children || []);
+        if (nested) {
+            return nested;
+        }
+    }
+    return null;
+}
+
 /** @returns {ScanLayout | null} */
 export function findScanLayout(collections) {
     for (const collection of collections) {
@@ -145,6 +170,21 @@ function readText(layout, data) {
     const length = layout.hasLength ? data.getUint8(0) : lengthBeforePadding(field);
     const text = field.slice(0, length);
     return length > 0 && length <= field.length && !text.includes(0) ? text : null;
+}
+
+// A command reply can arrive between two parts of a barcode.
+export function isHoneywellRazzReply(layout, data) {
+    const [flagAt, symbologyAt] = layout.symbologyAt;
+    if (
+        data.byteLength < Math.max(layout.textStart + layout.textSize, symbologyAt + 1) ||
+        data.getUint8(flagAt) !== AIM_FLAG ||
+        data.getUint8(symbologyAt) !== NOT_FROM_A_BARCODE
+    ) {
+        return false;
+    }
+    const text = readText(layout, data);
+    const reply = new TextDecoder().decode(text || undefined);
+    return reply.startsWith(HONEYWELL_RAZZ) || reply.startsWith(":*:" + HONEYWELL_RAZZ);
 }
 
 function lengthBeforePadding(field) {

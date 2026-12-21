@@ -63,17 +63,27 @@ export class FakeScanner extends EventTarget {
     // A scanner that replies answers every report Odoo sends it, like the
     // Honeywell base that looped on its own beep replies. The cap keeps a
     // looping build from hanging the test.
-    constructor({ canBeep = false, replies = false } = {}) {
+    constructor({ canBeep = false, canRazz = false, replies = false } = {}) {
         super();
         this.replies = replies;
         if (canBeep) {
             this.collections[0].outputReports = [HONEYWELL_TRIGGER_REPORT];
         }
+        if (canRazz) {
+            this.collections[0].outputReports = [
+                ...(this.collections[0].outputReports || []),
+                { reportId: 0xfd, items: [field([], 8, 63)] },
+            ];
+        }
     }
 
     async sendReport(reportId, data) {
         this.sent.push([reportId, [...data]]);
-        this.reply(`${reportId}:${[...data]}`);
+        const command =
+            reportId === 0xfd
+                ? new TextDecoder().decode(data.subarray(4, data[0]))
+                : `${reportId}:${[...data]}`;
+        this.reply(command);
     }
 
     async open() {

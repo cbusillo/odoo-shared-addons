@@ -20,7 +20,9 @@ import {
     ScanAssembler,
     beepReport,
     findErrorBeep,
+    findHoneywellRazz,
     findScanLayout,
+    isHoneywellRazzReply,
 } from "./scan_report";
 
 const { DateTime } = luxon;
@@ -49,9 +51,15 @@ class ScannerConnection {
     constructor(device, layout, onReport) {
         this.device = device;
         this.assembler = new ScanAssembler(layout);
-        this.errorBeep = findErrorBeep(device.collections);
+        const razz = device.vendorId === HONEYWELL && findHoneywellRazz(device.collections);
+        const standardBeep = razz ? null : findErrorBeep(device.collections);
+        this.errorBeep =
+            razz || (standardBeep && {
+                reportId: standardBeep.reportId,
+                data: beepReport(standardBeep),
+            });
         this.listener = ({ reportId, data, timeStamp }) => {
-            if (reportId === layout.reportId) {
+            if (reportId === layout.reportId && !(razz && isHoneywellRazzReply(layout, data))) {
                 onReport(data, timeStamp);
             }
         };
@@ -76,7 +84,7 @@ class ScannerConnection {
             return;
         }
         try {
-            await this.device.sendReport(this.errorBeep.reportId, beepReport(this.errorBeep));
+            await this.device.sendReport(this.errorBeep.reportId, this.errorBeep.data);
         } catch (error) {
             console.debug("The scanner didn't take the beep", error);
         }

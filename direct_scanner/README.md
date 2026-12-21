@@ -106,8 +106,10 @@ the screen that was open when it arrived.
 
 A good scan is visible where it took effect, such as in a changed quantity
 or field. The scanner gives its own good-read beep. Odoo uses its standard
-warning when it can't use a scan and asks a supported scanner to give its bad
-beep. If Odoo receives a scan while another window is in front, it drops the
+warning when it can't use a scan. Honeywell devices that declare the command
+report are asked to play their programmed error buzz on the scanner. Other
+devices use the standard HID POS error beep when they support it.
+If Odoo receives a scan while another window is in front, it drops the
 scan and sends the bad beep immediately. When you return, one warning gives
 the number of ignored scans and asks you to scan them again.
 

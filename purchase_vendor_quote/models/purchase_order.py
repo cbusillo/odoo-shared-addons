@@ -36,25 +36,27 @@ class PurchaseOrder(models.Model):
     def _apply_vendor_quote(self, lines: "odoo.model.purchase_order_line", form: Mapping[str, str]) -> None:
         self.ensure_one()
         proposals = [(line, line._parse_vendor_quote(form)) for line in lines]
+        buyer = self._vendor_quote_buyer()
+        self = self.with_context(lang=buyer.lang)
         entries = []
         for line, proposal in proposals:
             entries.append(self._vendor_quote_history_entry(line, proposal))
-            if proposal.price is not None:
-                values: "odoo.values.purchase_order_line" = {"price_unit": proposal.price, "vendor_price_quoted": True}
-                if proposal.delivery_date:
-                    values["date_planned"] = line._convert_to_middle_of_day(proposal.delivery_date)
-                line.write(values)
+            if proposal.price is None:
+                continue
+            line._write_vendor_price(proposal.price)
+            if proposal.delivery_date:
+                line._update_date_planned(line._convert_to_middle_of_day(proposal.delivery_date))
 
         body = Markup("<p>%s</p><ul>%s</ul>") % (
-            self.env._("Quote submitted by %(vendor)s.", vendor=self.partner_id.display_name),
+            self.env._("Quote submitted through the RFQ link for %(vendor)s.", vendor=self.partner_id.display_name),
             Markup().join(entries),
         )
         self.message_post(body=body, subtype_xmlid="mail.mt_note", notify_skip_followers=True)
-        self._schedule_vendor_quote_review()
+        self._schedule_vendor_quote_review(buyer)
 
     def _vendor_quote_history_entry(self, line: "odoo.model.purchase_order_line", proposal: VendorPrice) -> Markup:
         if proposal.price is None:
-            change = self.env._("Left blank. Unit price unchanged.")
+            change = self.env._("Left blank. Part unchanged.")
         else:
             change = self.env._(
                 "%(before)s → %(after)s %(currency)s per %(unit)s",
@@ -67,13 +69,12 @@ class PurchaseOrder(models.Model):
             if difference and difference >= abs(line.price_unit) * BIG_PRICE_CHANGE_FRACTION:
                 change = self.env._("%(change)s (big change)", change=change)
         if proposal.delivery_date:
-            change = self.env._("%(change)s. Delivery date: %(date)s.", change=change, date=proposal.delivery_date.isoformat())
+            change = self.env._("%(change)s. Proposed delivery: %(date)s.", change=change, date=proposal.delivery_date.isoformat())
         if proposal.note:
             change = self.env._("%(change)s Vendor note: %(note)s", change=change, note=proposal.note)
         return Markup("<li><strong>%s</strong> — %s</li>") % (line.name, change)
 
-    def _schedule_vendor_quote_review(self) -> None:
-        buyer = self._vendor_quote_buyer()
+    def _schedule_vendor_quote_review(self, buyer: "odoo.model.res_users") -> None:
         activity = self.activity_search([QUOTE_ACTIVITY])
         if activity:
             activity.with_context(mail_activity_quick_update=True).write({"user_id": buyer.id})

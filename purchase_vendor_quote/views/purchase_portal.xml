@@ -4,7 +4,7 @@
         <xpath expr="//table[@id='purchase_order_table']/.." position="before">
             <div t-if="vendor_quote_line_ids" class="mb-3">
                 <p t-if="vendor_quote_submitted" class="alert alert-success" role="status">Your quote was sent to the buyer.</p>
-                <p>Enter unit prices in <strong t-out="order.currency_id.name"/>. Leave a price blank if you are skipping a part.</p>
+                <p>Enter unit prices in <strong t-out="order.currency_id.name"/>. A blank unit price leaves that part unchanged.</p>
             </div>
         </xpath>
         <xpath expr="//table[@id='purchase_order_table']/tbody/t/tr" position="after">

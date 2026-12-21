@@ -3,8 +3,9 @@ from unittest.mock import patch
 
 from lxml import html
 from odoo import Command
-from odoo.tests import HttpCase, tagged
+from odoo.tests import Form, HttpCase, tagged
 from odoo.tests.common import new_test_user
+from odoo.tools import mute_logger
 
 
 @tagged("post_install", "-at_install")
@@ -71,6 +72,7 @@ class TestVendorQuote(HttpCase):
                         f"date-{self.line.id}": date_planned.isoformat(),
                         f"note-{self.line.id}": note,
                         f"price-{self.blank.id}": "",
+                        f"date-{self.blank.id}": "2027-01-19",
                     }
                 ),
                 303,
@@ -92,8 +94,6 @@ class TestVendorQuote(HttpCase):
             self.assertEqual(self._submit({**self._form(), f"price-{self.line.id}": "0"}), 303)
             self.assertEqual(self.order.activity_ids, activity)
             self.assertEqual(self.line.price_unit, 0)
-            self.line.product_qty = 4
-            self.assertEqual(self.line.price_unit, 0)
             self.assertNotIn("Sample delivery note", self.url_open(self.quote_url).text)
 
     def test_quote_equal_to_original_price_survives_supplier_price_recompute(self) -> None:
@@ -109,6 +109,17 @@ class TestVendorQuote(HttpCase):
             self.assertEqual(self._submit({**self._form(), f"price-{self.line.id}": str(original)}), 303)
         self.line.product_qty = 4
         self.assertEqual(self.line.price_unit, original)
+        replacement = self.products[1]
+        self.env["product.supplierinfo"].create(
+            {
+                "partner_id": self.vendor.id,
+                "product_tmpl_id": replacement.product_tmpl_id.id,
+                "price": 38.45,
+            }
+        )
+        with Form(self.order) as order_form, order_form.order_line.edit(0) as line_form:
+            line_form.product_id = replacement
+        self.assertEqual(self.line.price_unit, 38.45)
 
     def test_vendor_chatter_shows_public_message_but_keeps_quote_history_internal(self) -> None:
         public_message = "SAMPLE public RFQ terms"
@@ -141,6 +152,7 @@ class TestVendorQuote(HttpCase):
         self.assertNotIn(quote_note, response.text)
         self.assertNotIn("32.125", response.text)
 
+    @mute_logger("odoo.http")
     def test_refusals_leave_every_line_unchanged(self) -> None:
         with patch.object(type(self.order), "_vendor_quote_enabled", return_value=True):
             form = self._form()

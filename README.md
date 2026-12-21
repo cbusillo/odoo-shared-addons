@@ -34,6 +34,8 @@ files without starting Odoo.
 
 ## Addon Inventory
 
+- [`purchase_vendor_quote`](purchase_vendor_quote/README.md) lets vendors quote prices from the emailed RFQ link on participating tenants.
+
 - [`urdu_language`](urdu_language/README.md) makes Urdu available for activation in Odoo.
 
 - [`website_consent_analytics`](website_consent_analytics/README.md) loads GA4 after native optional-cookie consent on selected websites.

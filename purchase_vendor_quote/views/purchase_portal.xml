@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <template id="purchase_order_vendor_quote" inherit_id="purchase.purchase_order_portal_content">
+        <xpath expr="//table[@id='purchase_order_table']/.." position="before">
+            <div t-if="vendor_quote_line_ids" class="mb-3">
+                <p t-if="vendor_quote_submitted" class="alert alert-success" role="status">Your quote was sent to the buyer.</p>
+                <p>Enter unit prices in <strong t-out="order.currency_id.name"/>. Leave a price blank if you are skipping a part.</p>
+            </div>
+        </xpath>
+        <xpath expr="//table[@id='purchase_order_table']/tbody/t/tr" position="after">
+            <tr t-if="vendor_quote_line_ids and line.id in vendor_quote_line_ids">
+                <td colspan="2" class="pb-3">
+                    <div class="row g-2">
+                        <div class="col-12 col-sm-6 col-lg-3">
+                            <label class="form-label" t-att-for="'price-%s' % line.id">
+                                Unit price per <t t-out="line.uom_id.display_name"/>
+                            </label>
+                            <input type="number" min="0" step="any" inputmode="decimal" form="vendor_quote_form"
+                                   class="form-control" t-att-id="'price-%s' % line.id" t-att-name="'price-%s' % line.id"/>
+                        </div>
+                        <div class="col-12 col-sm-6 col-lg-4">
+                            <label class="form-label" t-att-for="'date-%s' % line.id">Delivery date (optional)</label>
+                            <input type="date" form="vendor_quote_form" class="form-control"
+                                   t-att-id="'date-%s' % line.id" t-att-name="'date-%s' % line.id"/>
+                        </div>
+                        <div class="col-12 col-lg-5">
+                            <label class="form-label" t-att-for="'note-%s' % line.id">Note (optional)</label>
+                            <textarea rows="1" maxlength="1000" form="vendor_quote_form" class="form-control"
+                                      t-att-id="'note-%s' % line.id" t-att-name="'note-%s' % line.id"/>
+                        </div>
+                    </div>
+                </td>
+            </tr>
+        </xpath>
+        <xpath expr="//table[@id='purchase_order_table']/.." position="after">
+            <form t-if="vendor_quote_line_ids" id="vendor_quote_form" method="post"
+                  t-att-action="'/my/purchase/%s/quote' % order.id">
+                <input type="hidden" name="csrf_token" t-att-value="request.csrf_token()"/>
+                <input type="hidden" name="access_token" t-att-value="access_token"/>
+                <button type="submit" class="btn btn-primary">Submit prices</button>
+            </form>
+        </xpath>
+    </template>
+</odoo>

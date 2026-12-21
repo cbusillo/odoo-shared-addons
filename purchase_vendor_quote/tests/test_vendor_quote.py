@@ -225,13 +225,21 @@ class TestVendorQuote(HttpCase):
 
     def test_closed_orders_refuse_submissions(self) -> None:
         with patch.object(type(self.order), "_vendor_quote_enabled", return_value=True):
+            vendor_price = "32.125"
+            buyer_price = 83.637
+            self.assertEqual(self._submit({**self._form(), f"price-{self.line.id}": vendor_price}), 303)
+            self.line.price_unit = buyer_price
             form = self._form()
             for state in ("to approve", "purchase", "cancel"):
                 with self.subTest(state=state):
                     self.order.state = state
                     self.assertEqual(self._submit({**form, f"price-{self.line.id}": "90"}), 409)
-                    self.assertNotIn("vendor_quote_form", self.url_open(self.quote_url).text)
-                    self.assertEqual(self.line.price_unit, self.starting_prices[0])
+                    page = self.url_open(self.quote_url)
+                    self.assertNotIn("vendor_quote_form", page.text)
+                    self.assertNotIn(vendor_price, page.text)
+                    if state != "purchase":
+                        self.assertNotIn(str(buyer_price), page.text)
+                    self.assertEqual(self.line.price_unit, buyer_price)
 
     def test_refuses_quote_after_requested_parts_change(self) -> None:
         with patch.object(type(self.order), "_vendor_quote_enabled", return_value=True):

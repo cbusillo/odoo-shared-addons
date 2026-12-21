@@ -19,9 +19,11 @@ class PurchaseVendorQuotePortal(CustomerPortal):
         values = super()._purchase_order_get_page_view_values(order, access_token, **kwargs)
         if kwargs.get("update") != "True" and order._vendor_quote_is_open() and _matches_quote_token(order, access_token):
             lines = order._vendor_quote_lines()
+            previous = order._vendor_quote_previous(lines)
             values.update(
                 vendor_quote_line_ids=set(lines.ids),
-                vendor_quote_parts=order._vendor_quote_parts(lines),
+                vendor_quote_previous=previous,
+                vendor_quote_parts=order._vendor_quote_parts(lines, previous),
                 vendor_quote_submitted=kwargs.get("vendor_quote_submitted") == "1",
             )
         return values
@@ -44,8 +46,9 @@ class PurchaseVendorQuotePortal(CustomerPortal):
         lines = order._vendor_quote_lines()
         if lines != lines.try_lock_for_update():
             raise Conflict(request.env._("These parts are being updated. Reload the page."))
-        if form.get("quote_parts") != order._vendor_quote_parts(lines):
-            raise Conflict(request.env._("The parts or currency have changed. Reload the page before quoting."))
+        previous = order._vendor_quote_previous(lines)
+        if form.get("quote_parts") != order._vendor_quote_parts(lines, previous):
+            raise Conflict(request.env._("The request or quote has changed. Reload the page before quoting."))
         allowed_fields = {"access_token", "csrf_token", "quote_parts"} | {
             f"{field}-{line.id}" for line in lines for field in ("price", "date", "note")
         }
@@ -53,7 +56,7 @@ class PurchaseVendorQuotePortal(CustomerPortal):
             raise BadRequest(request.env._("This submission does not match the request for quotation. Reload the page."))
 
         try:
-            order._apply_vendor_quote(lines, form.to_dict())
+            order._apply_vendor_quote(lines, form.to_dict(), previous)
         except ValidationError as error:
             raise BadRequest(error.args[0]) from error
         return request.redirect(order.get_portal_url(query_string="&vendor_quote_submitted=1"))

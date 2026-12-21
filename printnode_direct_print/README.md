@@ -65,6 +65,10 @@ company context and the native close/onClose behavior. Reports without the flag
 keep Odoo's ordinary download behavior. A failed direct print raises visibly;
 it does not fall back to a download or open a printer dialog.
 
+In the **Print** menu, select a direct report by name to print it, or use
+**Download PDF** at the end of its row to save Odoo’s PDF for the same records.
+Downloading needs no printer.
+
 Server buttons and genuine save hooks use the same report entry point:
 
 ```python

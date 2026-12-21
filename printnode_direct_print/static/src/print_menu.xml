@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-name="printnode_direct_print.ReportMenuItem">
+        <div t-if="item.action?.printnode_direct" class="d-flex align-items-stretch">
+            <t t-out="0"/>
+            <DropdownItem
+                tag="'button'"
+                class="'o_printnode_download_pdf flex-shrink-0 w-auto px-2'"
+                attrs="{ type: 'button', 'aria-label': this.downloadPdfLabel, 'data-tooltip': this.downloadPdfLabel }"
+                onSelected="() => this.downloadPrintReport(item)"
+            >
+                <i class="fa fa-download" aria-hidden="true"/>
+            </DropdownItem>
+        </div>
+        <t t-else="" t-out="0"/>
+    </t>
+
+    <t t-inherit="web.ActionMenus" t-inherit-mode="extension">
+        <xpath expr="//DropdownItem[@t-out='item.description']" position="replace">
+            <t t-call="printnode_direct_print.ReportMenuItem"><t>$0</t></t>
+        </xpath>
+    </t>
+
+    <t t-inherit="web.CogMenu" t-inherit-mode="extension">
+        <xpath expr="//DropdownItem[@t-foreach='this.state.printItems']" position="replace">
+            <t t-foreach="this.state.printItems" t-as="item" t-key="item.key"
+               t-call="printnode_direct_print.ReportMenuItem">
+                <DropdownItem class="'o_menu_item'" attrs="{ 'aria-label': this.getPrintItemAriaLabel(item) }"
+                              onSelected="() => this.onItemSelected(item)" t-out="item.description"/>
+            </t>
+        </xpath>
+        <xpath expr="//DropdownItem[@t-else and contains(@attrs, 'getPrintItemAriaLabel')]" position="replace">
+            <t t-else="" t-call="printnode_direct_print.ReportMenuItem">
+                <t t-set="item" t-value="this.state.printItems[0]"/>
+                <DropdownItem class="'o_menu_item'" attrs="{ 'aria-label': this.getPrintItemAriaLabel(item) }"
+                              onSelected="() => this.onItemSelected(item)">
+                    <i class="oi me-1" data-icon="print"/> <t t-out="item.description"/>
+                </DropdownItem>
+            </t>
+        </xpath>
+    </t>
+</templates>

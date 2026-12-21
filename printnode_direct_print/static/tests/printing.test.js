@@ -1,5 +1,6 @@
 import { animationFrame, expect, press, queryOne, test } from "@odoo/hoot";
 import { download } from "@web/core/network/download";
+import { patch } from "@web/core/utils/patch";
 import { routeReport } from "@printnode_direct_print/printing";
 import {
     contains,
@@ -10,7 +11,6 @@ import {
     models,
     mountView,
     onRpc,
-    patchWithCleanup,
 } from "@web/../tests/web_test_helpers";
 import { WebClient } from "@web/webclient/webclient";
 
@@ -112,7 +112,7 @@ for (const menu of ["form", "single report", "list"]) {
             return { state: "prepared" };
         });
         onRpc("/report/get_pdf_engine_state", () => "ok");
-        patchWithCleanup(download, {
+        patch(download, {
             async _download({ data }) {
                 const [reportUrl] = JSON.parse(data.data);
                 expect(reportUrl.split("/").at(-1)).toBe(activeIds.join(","));
@@ -153,7 +153,10 @@ for (const menu of ["form", "single report", "list"]) {
             expect(".o-dropdown-item:contains(Ordinary report)").toHaveCount(1);
         }
         if (isList) {
-            queryOne(".o-dropdown-item:contains(Direct report)").focus();
+            const printItem = /** @type {HTMLElement} */ (
+                queryOne(".o-dropdown-item:contains(Direct report)")
+            );
+            printItem.focus();
             await press("ArrowDown");
             expect(downloadButton).toBeFocused();
             await press("Enter");

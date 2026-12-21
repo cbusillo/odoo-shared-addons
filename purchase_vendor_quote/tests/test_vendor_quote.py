@@ -226,5 +226,6 @@ class TestVendorQuote(HttpCase):
     def test_disabled_addon_refuses_submission(self) -> None:
         with patch.object(type(self.order), "_vendor_quote_enabled", return_value=True):
             form = self._form()
-        self.assertEqual(self._submit({**form, f"price-{self.line.id}": "90"}), 404)
-        self.assertNotIn("vendor_quote_form", self.url_open(self.quote_url).text)
+        with patch.object(type(self.order), "_vendor_quote_enabled", return_value=False):
+            self.assertEqual(self._submit({**form, f"price-{self.line.id}": "90"}), 404)
+            self.assertNotIn("vendor_quote_form", self.url_open(self.quote_url).text)

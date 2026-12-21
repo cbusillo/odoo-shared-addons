@@ -91,10 +91,20 @@ class TestVendorQuote(HttpCase):
             self.assertIn(self.blank.name, omitted)
             self.assertNotIn(str(self.starting_prices[1]), omitted)
 
+            self.assertEqual(self._submit({**form, f"price-{self.line.id}": "90"}), 409)
             self.assertEqual(self._submit({**self._form(), f"price-{self.line.id}": "0"}), 303)
             self.assertEqual(self.order.activity_ids, activity)
             self.assertEqual(self.line.price_unit, 0)
-            self.assertNotIn("Sample delivery note", self.url_open(self.quote_url).text)
+            reopened = self.url_open(self.quote_url)
+            self.assertNotIn("Sample delivery note", reopened.text)
+            controls = html.fromstring(reopened.content)
+            self.assertEqual(float(controls.get_element_by_id(f"price-{self.line.id}").value), 0)
+            proposed_date = controls.get_element_by_id(f"date-{self.blank.id}").value
+            self.assertEqual(proposed_date, "2027-01-19")
+            self.assertEqual(
+                self._submit({**self._form(), f"price-{self.blank.id}": "24.5", f"date-{self.blank.id}": proposed_date}), 303
+            )
+            self.assertEqual(self.blank.date_planned, self.blank._convert_to_middle_of_day(date.fromisoformat(proposed_date)))
 
     def test_form_shows_vendor_values_after_a_buyer_edits_the_quoted_line(self) -> None:
         with patch.object(type(self.order), "_vendor_quote_enabled", return_value=True):
@@ -150,6 +160,10 @@ class TestVendorQuote(HttpCase):
         with Form(self.order) as order_form, order_form.order_line.edit(0) as line_form:
             line_form.product_id = replacement
         self.assertEqual(self.line.price_unit, 38.45)
+        with patch.object(type(self.order), "_vendor_quote_enabled", return_value=True):
+            response = self.url_open(self.quote_url)
+        self.assertFalse(html.fromstring(response.content).get_element_by_id(f"price-{self.line.id}").value)
+        self.assertNotIn(str(original), response.text)
 
     def test_vendor_chatter_shows_public_message_but_keeps_quote_history_internal(self) -> None:
         public_message = "SAMPLE public RFQ terms"

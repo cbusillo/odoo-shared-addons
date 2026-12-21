@@ -14,9 +14,5 @@ the RFQ leaves draft or sent.
 
 ## Tenant integration
 
-A tenant enables the form by extending
-`purchase.order._vendor_quote_enabled()`. Before enabling it, verify that the
-tenant's pre-confirmation RFQ page, emailed and token-accessible reports,
-including PDF attachments, and electronic exports protect its pricing.
-This addon adds the form to the native purchase portal and keeps the audit
-entry internal.
+A tenant enables the form by extending `purchase.order._vendor_quote_enabled()`.
+RFQ price privacy is included through `purchase_rfq_privacy`.

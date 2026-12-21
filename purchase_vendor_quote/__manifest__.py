@@ -6,6 +6,6 @@
     "author": "Chris Busillo (Shiny Computers)",
     "maintainers": ["cbusillo"],
     "license": "LGPL-3",
-    "depends": ["purchase"],
+    "depends": ["purchase", "purchase_rfq_privacy"],
     "data": ["data/mail_activity_type.xml", "views/purchase_portal.xml"],
 }

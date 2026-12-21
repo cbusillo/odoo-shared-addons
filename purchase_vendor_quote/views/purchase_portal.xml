@@ -37,6 +37,7 @@
                   t-att-action="'/my/purchase/%s/quote' % order.id">
                 <input type="hidden" name="csrf_token" t-att-value="request.csrf_token()"/>
                 <input type="hidden" name="access_token" t-att-value="access_token"/>
+                <input type="hidden" name="quote_parts" t-att-value="vendor_quote_parts"/>
                 <button type="submit" class="btn btn-primary">Submit prices</button>
             </form>
         </xpath>

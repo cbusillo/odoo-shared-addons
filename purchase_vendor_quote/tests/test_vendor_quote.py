@@ -192,6 +192,15 @@ class TestVendorQuote(HttpCase):
                     self.assertNotIn("vendor_quote_form", self.url_open(self.quote_url).text)
                     self.assertEqual(self.line.price_unit, self.starting_prices[0])
 
+    def test_refuses_quote_after_requested_parts_change(self) -> None:
+        with patch.object(type(self.order), "_vendor_quote_enabled", return_value=True):
+            form = self._form()
+            self.line.product_qty = 7
+            price = self.line.price_unit
+            self.assertEqual(self._submit({**form, f"price-{self.line.id}": "90"}), 409)
+            self.assertEqual(self.line.price_unit, price)
+            self.assertEqual(self._submit({**self._form(), f"price-{self.line.id}": "90"}), 303)
+
     def test_prior_token_is_refused_after_vendor_changes(self) -> None:
         with patch.object(type(self.order), "_vendor_quote_enabled", return_value=True):
             form = self._form()

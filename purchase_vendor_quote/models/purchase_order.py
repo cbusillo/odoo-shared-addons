@@ -25,6 +25,15 @@ class PurchaseOrder(models.Model):
         self.ensure_one()
         return self.order_line.filtered(lambda line: not line.display_type and not line.is_downpayment and line.product_qty > 0)
 
+    def _vendor_quote_parts(self, lines: "odoo.model.purchase_order_line") -> str:
+        self.ensure_one()
+        return str(
+            (
+                self.currency_id.id,
+                [(line.id, line.product_id.id, line.uom_id.id, line.product_qty) for line in lines],
+            )
+        )
+
     def write(self, vals: "odoo.values.purchase_order") -> Literal[True]:
         if "partner_id" not in vals:
             return super().write(vals)

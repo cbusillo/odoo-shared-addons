@@ -49,6 +49,17 @@ seller SKU. Order and line packages retain their own lists and line references,
 including multiple shipments or legs. Order-level and line-level results can
 reference the same shipment.
 
+Listing titles are best-effort. The reader uses Trading `GetItem` with the
+Buy Order user token and limits lookup time. Use the SKU, listing ID and
+`listing_url` when the title is missing. eBay can return recently ended
+listings, subject to its retention rules. The Trading API is scheduled to shut
+down by June 30, 2027.
+[GetItem](https://developer.ebay.com/devzone/xml/docs/reference/ebay/getitem.html) · [eBay Q4 2026 update](https://developer.ebay.com/updates/newsletter/q4_2026)
+
+`expected_delivery_at` is a timezone-aware timestamp when eBay supplies an
+estimate. Read the order for the fulfillment plan before shipment, or when
+line-level shipping estimates are absent.
+
 The purchase fixtures are made up from eBay's public schema and guide.
 Field availability and the earliest retrievable order still need an authorized
 live verification. The public GraphQL guide and schema give no retention

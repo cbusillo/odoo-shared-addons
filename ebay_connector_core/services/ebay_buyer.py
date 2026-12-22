@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 import urllib.request
 from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass, replace
@@ -13,7 +14,7 @@ from typing import Any, Final
 
 from lxml import etree
 
-from .ebay_client import MARKETPLACE_ID, SCOPE_PREFIX, EbayApiError, EbayConnectionError, EbayOAuthClient
+from .ebay_client import ERROR_ID, MARKETPLACE_ID, SCOPE_PREFIX, EbayApiError, EbayConnectionError, EbayOAuthClient
 from .ebay_listing import listing_number
 
 _logger = logging.getLogger(__name__)
@@ -24,6 +25,8 @@ PAGE_SIZE: Final = 100
 IDS_PER_REQUEST: Final = 100
 TRADING_PATH: Final = "/ws/api.dll"
 TRADING_NAMESPACE: Final = "urn:ebay:apis:eBLBaseComponents"
+LISTING_LOOKUP_BUDGET_SECONDS: Final = 8
+LISTING_REQUEST_TIMEOUT_SECONDS: Final = 2
 
 # https://developer.ebay.com/develop/api/spec/buy_order.graphqls
 ORDER_FIELDS: Final = """
@@ -290,35 +293,50 @@ class EbayBuyerClient(EbayOAuthClient):
 
     def _listing_titles(self, lines: Iterable[BuyerOrderLine]) -> dict[str, str | None]:
         numbers = dict.fromkeys(number for line in lines if (number := _line_listing_number(line)))
-        return {number: self._get_listing_title(number) for number in numbers}
+        titles: dict[str, str | None] = {}
+        deadline = time.monotonic() + LISTING_LOOKUP_BUDGET_SECONDS
+        for number in numbers:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            try:
+                titles[number] = self._get_listing_title(number, timeout=min(remaining, LISTING_REQUEST_TIMEOUT_SECONDS))
+            except (EbayApiError, EbayConnectionError, HTTPException, OSError) as error:
+                _logger.info("Stopped optional eBay listing lookups (%s)", type(error).__name__)
+                break
+        return titles
 
-    def _get_listing_title(self, number: str) -> str | None:
+    def _get_listing_title(self, number: str, *, timeout: float) -> str | None:
         try:
             request = urllib.request.Request(
                 f"{self._hosts.api}{TRADING_PATH}",
                 data=(
                     f'<GetItemRequest xmlns="{TRADING_NAMESPACE}"><ItemID>{number}</ItemID>'
-                    "<OutputSelector>Ack</OutputSelector><OutputSelector>Title</OutputSelector></GetItemRequest>"
+                    "<OutputSelector>Ack</OutputSelector><OutputSelector>Title</OutputSelector>"
+                    "<OutputSelector>ErrorCode</OutputSelector></GetItemRequest>"
                 ).encode(),
                 headers={
                     "Content-Type": "text/xml; charset=utf-8",
                     "X-EBAY-API-CALL-NAME": "GetItem",
                     "X-EBAY-API-COMPATIBILITY-LEVEL": "1477",
                     "X-EBAY-API-SITEID": "0",
-                    "X-EBAY-API-IAF-TOKEN": self._current_access_token(),
+                    "X-EBAY-API-IAF-TOKEN": self._access_token,
                 },
             )
-            answer = self._request(request)
-            if answer.status != HTTPStatus.OK:
-                _logger.info("eBay listing title lookup returned HTTP %s", answer.status)
+            answer = self._request(request, timeout=timeout)
+            if answer.status == HTTPStatus.NOT_FOUND:
                 return None
+            if answer.status != HTTPStatus.OK:
+                raise EbayApiError(answer.status, TRADING_PATH, ())
             response = etree.fromstring(answer.body, parser=etree.XMLParser(resolve_entities=False, no_network=True))
-        except (EbayApiError, EbayConnectionError, HTTPException, OSError, etree.XMLSyntaxError) as error:
+        except etree.XMLSyntaxError as error:
             _logger.info("eBay listing title lookup unavailable (%s)", type(error).__name__)
             return None
         ns = {"ebay": TRADING_NAMESPACE}
         if response.findtext("ebay:Ack", namespaces=ns) in ("Success", "Warning"):
             return response.findtext("ebay:Item/ebay:Title", default="", namespaces=ns).strip() or None
+        codes = [code for code in response.xpath("ebay:Errors/ebay:ErrorCode/text()", namespaces=ns) if ERROR_ID.fullmatch(code)]
+        _logger.info("eBay listing title lookup declined (%s)", ", ".join(codes) or "no error id")
         return None
 
     def _records_by_id(
@@ -369,7 +387,8 @@ def _line_listing_number(line: BuyerOrderLine) -> str | None:
 
 def _with_title(line: BuyerOrderLine, titles: dict[str, str | None]) -> BuyerOrderLine:
     number = _line_listing_number(line)
-    return replace(line, listing_title=titles[number]) if number and titles[number] else line
+    title = titles.get(number) if number else None
+    return replace(line, listing_title=title) if title else line
 
 
 def _graphql_error(errors: object) -> EbayBuyerResponseError:
@@ -476,10 +495,11 @@ def _delivery_estimate(fulfillment: dict[str, Any], steps_field: str) -> datetim
 
 
 def _execution_delivery(owner: dict[str, Any]) -> datetime | None:
-    dates = (
+    dates = [
         _delivery_estimate(execution, "logisticsExecutionSteps") for execution in _nullable_records(owner, "fulfillmentExecution")
-    )
-    return max((date for date in dates if date), default=None)
+    ]
+    known_dates = [date for date in dates if date]
+    return max(known_dates, default=None) if len(known_dates) == len(dates) else None
 
 
 def _order_delivery(logistics: dict[str, Any]) -> datetime | None:

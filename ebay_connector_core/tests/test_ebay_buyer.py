@@ -123,7 +123,16 @@ class TestEbayBuyer(TransactionCase):
         response = _first_page()
         response["data"]["orders"]["buyerOrders"]["pagination"]["nextCursor"] = None
         logistics = _first_order(response)["logistics"]
-        logistics["fulfillmentExecution"] = None
+        logistics["fulfillmentExecution"] = [
+            {"logisticsExecutionSteps": [{"__typename": "ShippingStep", "estimate": None}]},
+            {
+                "logisticsExecutionSteps": [
+                    {"__typename": "ShippingStep", "estimate": {"latestFulfillmentAt": "2026-12-28T17:00:00Z"}}
+                ]
+            },
+        ]
+        for execution in logistics["fulfillmentExecution"]:
+            execution["logisticsExecutionSteps"][0]["planOrExecution"] = {"__typename": "ShippingPlan"}
         logistics["fulfillmentPlan"] = [
             {
                 "logisticsPlanSteps": [
@@ -135,6 +144,23 @@ class TestEbayBuyer(TransactionCase):
         client, _send = self._client(response, HttpAnswer(404, b""))
         [order] = client.get_purchases(WINDOW_START, WINDOW_END)
         self.assertEqual(order.expected_delivery_at, datetime(2026, 12, 30, 22, tzinfo=UTC))
+
+    def test_listing_outage_keeps_orders_without_more_lookup_attempts(self) -> None:
+        response = _first_page()
+        page = response["data"]["orders"]["buyerOrders"]
+        page["pagination"]["nextCursor"] = None
+        first = page["orders"][0]
+        next_line = dict(first["orderLineItems"][0])
+        next_line["orderLineItemId"] = "second-line"
+        next_line["lineItem"] = dict(next_line["lineItem"], item={"itemId": "100000000002", "itemIdRestReference": None})
+        first["orderLineItems"].append(next_line)
+        client, send = self._client(response, HttpAnswer(503, b""))
+
+        [order] = client.get_purchases(WINDOW_START, WINDOW_END)
+
+        self.assertEqual(len(order.lines), 2)
+        self.assertEqual([line.listing_title for line in order.lines], [None, None])
+        self.assertEqual(len(send.requests), 3)
 
     def test_omitted_refunds_cannot_look_like_an_order_without_refunds(self) -> None:
         response = _first_page()

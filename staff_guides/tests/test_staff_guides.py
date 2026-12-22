@@ -25,6 +25,11 @@ class TestStaffGuides(TransactionCase):
             groups="base.group_user,document_page_approval.group_document_approver_user",
             email="approver@example.test",
         )
+        cls.other_approver = new_test_user(
+            cls.env,
+            login="staff_guides_other_approver",
+            groups="base.group_user,document_page_approval.group_document_approver_user",
+        )
         cls.approver_group = cls.env["res.groups"].create({"name": "Training approver", "user_ids": [Command.link(cls.approver.id)]})
         cls._load_seed("init")
         cls.category = cls.env.ref("staff_guides.test_training_category")
@@ -43,8 +48,13 @@ class TestStaffGuides(TransactionCase):
     def test_pending_revision_is_private_and_proposer_cannot_publish(self) -> None:
         self._enable_approvals()
         original = self.guide.content
-        proposal = self._request("<p>Pending text</p>")
-        proposal.action_to_approve()
+        self.guide.with_user(self.proposer).write({"content": "<p>Pending text</p>"})
+        proposal = (
+            self.env["document.page.history"]
+            .with_user(self.proposer)
+            .search([("page_id", "=", self.guide.id), ("state", "=", "to approve")])
+        )
+        self.assertEqual(proposal.content, "<p>Pending text</p>")
 
         self.assertEqual(self.guide.with_user(self.read_user).content, original)
         with self.assertRaises(AccessError):
@@ -54,7 +64,7 @@ class TestStaffGuides(TransactionCase):
         with self.assertRaises(AccessError):
             proposal.write({"state": "approved"})
         with self.assertRaises(AccessError):
-            self.guide.with_user(self.proposer).write({"content": "<p>Direct edit</p>"})
+            self.guide.with_user(self.proposer).write({"name": "Unapproved title"})
         with self.assertRaises(AccessError):
             self.guide.history_head.with_user(self.proposer).write({"content": "<p>Direct revision edit</p>"})
         self.assertEqual(self.guide.with_user(self.read_user).content, original)
@@ -84,21 +94,27 @@ class TestStaffGuides(TransactionCase):
         self.assertEqual(self.guide.history_head, restored)
         self.assertEqual(set(self.guide.history_ids.ids), {original.id, approved.id, restored.id})
 
-    def test_existing_guide_keeps_identity_links_and_history_after_enabling_approvals(self) -> None:
-        self.guide.content = "<p>Owner's saved edit</p>"
-        original_link = self.guide.backend_url
-        expected_revisions = self.guide.history_ids
-        expected_html = self.guide.content
-
+    def test_other_oca_approver_cannot_decide_staff_guide_requests(self) -> None:
         self._enable_approvals()
-        self._load_seed("update")
+        proposal = self._request("<p>Pending text</p>")
+        proposal.action_to_approve()
+        with self.assertRaises(AccessError):
+            proposal.with_user(self.other_approver).action_approve()
+        with self.assertRaises(AccessError):
+            proposal.with_user(self.other_approver).action_cancel()
+        with self.assertRaises(AccessError):
+            self.guide.with_user(self.other_approver).write({"name": "Unapproved title"})
 
-        guide = self.env.ref("staff_guides.test_training_guide").with_user(self.read_user)
-        self.assertEqual(guide.id, self.guide.id)
-        self.assertEqual(guide.parent_id, self.category)
-        self.assertEqual(guide.backend_url, original_link)
-        self.assertEqual(guide.content, expected_html)
-        self.assertEqual(guide.history_ids, expected_revisions)
+    def test_staff_menu_lists_published_guides_and_omits_later_seeds_pending_approval(self) -> None:
+        self._enable_approvals()
+        seeded_guide = self.env["document.page"].create(
+            {"name": "Guide B", "parent_id": self.category.id, "content": "<p>New guide seed</p>"}
+        )
         action = self.env.ref("staff_guides.action_staff_guides")
-        self.assertIn(guide, guide.search(literal_eval(action.domain)))
-        self.assertNotIn(self.category, guide.search(literal_eval(action.domain)))
+        guides = self.env["document.page"].with_user(self.read_user).search(literal_eval(action.domain))
+        self.assertIn(self.guide, guides)
+        self.assertNotIn(self.category, guides)
+        self.assertNotIn(seeded_guide, guides)
+        proposal = self.env["document.page.history"].search([("page_id", "=", seeded_guide.id)])
+        proposal.with_user(self.approver).action_approve()
+        self.assertIn(seeded_guide, guides.search(literal_eval(action.domain)))

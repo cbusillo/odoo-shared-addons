@@ -22,11 +22,13 @@ class DocumentPage(models.Model):
         for page in self:
             page.staff_guides_root_id = page if page.staff_guides_category else page.parent_id.staff_guides_root_id
 
-    @api.constrains("staff_guides_category", "type", "approval_required", "approver_gid")
+    @api.constrains("staff_guides_category", "type", "approval_required", "approver_gid", "parent_id")
     def _check_staff_guides_category(self) -> None:
         for page in self.filtered("staff_guides_category"):
-            if page.type != "category" or not page.approval_required or not page.approver_gid:
-                raise ValidationError(self.env._("A staff guides category needs approval enabled and an approver group."))
+            if page.type != "category" or page.parent_id or not page.approval_required or not page.approver_gid:
+                raise ValidationError(
+                    self.env._("Staff guides need a top-level category with approval enabled and an approver group.")
+                )
 
     @api.model_create_multi
     def create(self, vals_list: list["odoo.values.document_page"]) -> "odoo.model.document_page":
@@ -36,10 +38,14 @@ class DocumentPage(models.Model):
         return super().create(vals_list)
 
     def write(self, vals: "odoo.values.document_page") -> Literal[True]:
-        self._check_staff_guides_page_edit()
-        if vals.get("parent_id"):
-            self.browse(vals["parent_id"])._check_staff_guides_page_edit()
-        return super().write(vals)
+        if vals.keys() - {"content"}:
+            self._check_staff_guides_page_edit()
+            if vals.get("parent_id"):
+                self.browse(vals["parent_id"])._check_staff_guides_page_edit()
+        written = super().write(vals)
+        if "content" in vals:
+            self.sudo().filtered("staff_guides_root_id").invalidate_recordset(["content"])
+        return written
 
     @api.ondelete(at_uninstall=False)
     def _check_staff_guides_page_deletion(self) -> None:

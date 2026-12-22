@@ -59,5 +59,11 @@ assert page.content == expected["content"]
 assert sorted([revision.id, str(revision.content)] for revision in page.history_ids) == expected["history"]
 assert all(revision.state == "approved" for revision in page.history_ids)
 assert page.is_approval_required
+page.content = "<p>Published after adoption</p>"
+proposal = env["document.page.history"].search([("page_id", "=", page.id), ("state", "=", "to approve")])
+proposal.ensure_one()
+proposal.action_approve()
+assert page.content == "<p>Published after adoption</p>"
+assert sorted([revision.id, str(revision.content)] for revision in page.history_ids - proposal) == expected["history"]
 PY
 printf 'Staff guides adoption preserved the existing page, URL, content and revision records.\n'

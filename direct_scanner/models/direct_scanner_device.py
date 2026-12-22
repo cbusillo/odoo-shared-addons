@@ -126,7 +126,7 @@ class DirectScannerDevice(models.Model):
             return exact
         if kind == "base" or re.search(r"\b1472g\b", product, re.IGNORECASE):
             voyager = self.env.ref("direct_scanner.honeywell_voyager_1472g", raise_if_not_found=False)
-            if voyager in preferred:
+            if voyager and voyager in preferred:
                 return voyager
         if re.search(r"\b1470g\b", product, re.IGNORECASE):
             corded = preferred.filtered(lambda model: re.search(r"\b1470g\b", model.name, re.IGNORECASE))

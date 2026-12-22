@@ -244,10 +244,16 @@ on whatever screen is open by then.
 
 ### Honeywell firmware
 
-Odoo reads the base and scanner firmware when a supported Voyager connects. If
-the paired scanner is asleep or out of range, the panel shows **Scanner not
-checked yet** and tries again on the next scan. The panel shows each responding
-device's serial and application firmware.
+Odoo asks Honeywell devices with the HID command channel for their firmware.
+The panel shows **Firmware not checked yet** until the device replies. A base
+reply identifies a separate handset to check. If it is asleep or out of range,
+the panel shows **Scanner not checked yet**. The next scan after the first miss
+can prompt another check.
+
+The panel shows each responding device's serial and application firmware.
+An exact USB model match supplies its own minimum firmware. A Voyager base
+without an exact match uses the Voyager 1472g model. Odoo displays the firmware
+of an unrecognized scanner without assigning it a minimum or a device record.
 
 An outdated device turns the scanner button red while scanning stays available.
 In **Settings → Barcode Scanners → Scanner Devices**, administrators can see the

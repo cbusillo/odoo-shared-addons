@@ -1272,6 +1272,12 @@ async function sendFirmware(scanner, name, serial, version, betweenReports = () 
     }
 }
 
+function firmwareCommands(scanner) {
+    return scanner.sent.map(([, bytes]) =>
+        new TextDecoder().decode(Uint8Array.from(bytes.slice(4, bytes[0] + 1)))
+    );
+}
+
 const FIRMWARE_WARNING = `${BUTTON}.o_direct_scanner_firmware_warning`;
 
 test("an unlisted base can report firmware while a split barcode arrives", async () => {
@@ -1284,6 +1290,9 @@ test("an unlisted base can report firmware while a split barcode arrives", async
             : { status: "unknown" };
     });
     await openOdoo({ scanner });
+    await sendFirmware(scanner, "Voyager XP 1472g Wireless Scanner", "OTHER-TAB", "FK000221BAA");
+    expect.verifySteps([]);
+    expect(firmwareCommands(scanner)).toEqual(["REVINF."]);
     scanner.send(honeywellReport("FAST", { continued: true }));
     await sendFirmware(
         scanner, "14XX Charge & Communication Base", "BASE-001", "GK000470BAA", async () => {
@@ -1297,6 +1306,7 @@ test("an unlisted base can report firmware while a split barcode arrives", async
     await contains(BUTTON).click();
     expect(PANEL).toHaveText(/GK000470BAA, needs GK000600BAA or newer · Update with EZConfig/);
     expect(PANEL).toHaveText(/Scanner not checked yet/);
+    expect(firmwareCommands(scanner)).toEqual(["REVINF.", ":*:REVINF."]);
     await advanceTime(1600);
     await contains(TEST_BUTTON).click();
     await scanAndSettle(scanner, "WAKE");
@@ -1356,7 +1366,7 @@ test("a corded Voyager is recognized from its reply and is never queried through
     await contains(BUTTON).click();
     expect(PANEL).toHaveText(/Scanner CORDED.*FX000221BAA/);
     expect(PANEL).not.toHaveText(/Base/);
-    expect(scanner.sent).toHaveLength(1);
+    expect(firmwareCommands(scanner)).toEqual(["REVINF."]);
     expect.verifySteps([[0xfedd, "scanner", "CORDED", "Voyager XP 1470g"]]);
 });
 
@@ -1374,6 +1384,10 @@ test("a Honeywell device that gives no firmware reply still accepts Test scan", 
     await scanAndSettle(scanner, "NO-FIRMWARE");
     expect(TEST_RESULT).toHaveText(/NO-FIRMWARE arrived straight to Odoo/);
     await advanceTime(1600);
+    await contains(TEST_BUTTON).click();
+    await scanAndSettle(scanner, "AFTER-TIMEOUT");
+    expect(TEST_RESULT).toHaveText(/AFTER-TIMEOUT arrived straight to Odoo/);
+    expect(firmwareCommands(scanner)).toEqual(["REVINF.", "REVINF."]);
     expect(PANEL).toHaveText(/Firmware not checked yet/);
     expect.verifySteps([]);
 });

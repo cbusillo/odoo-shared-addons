@@ -69,7 +69,10 @@ export class HoneywellFirmware {
         } else if (!reply.continued) {
             const product = /REVINFProduct Name: ([^\r\n]+)/.exec(pending.text)?.[1] || "";
             const kind = /\b(?:14XX|CCB)\b/i.test(product) ? "base" : "scanner";
-            if (product && (pending.kind === "device" || pending.kind === kind) && pending.text.endsWith("\x06.")) {
+            const relayed = pending.text.startsWith(":*:") ||
+                (kind === "scanner" && /\b(?:1472g|wireless|cordless)\b/i.test(product));
+            const matches = pending.kind === "device" ? !relayed : pending.kind === kind;
+            if (product && matches && pending.text.endsWith("\x06.")) {
                 this.finish({
                     kind,
                     product,

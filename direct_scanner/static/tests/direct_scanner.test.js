@@ -1271,10 +1271,10 @@ test("firmware reports and a split barcode can be interleaved", async () => {
     await contains(BUTTON).click();
     expect(PANEL).toHaveText(/Scanner not checked yet/);
     await advanceTime(1600);
-    await contains(PANEL + " .o_direct_scanner_test").click();
-    scanner.scan("WAKE");
+    await contains(TEST_BUTTON).click();
+    await scanAndSettle(scanner, "WAKE");
+    expect(TEST_RESULT).toHaveText(/WAKE arrived straight to Odoo/);
     await sendFirmware(scanner, "Voyager XP 1472g Wireless Area-Imaging Scanner", "SCAN-001", "unrecognized");
-    expect(PANEL + " .o_direct_scanner_test_result").toHaveText(/WAKE arrived straight to Odoo/);
     await animationFrame();
     expect(PANEL).toHaveText(/SCAN-001.*unrecognized/);
     expect(FIRMWARE_WARNING).toHaveCount(1);

@@ -37,10 +37,31 @@ On a connected client:
 correspondence to Purchase History on the first authorized read. Seller ID
 and username are on each line. The username can be absent, and a non-listing
 line can omit item ID and quantity. Amounts carry a decimal value and original
-currency. Order and line packages retain their own lists and line references,
+currency. The reader keeps shipping, handling, tax, original order total,
+buyer running total, and order and line refund and cancellation details. A
+refund includes its adjustment ID, status and net buyer amount from eBay.
+That amount excludes later provisional-refund recoveries. Check the status
+before treating it as received and deduplicate order and line adjustments by
+adjustment ID before totaling them. Order reads also report the ID and state of
+post-purchase payment adjustments. Use the order read for that information
+when starting from a line lookup. Window reads include cancelled orders. A listing item may have a REST variation ID and
+seller SKU. Order and line packages retain their own lists and line references,
 including multiple shipments or legs. Order-level and line-level results can
 reference the same shipment.
 
-The offline purchase fixture adapts the redacted example in the eBay guide.
-Seller identity, package tracking, and the scope failure are schema-based test
-data. A redacted live buyer response is still needed for field verification.
+Listing titles are best-effort. The reader uses Trading `GetItem` with the
+Buy Order user token and limits lookup time. Use the SKU, listing ID and
+`listing_url` when the title is missing. eBay can return recently ended
+listings, subject to its retention rules. The Trading API is scheduled to shut
+down by June 30, 2027.
+[GetItem](https://developer.ebay.com/devzone/xml/docs/reference/ebay/getitem.html) · [eBay Q4 2026 update](https://developer.ebay.com/updates/newsletter/q4_2026)
+
+`expected_delivery_at` is a timezone-aware timestamp when eBay supplies an
+estimate. Read the order for the fulfillment plan before shipment, or when
+line-level shipping estimates are absent.
+
+The purchase fixtures are made up from eBay's public schema and guide.
+Field availability and the earliest retrievable order still need an authorized
+live verification. The public GraphQL guide and schema give no retention
+period for buyer orders.
+[Buy Order schema](https://developer.ebay.com/develop/api/spec/buy_order.graphqls)

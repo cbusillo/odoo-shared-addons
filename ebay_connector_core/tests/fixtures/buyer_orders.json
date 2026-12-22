@@ -4,25 +4,95 @@
       "buyerOrders": {
         "orders": [
           {
-            "orderId": "1***3*****8",
+            "orderId": "SAMPLE-ORDER-001",
             "confirmedAt": "2026-10-14T15:42:10.000Z",
             "orderLineItems": [
               {
-                "orderLineItemId": "1********8",
+                "orderLineItemId": "SAMPLE-LINE-001",
                 "lineItem": {
                   "__typename": "ContractListingItem",
                   "quantity": 1,
-                  "item": {"itemId": "1**********7"}
+                  "item": {
+                    "itemId": "sample-item-001",
+                    "itemIdRestReference": "v1|100000000001|0"
+                  },
+                  "itemSku": {
+                    "sellerSku": "SAMPLE-PART-1"
+                  }
                 },
-                "seller": {"userId": "fixture-seller-id", "username": "fixture-seller"},
+                "seller": {
+                  "userId": "fixture-seller-id",
+                  "username": "fixture-seller"
+                },
                 "lineItemTotals": {
-                  "subtotal": {"original": {"currency": "USD", "value": "18.50"}},
-                  "lineItemTotal": {"original": {"currency": "USD", "value": "21.75"}}
+                  "subtotal": {
+                    "original": {
+                      "currency": "USD",
+                      "value": "18.50"
+                    }
+                  },
+                  "lineItemTotal": {
+                    "original": {
+                      "currency": "USD",
+                      "value": "21.75"
+                    }
+                  },
+                  "shippingTotal": {
+                    "original": {
+                      "currency": "USD",
+                      "value": "2.00"
+                    }
+                  },
+                  "taxTotal": {
+                    "original": {
+                      "currency": "USD",
+                      "value": "1.25"
+                    }
+                  },
+                  "packageHandlingTotal": {
+                    "original": {
+                      "currency": "USD",
+                      "value": "0"
+                    }
+                  }
                 },
-                "fulfillmentExecution": null
+                "fulfillmentExecution": null,
+                "cancellations": null,
+                "refunds": null
               }
             ],
-            "totals": {"orderTotal": {"original": {"currency": "USD", "value": "21.75"}}},
+            "totals": {
+              "orderTotal": {
+                "original": {
+                  "currency": "USD",
+                  "value": "21.75"
+                }
+              },
+              "shippingTotal": {
+                "original": {
+                  "currency": "USD",
+                  "value": "2.00"
+                }
+              },
+              "taxTotal": {
+                "original": {
+                  "currency": "USD",
+                  "value": "1.25"
+                }
+              },
+              "packageHandlingTotal": {
+                "original": {
+                  "currency": "USD",
+                  "value": "0"
+                }
+              },
+              "buyerRunningTotal": {
+                "original": {
+                  "currency": "USD",
+                  "value": "21.75"
+                }
+              }
+            },
             "logistics": {
               "fulfillmentExecution": [
                 {
@@ -35,12 +105,22 @@
                           {
                             "shippingCarrier": "USPS",
                             "trackingNumber": "fixture-tracking-1",
-                            "lineItemReferences": [{"__typename": "OrderLineItem", "orderLineItemId": "1********8"}]
+                            "lineItemReferences": [
+                              {
+                                "__typename": "OrderLineItem",
+                                "orderLineItemId": "SAMPLE-LINE-001"
+                              }
+                            ]
                           },
                           {
                             "shippingCarrier": "UPS",
                             "trackingNumber": "fixture-tracking-2",
-                            "lineItemReferences": [{"__typename": "OrderLineItem", "orderLineItemId": "1********8"}]
+                            "lineItemReferences": [
+                              {
+                                "__typename": "OrderLineItem",
+                                "orderLineItemId": "SAMPLE-LINE-001"
+                              }
+                            ]
                           }
                         ]
                       }
@@ -48,10 +128,19 @@
                   ]
                 }
               ]
-            }
+            },
+            "updatedAt": "2026-10-14T15:42:10.000Z",
+            "orderState": {
+              "__typename": "OrderConfirmed"
+            },
+            "refunds": null,
+            "cancellations": null,
+            "paymentAdjustments": null
           }
         ],
-        "pagination": {"nextCursor": "e**********************Q"}
+        "pagination": {
+          "nextCursor": "sample-next-page"
+        }
       }
     }
   }

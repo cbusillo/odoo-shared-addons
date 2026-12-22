@@ -23,7 +23,14 @@ class TestPrinterPreferences(HttpCase):
         )
         client = Mock()
         client.printers.return_value = [{"id": 490, "name": "Fixture label printer", "computer": {"name": "Desk"}}]
-        with patch.object(type(self.env["printnode.routing"]), "_client", return_value=client):
+
+        def close_saved_preferences(_user: object) -> dict:
+            return {"type": "ir.actions.act_window_close"}
+
+        with (
+            patch.object(type(self.env["printnode.routing"]), "_client", return_value=client),
+            patch.object(type(person), "preference_save", close_saved_preferences),
+        ):
             self.browser_js(
                 "/odoo",
                 """
@@ -74,12 +81,16 @@ class TestPrinterPreferences(HttpCase):
                     }
                     await click(`${row} [name="printer_id"]`);
                     await selectFixture("printer_id", "Fixture label printer");
-                    const bounds = query(row).getBoundingClientRect();
+                    const save = '.o_dialog button[name="preference_save"]';
+                    await click(save);
+                    await waitFor(() => !query(save));
+                    await openPrinters();
+                    const savedRow = await waitFor(() => byText(row, "Fixture label printer"));
+                    const bounds = savedRow.getBoundingClientRect();
                     if (bounds.left < 0 || bounds.right > innerWidth) {
                         throw new Error("The printer choices overflow the phone viewport");
                     }
-                    window.addEventListener("pagehide", () => console.log("test successful"), { once: true });
-                    await click('.o_dialog button[name="preference_save"]');
+                    console.log("test successful");
                 })().catch((error) => console.error(error.message));
                 """,
                 login=person.login,

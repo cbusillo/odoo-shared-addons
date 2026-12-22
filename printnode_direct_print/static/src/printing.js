@@ -5,6 +5,7 @@ import { useService } from "@web/core/utils/hooks";
 import { ORM } from "@web/core/orm_plugin";
 import { patch } from "@web/core/utils/patch";
 import { DropdownItem } from "@web/core/dropdown/dropdown_item";
+import { standardWidgetProps } from "@web/views/widgets/standard_widget_props";
 import { ActionMenus } from "@web/search/action_menus/action_menus";
 
 export async function routeReport(action, orm) {
@@ -29,23 +30,22 @@ export function printReport(action, { downloadPrintNodePdf }) {
     return routeReport(action, usePlugin(ORM));
 }
 
-export function myPrintersItem() {
-    const orm = usePlugin(ORM);
-    const action = useService("action");
-    return {
-        type: "item",
-        id: "my_printers",
-        description: _t("My printers"),
-        sequence: 55,
-        callback: async () => {
-            const description = await orm.call("printnode.preference", "action_my_printers", []);
-            await action.doAction(description);
-        },
-    };
+class FindPrinters extends Component {
+    static template = "printnode_direct_print.FindPrinters";
+    props = useProps(standardWidgetProps);
+    orm = usePlugin(ORM);
+    action = useService("action");
+
+    async findPrinters() {
+        const result = await this.orm.call("printnode.printer", "action_discover", [], {
+            reload_catalog_view: false,
+        });
+        await this.action.doAction(result);
+    }
 }
 
 registry.category("ir.actions.report handlers").add("printnode_direct_print", printReport);
-registry.category("user_menuitems").add("printnode_my_printers", myPrintersItem);
+registry.category("view_widgets").add("printnode_find_printers", { component: FindPrinters });
 
 const downloadAction = "printnode_direct_print.download_pdf";
 

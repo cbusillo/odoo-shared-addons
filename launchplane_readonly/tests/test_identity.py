@@ -888,8 +888,8 @@ console.log({json.dumps(DEFAULT_SUCCESS_SIGNAL)});""",
         self.user.invalidate_recordset(["tz"])
         self.assertEqual(self.user.tz, login_timezone)
         if "printnode.preference" in self.env.registry:
-            preference = self.env["printnode.preference"]
-            self.assertEqual(self._rpc(preference._name, "action_my_printers", [])["res_model"], preference._name)
+            preferences = self._rpc(self.user._name, "web_read", [[self.user.id], {"printnode_preference_ids": {}}])
+            self.assertEqual(preferences[0]["printnode_preference_ids"], [])
             with patch.object(type(self.env["printnode.routing"]), "_client") as client:
                 with self.assertRaises(JsonRpcException):
                     self._rpc("printnode.printer", "action_discover", [])

@@ -1,8 +1,9 @@
 # Personal printer routing
 
-Each person chooses one printer for each physical paper size in **My printers**
-in the user menu. **Find printers** explicitly refreshes the list of discovered
-printers and says how many it found; the person then adds a choice with **New**.
+Each person chooses one printer for each physical paper size in **My Preferences → Printers**. **Find printers** explicitly refreshes the list of discovered
+printers and says how many it found. Use **Add a line** to choose a paper size
+and a printer, then save My Preferences. Edit the printer on a saved row. To
+replace its paper size, remove the row and add a choice for the new size.
 Opening settings does not contact PrintNode. Saved choices remain
 visible when a printer is removed or disconnected. In a user's Access Rights,
 a Settings administrator can set **Printers** to **Administrator**. People with
@@ -17,13 +18,13 @@ found by its dimensions whichever format's name it carries. Orientation does not
 another preference: sorted dimensions rounded to tenths of a millimeter form
 the key. Custom native dimensions use the precision Odoo supports. Raw-label
 addons declare their stock as a normal paperformat XML data record. Users never
-type dimensions. To print somewhere else for a while, edit My printers and
+type dimensions. To print somewhere else for a while, edit the choice in My Preferences → Printers and
 restore the choice afterward; there is no temporary switch.
 
 The selected paperformat is a native relation, so a referenced declaration cannot
 be deleted. The stored physical key changes when the person chooses a size;
 editing a report's declaration to another size requires choosing that new stock
-in My printers rather than silently moving the old default.
+in My Preferences → Printers rather than silently moving the old default.
 
 ### Printing dot for dot
 
@@ -34,7 +35,7 @@ A driver paper is the printer driver's own paper name, such as `w162h288`:
 its first number is the width across the printhead and its second the length
 along the feed, so the name carries the driver's orientation. The list shows
 that reading. PrintNode often reports neither sizes nor DPI for label drivers,
-so a person enters both once per printer, and everyone's My printers choice
+so a person enters both once per printer, and each person's printer choice
 uses them. Rediscovery keeps them; a printer on a new PrintNode computer is a
 new record and needs them again.
 

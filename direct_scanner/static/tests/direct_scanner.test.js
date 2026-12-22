@@ -195,6 +195,9 @@ test("the connected panel shows one group of scanner codes at a time", async () 
     await animationFrame();
     await animationFrame();
     expect(CONNECTED).toHaveCount(1);
+    expect(captions(PANEL)).toEqual(guide.direct.map((code, index) => `${index + 1}. ${code.name}`));
+    await contains(BUTTON).click();
+    await contains(BUTTON).click();
     const keyboard = `${PANEL} .o_direct_scanner_keyboard_codes`;
     const settings = `${PANEL} .o_direct_scanner_settings_codes`;
     expect(keyboard).toBeVisible();
@@ -209,6 +212,10 @@ test("the connected panel shows one group of scanner codes at a time", async () 
     await contains(`${keyboard} summary`).click();
     expect(`${settings}[open]`).toHaveCount(0);
     expect(`${keyboard}[open]`).toHaveCount(1);
+    hid.notify("disconnect", scanner);
+    await animationFrame();
+    expect(`${keyboard}[open]`).toHaveCount(1);
+    expect(captions(keyboard)).toEqual(guide.keyboard.map((code, index) => `${index + 1}. ${code.name}`));
 });
 
 test("a company with two scanner models chooses whose codes to show", async () => {

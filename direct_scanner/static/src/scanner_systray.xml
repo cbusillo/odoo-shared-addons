@@ -65,7 +65,7 @@
         </t>
     </t>
     <t t-name="direct_scanner.SetupCodes">
-        <div t-if="isSettings" class="mb-2">Choose a setting. If both codes are listed, scan Presentation Mode before Slow down repeat reads.</div>
+        <div t-if="isSettings" class="mb-2">Choose a setting. For hands-free scanning, enable presentation mode before setting the repeat-read delay.</div>
         <div t-else="" class="mb-2" t-out="this.intro"/>
         <figure t-foreach="isSettings ? steps : this.steps" t-as="step" t-key="step.id" class="mb-3">
             <figcaption t-out="isSettings ? step.name : `${step_index + 1}. ${step.name}`"/>

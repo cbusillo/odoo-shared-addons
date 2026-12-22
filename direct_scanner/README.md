@@ -234,3 +234,21 @@ without a sound, a beep or a line in the last scans.
 
 Keep the scanner's batch mode off. Stored scans would otherwise arrive later,
 on whatever screen is open by then.
+
+### Honeywell firmware
+
+Odoo reads the base and scanner firmware when a supported Voyager connects. If
+the paired scanner is asleep or out of range, the panel shows **Scanner not
+checked yet** and tries again on the next scan. The panel shows each responding
+device's serial and application firmware.
+
+An outdated device turns the scanner button red while scanning stays available.
+In **Settings → Barcode Scanners → Scanner Devices**, administrators can see the
+last browser station and user, and the activity with the EZConfig steps. The
+activity is assigned to a company administrator. Connecting the same device at
+another station updates its record. A later read at or above the model minimum
+closes the activity.
+
+Set the minimum base and scanner firmware in **Scanner Models**. An empty
+minimum and a version in a different format produce no warning. Use Windows
+EZConfig for firmware updates.

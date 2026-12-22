@@ -161,3 +161,43 @@ class TestDirectScanner(HttpCase):
             with self.assertRaises(AccessError):
                 scanner.with_user(self.portal).find_for_field("res.partner", "CODE", [])
         self.assertIsNone(scanner.with_user(self.staff).find_for_field("res.partner", "CODE", []))
+
+    def test_firmware_activity_follows_a_serial_across_stations_and_closes_after_an_update(self) -> None:
+        self.env["res.config.settings"].create({"direct_scanner_enabled": True}).execute()
+        model = self.env.ref("direct_scanner.honeywell_voyager_1472g")
+        minimum = model.minimum_base_firmware
+        old = f"{minimum[:2]}{int(minimum[2:8]) - 1:06d}{minimum[8:]}"
+        first_station = "11111111-1111-4111-8111-111111111111"
+        second_station = "22222222-2222-4222-8222-222222222222"
+        scanner = self.env["direct.scanner"].with_user(self.staff)
+        reading = {"kind": "base", "serial": "BASE-001", "version": old}
+        self.assertEqual(scanner.record_firmware(0x1193, first_station, reading), "outdated")
+        device = self.env["direct.scanner.device"].search([("serial", "=", reading["serial"])])
+        activity = device.activity_ids
+        self.assertTrue(activity)
+        self.assertEqual(scanner.record_firmware(0x1193, second_station, reading), "outdated")
+        self.assertEqual(device.station, second_station)
+        self.assertEqual(device.user_id, self.staff)
+        self.assertEqual(device.activity_ids, activity)
+        for unknown in ("unrecognized", f"XX{minimum[2:]}", f"{minimum[:-1]}"):
+            self.assertEqual(scanner.record_firmware(0x1193, second_station, {**reading, "version": unknown}), "unknown")
+            self.assertEqual(device.activity_ids, activity)
+        self.assertEqual(scanner.record_firmware(0x1193, second_station, {**reading, "version": minimum}), "current")
+        self.assertFalse(device.activity_ids)
+        with self.assertRaises(AccessError):
+            device.with_user(self.staff).firmware = old
+        with self.assertRaises(AccessError):
+            model.with_user(self.staff).minimum_base_firmware = old
+        with self.assertRaises(AccessError):
+            scanner.with_user(self.portal).record_firmware(0x1193, second_station, reading)
+
+    def test_a_scanner_without_a_minimum_is_recorded_and_never_gets_an_activity(self) -> None:
+        self.env["res.config.settings"].create({"direct_scanner_enabled": True}).execute()
+        scanner = self.env["direct.scanner"].with_user(self.staff)
+        station = "11111111-1111-4111-8111-111111111111"
+        reading = {"kind": "scanner", "serial": "SCANNER-001"}
+        self.assertEqual(scanner.record_firmware(0x1193, station, reading), "unknown")
+        self.assertEqual(scanner.record_firmware(0x1193, station, {**reading, "version": "FK000221BAA"}), "no_minimum")
+        device = self.env["direct.scanner.device"].search([("serial", "=", reading["serial"])])
+        self.assertEqual(device.firmware, "FK000221BAA")
+        self.assertFalse(device.activity_ids)

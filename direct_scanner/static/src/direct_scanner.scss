@@ -56,3 +56,9 @@
         padding: map-get($spacers, 2) 0;
     }
 }
+
+.o_direct_scanner.o_direct_scanner_firmware_warning {
+    background-color: var(--bs-danger) !important;
+    color: white !important;
+    white-space: normal;
+}

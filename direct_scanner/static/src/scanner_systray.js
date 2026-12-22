@@ -91,6 +91,15 @@ class ScannerPanel extends Component {
         return _t("Connected: %s", this.scanner.scanners().map(describeDevice).join(", "));
     }
 
+    firmwareLabel(reading) {
+        if (!reading.serial) {
+            return reading.kind === "base" ? _t("Base not checked yet") : _t("Scanner not checked yet");
+        }
+        const kind = reading.kind === "base" ? _t("Base") : _t("Scanner");
+        const version = reading.version || _t("Unknown firmware");
+        return _t("%(device)s %(serial)s · %(version)s", { device: kind, serial: reading.serial, version });
+    }
+
     get companyGuides() {
         return this.state.guides.filter((guide) => guide.is_company_model);
     }
@@ -308,7 +317,14 @@ export class ScannerSystray extends Component {
         return this.scanner.scanners().length > 0;
     }
 
+    get needsFirmwareUpdate() {
+        return this.scanner.firmwareReadings().some(({ status }) => status === "outdated");
+    }
+
     get label() {
+        if (this.needsFirmwareUpdate) {
+            return _t("Firmware update needed");
+        }
         if (!canUseDirectScanner()) {
             return _t("Scanner");
         }

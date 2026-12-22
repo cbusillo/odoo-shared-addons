@@ -3,6 +3,7 @@
         <field name="name">Honeywell Voyager 1472g</field>
         <field name="usb_vendor_id">0c2e</field>
         <field name="supports_hid_pos" eval="True"/>
+        <field name="minimum_base_firmware">GK000506BAA</field>
         <field name="guide_url">https://www.posnet.com.pl/files/products_download/385/vg147x-ug1.pdf</field>
     </record>
     <record id="honeywell_voyager_1472g_hid_pos" model="direct.scanner.setup.code">

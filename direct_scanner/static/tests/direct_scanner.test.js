@@ -1227,3 +1227,82 @@ test("with one scanner connected, the codes offer a second one its own model and
     expect(queryAllTexts(".o_dialog figcaption")).toEqual(["1. Typing mode"]);
     expect(".o_dialog button:contains(Connect scanner)").toHaveCount(1);
 });
+
+function sendFirmware(scanner, name, serial, version, betweenReports = () => {}) {
+    const application = version ? `Software Part Number: ${version}\r\n` : "";
+    const reply =
+        `REVINFProduct Name: ${name}\r\nBoot Revision: BOOT\r\n` +
+        application + `Serial Number: ${serial}\r\nSupported IF: Standard\r\n\x06.`;
+    for (let offset = 0; offset < reply.length; offset += 56) {
+        scanner.send(honeywellReport(reply.slice(offset, offset + 56), {
+            continued: offset + 56 < reply.length,
+            symbology: "]Z6",
+            codeId: 0x36,
+        }));
+        if (offset === 0) {
+            betweenReports();
+        }
+    }
+}
+
+const FIRMWARE_WARNING = `${BUTTON}.o_direct_scanner_firmware_warning`;
+
+test("firmware reports and a split barcode can be interleaved", async () => {
+    const scanner = Object.assign(new FakeScanner({ canRazz: true }), { productId: 0x1193 });
+    answerWith();
+    onRpc("direct.scanner", "record_firmware", ({ args: [, , reading] }) => {
+        expect.step([reading.kind, reading.serial, reading.version]);
+        return reading.kind === "base" ? "outdated" : "unknown";
+    });
+    await openOdoo({ scanner });
+    scanner.send(honeywellReport("FAST", { continued: true }));
+    sendFirmware(scanner, "14XX Charge & Communication Base", "BASE-001", "GK000470BAA", () => {
+        scanner.scan("SCAN");
+    });
+    await animationFrame();
+    expect(FIRMWARE_WARNING).toHaveCount(1);
+    await contains(BUTTON).click();
+    expect(PANEL).toHaveText(/Scanner not checked yet/);
+    await advanceTime(1600);
+    scanner.scan("WAKE");
+    sendFirmware(scanner, "Voyager XP 1472g Wireless Area-Imaging Scanner", "SCAN-001", "unrecognized");
+    await animationFrame();
+    expect(PANEL).toHaveText(/SCAN-001.*unrecognized/);
+    expect(FIRMWARE_WARNING).toHaveCount(1);
+    expect.verifySteps([
+        "FASTSCAN",
+        ["base", "BASE-001", "GK000470BAA"],
+        "WAKE",
+        ["scanner", "SCAN-001", "unrecognized"],
+    ]);
+});
+
+test("a disconnect discards a partial response and a current base has no warning", async () => {
+    const scanner = Object.assign(new FakeScanner({ canRazz: true }), { productId: 0x1193 });
+    onRpc("direct.scanner", "record_firmware", ({ args: [, , reading] }) => {
+        expect.step(reading.serial);
+        return "current";
+    });
+    const { hid } = await openOdoo({ scanner });
+    scanner.send(honeywellReport("REVINFProduct Name: 14XX Base\r\n", {
+        continued: true,
+        symbology: "]Z0",
+    }));
+    hid.notify("disconnect", scanner);
+    scanner.send(honeywellReport("Serial Number: DROPPED\r\n\x06.", { symbology: "]Z0" }));
+    hid.notify("connect", scanner);
+    await animationFrame();
+    sendFirmware(scanner, "14XX Base", "CURRENT", "GK999999BAA");
+    await animationFrame();
+    expect(FIRMWARE_WARNING).toHaveCount(0);
+    expect.verifySteps(["CURRENT"]);
+});
+
+test("a non-Honeywell scanner receives no firmware queries", async () => {
+    const scanner = Object.assign(new FakeScanner({ canRazz: true }), {
+        vendorId: 0x1234,
+        productId: 0x1193,
+    });
+    await openOdoo({ scanner });
+    expect(scanner.sent).toEqual([]);
+});

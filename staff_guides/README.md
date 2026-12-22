@@ -24,9 +24,9 @@ with a pending initial revision. Approve it from **Change Requests** to show
 it in Staff Training.
 
 For an approver editing a guide's body, **Save** sends it to review. Then
-choose **Change Requests**, open the pending row and select **Approve**.
-That adds three clicks. OCA has no automatic approval setting limited to the
-approver's own edits in an approval-required category.
+select **Approve my latest change** in the notice above the guide. To approve
+someone else's change, choose **Change Requests**, open the pending row and
+select **Approve**.
 
 Approvers can create guides from the Knowledge page list by choosing a guide
 category. Before approving, check the diff against the current page if more

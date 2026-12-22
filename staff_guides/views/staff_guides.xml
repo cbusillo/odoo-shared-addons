@@ -29,6 +29,9 @@
             <field name="is_approval_required" position="after">
                 <field name="staff_guides_root_id" invisible="1"/>
             </field>
+            <xpath expr="//div[@invisible='not is_approval_required']" position="attributes">
+                <attribute name="invisible">not is_approval_required or (staff_guides_root_id and has_changes_pending_approval)</attribute>
+            </xpath>
             <field name="draft_name" position="attributes">
                 <attribute name="invisible">staff_guides_root_id</attribute>
                 <attribute name="required">not staff_guides_root_id</attribute>

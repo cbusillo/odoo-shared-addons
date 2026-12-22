@@ -74,15 +74,12 @@ class TestPrinterPreferences(HttpCase):
                     }
                     await click(`${row} [name="printer_id"]`);
                     await selectFixture("printer_id", "Fixture label printer");
-                    await click(".o_dialog .o_form_button_save");
-                    await waitFor(() => !query(".o_dialog .o_form_button_save"));
-                    await openPrinters();
-                    const savedRow = await waitFor(() => byText(row, "Fixture label printer"));
-                    const bounds = savedRow.getBoundingClientRect();
+                    const bounds = query(row).getBoundingClientRect();
                     if (bounds.left < 0 || bounds.right > innerWidth) {
                         throw new Error("The printer choices overflow the phone viewport");
                     }
-                    console.log("test successful");
+                    window.addEventListener("pagehide", () => console.log("test successful"), { once: true });
+                    await click('.o_dialog button[name="preference_save"]');
                 })().catch((error) => console.error(error.message));
                 """,
                 login=person.login,

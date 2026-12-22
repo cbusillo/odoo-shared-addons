@@ -155,8 +155,8 @@ class DirectScannerDevice(models.Model):
         managers = self.env.ref("base.group_system").all_user_ids.filtered(
             lambda manager: self._firmware_assignee_can_read(manager, self.env["res.role"])
         )
-        manager = managers.sorted(lambda manager: (not manager.login_date, manager.id))[:1]
-        return {"user_id": manager.id, "role_id": False} if manager else None
+        fallback = managers.sorted(lambda manager: (not manager.login_date, manager.id))[:1]
+        return {"user_id": fallback.id, "role_id": False} if fallback else None
 
     def _update_firmware_activity(self, status: str) -> None:
         self.ensure_one()

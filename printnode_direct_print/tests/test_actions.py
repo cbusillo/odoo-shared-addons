@@ -84,8 +84,12 @@ class TestPrinterPreferences(HttpCase):
                     await selectFixture("printer_id", "Fixture label printer");
                     const printerInput = `${row} .o_field_widget[name="printer_id"] input`;
                     await waitFor(() => query(printerInput)?.value.includes("Fixture label printer"));
+                    await click('button[name="printnode_printers"]');
+                    await waitFor(() => !query(printerInput) && byText(row, "Fixture label printer"));
                     const save = '.o_dialog:not(.o_inactive_modal) button[name="preference_save"]';
-                    await click(`${save}:enabled`);
+                    const saveButton = await waitFor(() => query(`${save}:enabled`));
+                    saveButton.focus();
+                    saveButton.click();
                     await waitFor(() => {
                         const invalid = document.querySelectorAll(".o_dialog .o_field_invalid, .o_dialog .o_invalid_cell");
                         if (invalid.length) {

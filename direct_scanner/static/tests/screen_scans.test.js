@@ -1,3 +1,4 @@
+import { defineMailModels } from "@mail/../tests/mail_test_helpers";
 import { animationFrame, beforeEach, expect, queryAllTexts, test } from "@odoo/hoot";
 import { Component, useProps, xml } from "@odoo/owl";
 import { addOneToLines } from "@direct_scanner/scan_lines";
@@ -88,6 +89,8 @@ class Order extends models.Model {
         list: `<list js_class="test_scanned_orders"><field name="note"/></list>`,
     };
 }
+defineMailModels();
+
 defineModels([Part, Unit, Line, Order]);
 
 /** Another product's many2one input, with its own way of taking a value. */
@@ -365,6 +368,7 @@ test("a list made to take scans gets them, and leaves other codes to the lookup"
     await scan("KEYBOARD");
     expect(".o_notification").toHaveCount(0);
     await contains(".o_menu_systray .o_direct_scanner").click();
+    await contains(".o_direct_scanner_recent summary").click();
     expect(".o_direct_scanner_recent").toHaveText(/KEYBOARD in 4 orders of order/);
     await contains(".o_menu_systray .o_direct_scanner").click();
     await scan("1G07C02");

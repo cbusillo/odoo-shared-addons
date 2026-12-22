@@ -31,6 +31,8 @@
                         <group>
                             <field name="supports_hid_pos"/>
                             <field name="guide_url" widget="url"/>
+                            <field name="minimum_base_firmware"/>
+                            <field name="minimum_scanner_firmware"/>
                         </group>
                     </group>
                     <field name="setup_code_ids">

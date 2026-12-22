@@ -30,6 +30,8 @@ class DirectScannerModel(models.Model):
         default=True,
         help="The scanner has a HID POS mode, also called USB HID Bar Code Scanner. Without it, the scanner types like a keyboard.",
     )
+    minimum_base_firmware = fields.Char("Minimum Base Firmware")
+    minimum_scanner_firmware = fields.Char("Minimum Scanner Firmware")
     guide_url = fields.Char("Maker's Guide")
     setup_code_ids = fields.One2many("direct.scanner.setup.code", "model_id", "Setup Codes")
 

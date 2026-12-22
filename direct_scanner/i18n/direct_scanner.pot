@@ -1,0 +1,188 @@
+# Translation of Odoo Server.
+# This file contains the translation of the following modules:
+# 	* direct_scanner
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: Odoo Server 20.0\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-12-22 19:32+0000\n"
+"PO-Revision-Date: 2026-12-22 19:32+0000\n"
+"Last-Translator: \n"
+"Language-Team: \n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: \n"
+"Plural-Forms: \n"
+
+#. module: direct_scanner
+#. odoo-javascript
+#: code:addons/direct_scanner/static/src/scanner_systray.js:0
+msgid ""
+"%(device)s %(serial)s · %(version)s, needs %(minimum)s or newer · Update "
+"with EZConfig"
+msgstr ""
+
+#. module: direct_scanner
+#. odoo-javascript
+#: code:addons/direct_scanner/static/src/scanner_systray.js:0
+msgid "%(device)s %(serial)s · %(version)s"
+msgstr ""
+
+#. module: direct_scanner
+#: model:ir.model.constraint,message:direct_scanner.constraint_direct_scanner_device_serial_unique
+msgid "A scanner serial number can only be recorded once."
+msgstr ""
+
+#. module: direct_scanner
+#: model:ir.model,name:direct_scanner.model_direct_scanner_device
+msgid "Barcode scanner device"
+msgstr ""
+
+#. module: direct_scanner
+#. odoo-javascript
+#: code:addons/direct_scanner/static/src/scanner_systray.js:0
+#: model:ir.model.fields.selection,name:direct_scanner.selection__direct_scanner_device__kind__base
+msgid "Base"
+msgstr ""
+
+#. module: direct_scanner
+#. odoo-javascript
+#: code:addons/direct_scanner/static/src/scanner_systray.js:0
+msgid "Base firmware update needed"
+msgstr ""
+
+#. module: direct_scanner
+#. odoo-javascript
+#: code:addons/direct_scanner/static/src/scanner_systray.js:0
+msgid "Base not checked yet"
+msgstr ""
+
+#. module: direct_scanner
+#: model:ir.model.fields,field_description:direct_scanner.field_direct_scanner_device__station
+msgid "Browser Station"
+msgstr ""
+
+#. module: direct_scanner
+#: model:ir.model,name:direct_scanner.model_res_company
+#: model:ir.model.fields,field_description:direct_scanner.field_direct_scanner_device__company_id
+msgid "Company"
+msgstr ""
+
+#. module: direct_scanner
+#: model:ir.model.fields,field_description:direct_scanner.field_direct_scanner_device__firmware
+msgid "Firmware"
+msgstr ""
+
+#. module: direct_scanner
+#. odoo-javascript
+#: code:addons/direct_scanner/static/src/scanner_systray.js:0
+msgid "Firmware update needed"
+msgstr ""
+
+#. module: direct_scanner
+#: model:ir.model.fields,field_description:direct_scanner.field_direct_scanner_device__kind
+msgid "Kind"
+msgstr ""
+
+#. module: direct_scanner
+#: model:ir.model.fields,field_description:direct_scanner.field_direct_scanner_device__last_seen
+msgid "Last Seen"
+msgstr ""
+
+#. module: direct_scanner
+#: model:ir.model.fields,field_description:direct_scanner.field_direct_scanner_device__user_id
+msgid "Last Seen By"
+msgstr ""
+
+#. module: direct_scanner
+#: model:ir.model.fields,field_description:direct_scanner.field_direct_scanner_model__minimum_base_firmware
+msgid "Minimum Base Firmware"
+msgstr ""
+
+#. module: direct_scanner
+#: model:ir.model.fields,field_description:direct_scanner.field_direct_scanner_model__minimum_scanner_firmware
+msgid "Minimum Scanner Firmware"
+msgstr ""
+
+#. module: direct_scanner
+#: model:ir.model.fields,field_description:direct_scanner.field_direct_scanner_device__model_id
+#: model:ir.model.fields,field_description:direct_scanner.field_direct_scanner_setup_code__model_id
+msgid "Model"
+msgstr ""
+
+#. module: direct_scanner
+#. odoo-python
+#: code:addons/direct_scanner/models/direct_scanner_device.py:0
+msgid "Odoo read firmware at or above the model minimum."
+msgstr ""
+
+#. module: direct_scanner
+#. odoo-python
+#: code:addons/direct_scanner/models/direct_scanner_device.py:0
+msgid ""
+"On Windows, open Honeywell EZConfig. For the Voyager 1472g, scan the USB "
+"Serial setup code if EZConfig cannot see the device. Choose Update Firmware,"
+" select the correct firmware file, and wait for Flash Operation Complete. "
+"Update the scanner before the base if both need an update. Scan the USB HID "
+"Barcode Scanner setup code, reconnect in Odoo, and run Test scan."
+msgstr ""
+
+#. module: direct_scanner
+#. odoo-javascript
+#: code:addons/direct_scanner/static/src/scanner_systray.js:0
+#: model:ir.model.fields.selection,name:direct_scanner.selection__direct_scanner_device__kind__scanner
+msgid "Scanner"
+msgstr ""
+
+#. module: direct_scanner
+#: model:ir.actions.act_window,name:direct_scanner.direct_scanner_device_action
+#: model_terms:ir.ui.view,arch_db:direct_scanner.res_config_settings_view_form
+msgid "Scanner Devices"
+msgstr ""
+
+#. module: direct_scanner
+#: model:mail.activity.type,name:direct_scanner.activity_scanner_firmware
+msgid "Scanner firmware update"
+msgstr ""
+
+#. module: direct_scanner
+#. odoo-javascript
+#: code:addons/direct_scanner/static/src/scanner_systray.js:0
+msgid "Scanner firmware update needed"
+msgstr ""
+
+#. module: direct_scanner
+#. odoo-javascript
+#: code:addons/direct_scanner/static/src/scanner_systray.js:0
+msgid "Scanner not checked yet"
+msgstr ""
+
+#. module: direct_scanner
+#: model:ir.model.fields,field_description:direct_scanner.field_direct_scanner_device__serial
+msgid "Serial Number"
+msgstr ""
+
+#. module: direct_scanner
+#. odoo-javascript
+#: code:addons/direct_scanner/static/src/scanner_systray.xml:0
+msgid "Station"
+msgstr ""
+
+#. module: direct_scanner
+#. odoo-python
+#: code:addons/direct_scanner/models/direct_scanner_device.py:0
+msgid "This scanner model has no firmware minimum."
+msgstr ""
+
+#. module: direct_scanner
+#. odoo-javascript
+#: code:addons/direct_scanner/static/src/scanner_systray.js:0
+msgid "Unknown firmware"
+msgstr ""
+
+#. module: direct_scanner
+#. odoo-python
+#: code:addons/direct_scanner/models/direct_scanner_device.py:0
+msgid "Update scanner firmware with EZConfig"
+msgstr ""

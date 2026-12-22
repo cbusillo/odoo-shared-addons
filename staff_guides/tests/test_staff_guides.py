@@ -1,5 +1,7 @@
 from ast import literal_eval
+from typing import Literal
 
+import odoo
 from odoo import Command
 from odoo.exceptions import AccessError
 from odoo.tests import TransactionCase, new_test_user, tagged
@@ -29,14 +31,14 @@ class TestStaffGuides(TransactionCase):
         cls.guide = cls.env.ref("staff_guides.test_training_guide")
 
     @classmethod
-    def _load_seed(cls, mode: str) -> None:
+    def _load_seed(cls, mode: Literal["init", "update"]) -> None:
         convert_file(cls.env, "staff_guides", "tests/seed_guides.xml", {}, mode=mode, noupdate=True)
 
     def _enable_approvals(self) -> None:
         self.category.write({"staff_guides_category": True, "approval_required": True, "approver_gid": self.approver_group.id})
 
     def _request(self, content: str) -> "odoo.model.document_page_history":
-        return self.env["document.page.history"].with_user(self.proposer).create({"page_id": self.guide.id, "content": content})
+        return self.env["document.page.history"].with_user(self.proposer).create([{"page_id": self.guide.id, "content": content}])
 
     def test_pending_revision_is_private_and_proposer_cannot_publish(self) -> None:
         self._enable_approvals()
@@ -75,7 +77,7 @@ class TestStaffGuides(TransactionCase):
         restored = (
             self.env["document.page.history"]
             .with_user(self.approver)
-            .create({"page_id": self.guide.id, "content": original.content, "summary": "Restore earlier version"})
+            .create([{"page_id": self.guide.id, "content": original.content, "summary": "Restore earlier version"}])
         )
         restored.action_approve()
         self.assertEqual(self.guide.with_user(self.read_user).content, original.content)

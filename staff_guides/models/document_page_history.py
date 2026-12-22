@@ -1,3 +1,6 @@
+from typing import Literal
+
+import odoo
 from odoo import api, models
 from odoo.exceptions import AccessError
 
@@ -13,17 +16,17 @@ class DocumentPageHistory(models.Model):
         defaults = self.default_get(["page_id", *_APPROVAL_FIELDS])
         for vals in vals_list:
             values = defaults | vals
-            page = self.env["document.page"].sudo().browse(values.get("page_id"))
+            page = self.env["document.page"].sudo().browse(values.get("page_id") or 0)
             if page and page.staff_guides_root_id:
                 if values.get("state", "draft") != "draft" or values.get("approved_date") or values.get("approved_uid"):
                     raise AccessError(self.env._("Staff guide change requests must start as drafts."))
                 page.with_env(self.env).check_access("read")
         return super().create(vals_list)
 
-    def write(self, vals: "odoo.values.document_page_history") -> bool:
+    def write(self, vals: "odoo.values.document_page_history") -> Literal[True]:
         if not self.env.su:
             guides = self.sudo().filtered("page_id.staff_guides_root_id")
-            target = self.env["document.page"].sudo().browse(vals.get("page_id"))
+            target = self.env["document.page"].sudo().browse(vals.get("page_id") or 0)
             if "page_id" in vals and (guides or target.staff_guides_root_id):
                 raise AccessError(self.env._("A staff guide change request cannot be moved to a different page."))
             if (
@@ -57,6 +60,9 @@ class DocumentPageHistory(models.Model):
 
     def _check_staff_guides_action(self, *, approver_only: bool = False) -> None:
         guides = self.sudo().filtered("page_id.staff_guides_root_id").with_env(self.env)
+        if not guides:
+            return
+
         guides.check_access("write")
         for revision in guides.sudo():
             if revision.state != "approved":

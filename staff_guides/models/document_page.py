@@ -1,3 +1,6 @@
+from typing import Literal
+
+import odoo
 from odoo import api, fields, models
 from odoo.exceptions import AccessError, ValidationError
 
@@ -28,11 +31,11 @@ class DocumentPage(models.Model):
     @api.model_create_multi
     def create(self, vals_list: list["odoo.values.document_page"]) -> "odoo.model.document_page":
         defaults = self.default_get(["parent_id"])
-        parent_ids = {vals.get("parent_id", defaults.get("parent_id")) for vals in vals_list}
-        self.browse(parent_ids - {None, False})._check_staff_guides_page_edit()
+        parent_ids = {vals.get("parent_id", defaults.get("parent_id")) or 0 for vals in vals_list}
+        self.browse(parent_ids - {0})._check_staff_guides_page_edit()
         return super().create(vals_list)
 
-    def write(self, vals: "odoo.values.document_page") -> bool:
+    def write(self, vals: "odoo.values.document_page") -> Literal[True]:
         self._check_staff_guides_page_edit()
         if vals.get("parent_id"):
             self.browse(vals["parent_id"])._check_staff_guides_page_edit()

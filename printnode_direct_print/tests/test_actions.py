@@ -74,7 +74,7 @@ class TestPrinterPreferences(HttpCase):
                     };
                     await selectFixture("paperformat_id", "Fixture stock");
                     await click("button.o_printnode_find_printers");
-                    await waitFor(() => query(".o_notification"));
+                    await click(".o_notification .o_notification_close");
                     const row = `${rows} .o_data_row`;
                     if (!byText(row, "Fixture stock") && !query(`${row} input`)?.value.includes("Fixture stock")) {
                         throw new Error("Discovery lost the unsaved paper choice");
@@ -85,11 +85,11 @@ class TestPrinterPreferences(HttpCase):
                     await click(save);
                     await waitFor(() => !query(save));
                     await openPrinters();
-                    const savedRow = await waitFor(() => byText(row, "Fixture label printer"));
-                    const bounds = savedRow.getBoundingClientRect();
-                    if (bounds.left < 0 || bounds.right > innerWidth) {
-                        throw new Error("The printer choices overflow the phone viewport");
-                    }
+                    await waitFor(() => {
+                        const savedRow = byText(row, "Fixture label printer");
+                        const bounds = savedRow?.getBoundingClientRect();
+                        return bounds && bounds.left >= 0 && bounds.right <= innerWidth;
+                    });
                     console.log("test successful");
                 })().catch((error) => console.error(error.message));
                 """,

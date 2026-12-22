@@ -54,11 +54,16 @@ const SCANNER_FOCUS_LOCK = "direct_scanner.focus";
 const BACKGROUND_SCANNER_LOCK = "direct_scanner.background";
 const IGNORED_SCANS_KEY = "direct_scanner.ignored_scans";
 
+function scannerLockName(device) {
+    return `${BACKGROUND_SCANNER_LOCK}.${device.vendorId}.${device.productId}`;
+}
+
 class ScannerTabFeedback {
     constructor(showWarning) {
         this.showWarning = showWarning;
         this.locks = navigator.locks;
         this.backgroundTurns = Promise.resolve();
+        this.backgroundLocks = new Map();
     }
 
     hold(name, acquired) {
@@ -80,7 +85,7 @@ class ScannerTabFeedback {
         };
     }
 
-    update(isFocused, hasScanner) {
+    updateFocus(isFocused) {
         if (!this.locks || this.suspended) {
             return;
         }
@@ -96,26 +101,38 @@ class ScannerTabFeedback {
                 }
             });
         }
-        if (!hasScanner) {
-            this.releaseBackground();
-        } else {
-            this.releaseOwner ??= this.hold(BACKGROUND_SCANNER_LOCK, () => {
-                this.ownsBackground = true;
-            });
-        }
     }
 
-    releaseBackground() {
-        this.ownsBackground = false;
-        this.releaseOwner?.();
-        this.releaseOwner = null;
+    updateDevices(devices) {
+        if (!this.locks || this.suspended) {
+            return;
+        }
+        const lockNames = new Set(devices.filter((device) => device.opened).map(scannerLockName));
+        for (const [name, owner] of this.backgroundLocks) {
+            if (!lockNames.has(name)) {
+                owner.release();
+                this.backgroundLocks.delete(name);
+            }
+        }
+        for (const name of lockNames) {
+            if (!this.backgroundLocks.has(name)) {
+                const owner = { acquired: false };
+                owner.release = this.hold(name, () => {
+                    owner.acquired = true;
+                });
+                this.backgroundLocks.set(name, owner);
+            }
+        }
     }
 
     suspend() {
         this.suspended = true;
         this.releaseFocus?.();
         this.releaseFocus = null;
-        this.releaseBackground();
+        for (const owner of this.backgroundLocks.values()) {
+            owner.release();
+        }
+        this.backgroundLocks.clear();
     }
 
     disable() {
@@ -123,30 +140,33 @@ class ScannerTabFeedback {
         this.locks = null;
     }
 
-    refuseInBackground(report) {
+    refuseInBackground(device, report) {
         if (!this.locks) {
             report(true);
             return;
         }
-        if (!this.ownsBackground) {
+        const name = scannerLockName(device);
+        const owner = this.backgroundLocks.get(name);
+        if (!owner?.acquired) {
             return;
         }
-        const owner = this.releaseOwner;
         this.backgroundTurns = this.backgroundTurns.then(async () => {
-            if (owner !== this.releaseOwner) {
+            if (owner !== this.backgroundLocks.get(name)) {
                 return;
             }
             try {
                 await this.locks.request(SCANNER_FOCUS_LOCK, { ifAvailable: true }, (lock) => {
-                    if (lock && owner === this.releaseOwner) {
+                    if (lock && owner === this.backgroundLocks.get(name)) {
                         const count = Number(localStorage.getItem(IGNORED_SCANS_KEY)) || 0;
                         localStorage.setItem(IGNORED_SCANS_KEY, String(count + 1));
                         report(false);
                     }
                 });
             } catch {
-                this.disable();
-                report(true);
+                if (owner === this.backgroundLocks.get(name)) {
+                    this.disable();
+                    report(true);
+                }
             }
         });
     }
@@ -272,12 +292,14 @@ export class DirectScannerPlugin extends Plugin {
         const resume = () => {
             this.tabFeedback.suspended = false;
             this.updateTabFeedback();
+            this.tabFeedback.updateDevices(this.scanners());
         };
         useListener(window, "pagehide", suspend);
         useListener(window, "pageshow", resume);
         useListener(document, "freeze", suspend);
         useListener(document, "resume", resume);
-        useListener(document, "visibilitychange", () => this.updateTabFeedback());
+        useListener(document, "visibilitychange", () => this.onBlur());
+        useListener(document, "focusin", () => this.updateTabFeedback());
         useListener(navigator.hid, "connect", ({ device }) => this.open(device));
         useListener(navigator.hid, "disconnect", ({ device }) => this.onDisconnect(device));
         useListener(window, "blur", () => this.onBlur());
@@ -293,8 +315,8 @@ export class DirectScannerPlugin extends Plugin {
     }
 
     /** @private */
-    updateTabFeedback() {
-        this.tabFeedback.update(document.hasFocus() && !document.hidden, this.scanners().length > 0);
+    updateTabFeedback(isFocused = document.hasFocus()) {
+        this.tabFeedback.updateFocus(isFocused && !document.hidden);
     }
 
     async connect() {
@@ -400,11 +422,11 @@ export class DirectScannerPlugin extends Plugin {
         connection.isReady = isCurrent;
         if (isCurrent) {
             this.scanners.set([...this.scanners(), device]);
+            this.tabFeedback.updateDevices(this.scanners());
             if (connection.firmware) {
                 this.refreshFirmwareReadings();
                 void this.checkFirmware(connection);
             }
-            this.updateTabFeedback();
         }
         return isCurrent;
     }
@@ -505,7 +527,7 @@ export class DirectScannerPlugin extends Plugin {
         const { device } = connection;
         this.drop(connection);
         this.scanners.set(this.scanners().filter((scanner) => scanner !== device));
-        this.updateTabFeedback();
+        this.tabFeedback.updateDevices(this.scanners());
         if (!this.scanners().length) {
             this.testScan?.finish({ status: "cancelled" });
         }
@@ -540,7 +562,7 @@ export class DirectScannerPlugin extends Plugin {
     /** @private */
     onBlur() {
         this.updateTabFeedback();
-        if (!document.hasFocus()) {
+        if (!document.hasFocus() || document.hidden) {
             this.ignoredScans = 0;
             this.closeIgnoredWarning?.();
             this.closeIgnoredWarning = null;
@@ -557,7 +579,7 @@ export class DirectScannerPlugin extends Plugin {
 
     /** @private */
     get refusal() {
-        if (!document.hasFocus()) {
+        if (!document.hasFocus() || document.hidden) {
             return REFUSED.background;
         }
         return this.ui.isBlocked() ? REFUSED.busy : null;
@@ -566,6 +588,7 @@ export class DirectScannerPlugin extends Plugin {
     /** @private */
     async onReport(connection, data, timeStamp) {
         const refusal = this.refusal;
+        this.tabFeedback.updateFocus(refusal !== REFUSED.background);
         const scan = connection.assembler.add(data, refusal, timeStamp);
         if (!scan) {
             return;
@@ -585,7 +608,7 @@ export class DirectScannerPlugin extends Plugin {
             return;
         }
         if (refusal === REFUSED.background) {
-            this.tabFeedback.refuseInBackground((countInThisTab) => {
+            this.tabFeedback.refuseInBackground(connection.device, (countInThisTab) => {
                 this.remember(connection, "", IGNORED_IN_BACKGROUND);
                 this.ignoredScans += Number(countInThisTab);
                 if (countInThisTab && document.hasFocus()) {

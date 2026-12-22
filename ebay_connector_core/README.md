@@ -37,10 +37,16 @@ On a connected client:
 correspondence to Purchase History on the first authorized read. Seller ID
 and username are on each line. The username can be absent, and a non-listing
 line can omit item ID and quantity. Amounts carry a decimal value and original
-currency. Order and line packages retain their own lists and line references,
+currency. The reader keeps shipping, handling, tax, original order total,
+buyer running total, and order and line refund and cancellation details. A
+refund includes its adjustment ID, status and net buyer amount. Window reads
+include cancelled orders. A listing item may have a REST variation ID and
+seller SKU. Order and line packages retain their own lists and line references,
 including multiple shipments or legs. Order-level and line-level results can
 reference the same shipment.
 
-The offline purchase fixture adapts the redacted example in the eBay guide.
-Seller identity, package tracking, and the scope failure are schema-based test
-data. A redacted live buyer response is still needed for field verification.
+The purchase fixtures are made up from eBay's public schema and guide.
+Field availability and the earliest retrievable order still need an authorized
+live verification. The public GraphQL guide and schema give no retention
+period for buyer orders.
+[Buy Order schema](https://developer.ebay.com/develop/api/spec/buy_order.graphqls)

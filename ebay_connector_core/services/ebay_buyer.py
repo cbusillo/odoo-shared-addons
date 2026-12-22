@@ -33,13 +33,37 @@ fragment BuyerFulfillment on LogisticsFulfillmentExecution {
     }
   }
 }
+fragment BuyerRefund on RefundAdjustment {
+  adjustmentId
+  state { __typename }
+  refund {
+    refundStatus { __typename }
+    buyerRefundBreakdown { netRefundAmount { original { value currency } } }
+  }
+}
+fragment BuyerCancellation on CancellationAdjustment {
+  adjustmentId
+  state { __typename }
+}
 fragment BuyerLine on OrderLineItem {
   orderLineItemId
-  lineItem { __typename ... on ContractListingItem { quantity item { itemId } } }
+  lineItem {
+    __typename
+    ... on ContractListingItem {
+      quantity
+      item { itemId itemIdRestReference }
+      itemSku { sellerSku }
+    }
+  }
+  cancellations { ...BuyerCancellation }
+  refunds { ...BuyerRefund }
   seller { userId username }
   lineItemTotals {
     subtotal { original { value currency } }
     lineItemTotal { original { value currency } }
+    shippingTotal { original { value currency } }
+    taxTotal { original { value currency } }
+    packageHandlingTotal { original { value currency } }
   }
   fulfillmentExecution { ...BuyerFulfillment }
 }
@@ -48,8 +72,18 @@ ORDER_FRAGMENT: Final = """
 fragment BuyerOrder on Order {
   orderId
   confirmedAt
+  updatedAt
+  orderState { __typename }
+  cancellations { ...BuyerCancellation }
+  refunds { ...BuyerRefund }
   orderLineItems { ...BuyerLine }
-  totals { orderTotal { original { value currency } } }
+  totals {
+    orderTotal { original { value currency } }
+    buyerRunningTotal { original { value currency } }
+    shippingTotal { original { value currency } }
+    taxTotal { original { value currency } }
+    packageHandlingTotal { original { value currency } }
+  }
   logistics { fulfillmentExecution { ...BuyerFulfillment } }
 }
 """
@@ -108,6 +142,27 @@ class BuyerPackage:
 
 
 @dataclass(frozen=True)
+class BuyerCharges:
+    shipping: BuyerAmount
+    tax: BuyerAmount
+    handling: BuyerAmount
+
+
+@dataclass(frozen=True)
+class BuyerCancellation:
+    adjustment_id: str
+    state: str
+
+
+@dataclass(frozen=True)
+class BuyerRefund:
+    adjustment_id: str
+    state: str
+    status: str
+    net_amount: BuyerAmount
+
+
+@dataclass(frozen=True)
 class BuyerOrderLine:
     order_number: str
     line_id: str
@@ -118,6 +173,11 @@ class BuyerOrderLine:
     subtotal: BuyerAmount
     total: BuyerAmount
     packages: tuple[BuyerPackage, ...]
+    item_rest_id: str | None
+    seller_sku: str | None
+    charges: BuyerCharges
+    cancellations: tuple[BuyerCancellation, ...]
+    refunds: tuple[BuyerRefund, ...]
 
 
 @dataclass(frozen=True)
@@ -127,6 +187,12 @@ class BuyerOrder:
     lines: tuple[BuyerOrderLine, ...]
     total: BuyerAmount
     packages: tuple[BuyerPackage, ...]
+    updated_at: str
+    state: str
+    charges: BuyerCharges
+    running_total: BuyerAmount | None
+    cancellations: tuple[BuyerCancellation, ...]
+    refunds: tuple[BuyerRefund, ...]
 
 
 class EbayBuyerClient(EbayOAuthClient):
@@ -140,7 +206,16 @@ class EbayBuyerClient(EbayOAuthClient):
             "dateType": "UPDATED" if by_updated_date else "CONFIRMED",
             "dateTimeRange": {"startDateTime": start_timestamp, "endDateTime": end_timestamp},
         }
-        page_input: dict[str, Any] = {"ordersFirstPage": {"filter": {"dateRange": date_range}, "maxPageSize": PAGE_SIZE}}
+        page_input: dict[str, Any] = {
+            "ordersFirstPage": {
+                "filter": {
+                    "dateRange": date_range,
+                    "filter": {"includeCancelled": True},
+                    "sort": {"sortField": "UPDATED_AT" if by_updated_date else "CONFIRMED_AT", "sortOrder": "ASC"},
+                },
+                "maxPageSize": PAGE_SIZE,
+            }
+        }
         orders: list[BuyerOrder] = []
         seen_cursors: set[str] = set()
         while True:
@@ -312,25 +387,83 @@ def _packages(owner: dict[str, Any]) -> Iterator[BuyerPackage]:
                 )
 
 
+def _charges(totals: dict[str, Any]) -> BuyerCharges:
+    return BuyerCharges(
+        _amount(totals.get("shippingTotal")),
+        _amount(totals.get("taxTotal")),
+        _amount(totals.get("packageHandlingTotal")),
+    )
+
+
+def _optional_field(record: dict[str, Any], key: str) -> Any:
+    if key not in record:
+        raise EbayBuyerResponseError("eBay omitted a requested buyer purchase field")
+    return record[key]
+
+
+def _adjustments(owner: dict[str, Any], field: str) -> list[dict[str, Any]]:
+    adjustments = _optional_field(owner, field)
+    return [] if adjustments is None else _records(adjustments)
+
+
+def _state(value: object) -> str:
+    return _text(_object(value).get("__typename"))
+
+
+def _cancellations(owner: dict[str, Any]) -> tuple[BuyerCancellation, ...]:
+    return tuple(
+        BuyerCancellation(_text(adjustment.get("adjustmentId")), _state(adjustment.get("state")))
+        for adjustment in _adjustments(owner, "cancellations")
+    )
+
+
+def _refunds(owner: dict[str, Any]) -> tuple[BuyerRefund, ...]:
+    refunds = []
+    for adjustment in _adjustments(owner, "refunds"):
+        refund = _object(adjustment.get("refund"))
+        refunds.append(
+            BuyerRefund(
+                _text(adjustment.get("adjustmentId")),
+                _state(adjustment.get("state")),
+                _state(refund.get("refundStatus")),
+                _amount(_object(refund.get("buyerRefundBreakdown")).get("netRefundAmount")),
+            )
+        )
+    return tuple(refunds)
+
+
 def _parse_order(order: dict[str, Any]) -> BuyerOrder:
     number = _text(order.get("orderId"))
     lines = _records(order.get("orderLineItems"))
     if not lines:
         raise EbayBuyerResponseError("eBay returned a purchase without order lines")
+    totals = _object(order.get("totals"))
+    running_total = _optional_field(totals, "buyerRunningTotal")
     return BuyerOrder(
         number,
         _nullable_text(order, "confirmedAt"),
         tuple(_parse_line(line, number) for line in lines),
-        _amount(_object(order.get("totals")).get("orderTotal")),
+        _amount(totals.get("orderTotal")),
         tuple(_packages(_object(order.get("logistics")))),
+        _text(order.get("updatedAt")),
+        _state(order.get("orderState")),
+        _charges(totals),
+        _amount(running_total) if running_total is not None else None,
+        _cancellations(order),
+        _refunds(order),
     )
 
 
 def _parse_line(line: dict[str, Any], order_number: str) -> BuyerOrderLine:
     item = _object(line.get("lineItem"))
-    item_id = quantity = None
+    item_id = item_rest_id = seller_sku = quantity = None
     if _text(item.get("__typename")) == "ContractListingItem":
-        item_id = _text(_object(item.get("item")).get("itemId"))
+        listing_item = _object(item.get("item"))
+        item_id = _text(listing_item.get("itemId"))
+        item_rest_id = _nullable_text(listing_item, "itemIdRestReference", allow_empty=True)
+        sku = _optional_field(item, "itemSku")
+        if sku is not None:
+            seller_sku = _nullable_text(_object(sku), "sellerSku", allow_empty=True)
         quantity = item.get("quantity")
         if type(quantity) is not int or quantity < 1:
             raise EbayBuyerResponseError("eBay returned an invalid listing quantity")
@@ -348,4 +481,9 @@ def _parse_line(line: dict[str, Any], order_number: str) -> BuyerOrderLine:
         _amount(totals.get("subtotal")),
         _amount(totals.get("lineItemTotal")),
         tuple(_packages(line)),
+        item_rest_id,
+        seller_sku,
+        _charges(totals),
+        _cancellations(line),
+        _refunds(line),
     )

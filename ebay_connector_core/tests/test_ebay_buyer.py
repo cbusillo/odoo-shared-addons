@@ -71,10 +71,45 @@ class TestEbayBuyer(TransactionCase):
         self.assertEqual(sent_form(refresh)["scope"], [" ".join(BUYER_SCOPES)])
         self.assertEqual(sent_form(refresh)["refresh_token"], ["buyer-refresh"])
         self.assertEqual(first_query.full_url, "https://graphqlapi.ebay.com/graphql")
-        first_input = json.loads(first_query.data)["variables"]["input"]["ordersFirstPage"]
-        self.assertEqual(first_input["filter"]["dateRange"]["dateType"], "UPDATED")
+        filters = json.loads(first_query.data)["variables"]["input"]["ordersFirstPage"]["filter"]
+        self.assertEqual(filters["dateRange"]["dateType"], "UPDATED")
+        self.assertEqual(filters["sort"]["sortField"], "UPDATED_AT")
+        self.assertTrue(filters["filter"]["includeCancelled"])
         next_input = json.loads(next_query.data)["variables"]["input"]["ordersPage"]
         self.assertEqual(next_input["pageCursor"], first["data"]["orders"]["buyerOrders"]["pagination"]["nextCursor"])
+
+    def test_buyer_charges_and_post_purchase_adjustments_are_kept(self) -> None:
+        response = _first_page()
+        source = _first_order(response)
+        source["orderState"] = {"__typename": "OrderCancelled"}
+        source["cancellations"] = [{"adjustmentId": "sample-cancel", "state": {"__typename": "OrderAdjustmentCompleted"}}]
+        source["orderLineItems"][0]["refunds"] = [
+            {
+                "adjustmentId": "sample-refund",
+                "state": {"__typename": "OrderAdjustmentCompleted"},
+                "refund": {
+                    "refundStatus": {"__typename": "RefundCompleted"},
+                    "buyerRefundBreakdown": {"netRefundAmount": {"original": {"value": "4.75", "currency": "USD"}}},
+                },
+            }
+        ]
+        response["data"]["orders"]["buyerOrders"]["pagination"]["nextCursor"] = None
+        client, _send = self._client(response)
+        [order] = client.get_purchases(WINDOW_START, WINDOW_END)
+        [line] = order.lines
+        [refund] = line.refunds
+        self.assertEqual(order.state, "OrderCancelled")
+        self.assertEqual(order.cancellations[0].adjustment_id, "sample-cancel")
+        self.assertEqual((order.charges.shipping.value, line.charges.tax.value), (Decimal("2"), Decimal("1.25")))
+        self.assertEqual(line.seller_sku, "SAMPLE-PART-1")
+        self.assertEqual((refund.status, refund.net_amount.value), ("RefundCompleted", Decimal("4.75")))
+
+    def test_omitted_refunds_cannot_look_like_an_order_without_refunds(self) -> None:
+        response = _first_page()
+        del _first_order(response)["orderLineItems"][0]["refunds"]
+        client, _send = self._client(response)
+        with self.assertRaises(EbayBuyerResponseError):
+            client.get_purchases(WINDOW_START, WINDOW_END)
 
     def test_http_success_with_identity_scope_error_fails_entire_window(self) -> None:
         client, _send = self._client(_first_page(), _fixture("buyer_identity_scope_error.json"))

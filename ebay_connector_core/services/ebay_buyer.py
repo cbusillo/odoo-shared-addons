@@ -6,6 +6,7 @@ import time
 import urllib.request
 from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass, replace
+from dataclasses import field as dataclass_field
 from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 from http import HTTPStatus
@@ -155,7 +156,9 @@ query OrderLineItemsByIds($input: OrderLineItemsByIdsInput!) {
 
 
 class EbayBuyerResponseError(Exception):
-    pass
+    def __init__(self, message: str, *, field_name: str = "order") -> None:
+        super().__init__(message)
+        self.field_name = field_name
 
 
 @dataclass(frozen=True)
@@ -229,10 +232,29 @@ class BuyerOrder:
     expected_delivery_at: datetime | None = None
 
 
+@dataclass(frozen=True)
+class BuyerPurchaseResult:
+    orders: list[BuyerOrder] = dataclass_field(repr=False)
+    skipped_fields: tuple[str, ...]
+
+
 class EbayBuyerClient(EbayOAuthClient):
     _scopes = BUYER_SCOPES
 
     def get_purchases(self, start: datetime, end: datetime, *, by_updated_date: bool = False) -> list[BuyerOrder]:
+        return self._read_purchases(start, end, by_updated_date=by_updated_date, skip_malformed=False).orders
+
+    def get_purchases_with_skips(self, start: datetime, end: datetime, *, by_updated_date: bool = False) -> BuyerPurchaseResult:
+        result = self._read_purchases(start, end, by_updated_date=by_updated_date, skip_malformed=True)
+        if result.skipped_fields:
+            _logger.warning(
+                "Skipped %s malformed eBay buyer orders (fields: %s)",
+                len(result.skipped_fields),
+                ", ".join(sorted(set(result.skipped_fields))),
+            )
+        return result
+
+    def _read_purchases(self, start: datetime, end: datetime, *, by_updated_date: bool, skip_malformed: bool) -> BuyerPurchaseResult:
         start_timestamp, end_timestamp = _utc_timestamp(start), _utc_timestamp(end)
         if end <= start:
             raise ValueError("The eBay purchase window must end after it starts")
@@ -251,14 +273,24 @@ class EbayBuyerClient(EbayOAuthClient):
             }
         }
         orders: list[BuyerOrder] = []
+        skipped_fields: list[str] = []
         seen_cursors: set[str] = set()
         while True:
             data = self._query(BUYER_ORDERS_QUERY, page_input)
             page = _object(_object(data.get("orders")).get("buyerOrders"))
-            orders.extend(_parse_order(order) for order in _records(page.get("orders")))
+            records = _record_list(page.get("orders")) if skip_malformed else _records(page.get("orders"))
+            for order in records:
+                try:
+                    parsed = _parse_order(order)
+                except EbayBuyerResponseError as error:
+                    if not skip_malformed:
+                        raise
+                    skipped_fields.append(error.field_name)
+                else:
+                    orders.append(parsed)
             next_cursor = _nullable_text(_object(page.get("pagination")), "nextCursor", allow_empty=True)
             if not next_cursor:
-                return self._with_order_titles(orders)
+                return BuyerPurchaseResult(self._with_order_titles(orders), tuple(skipped_fields))
             if next_cursor in seen_cursors:
                 raise EbayBuyerResponseError("eBay repeated a buyer order page cursor")
             seen_cursors.add(next_cursor)
@@ -419,21 +451,25 @@ def _utc_timestamp(moment: datetime) -> str:
     return moment.astimezone(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
-def _object(value: object) -> dict[str, Any]:
+def _object(value: object, *, field_name: str = "order") -> dict[str, Any]:
     if not isinstance(value, dict):
-        raise EbayBuyerResponseError("eBay returned an incomplete buyer response")
+        raise EbayBuyerResponseError("eBay returned an incomplete buyer response", field_name=field_name)
     return value
 
 
-def _records(value: object) -> list[dict[str, Any]]:
+def _record_list(value: object, *, field_name: str = "order") -> list[Any]:
     if not isinstance(value, list):
-        raise EbayBuyerResponseError("eBay returned an incomplete buyer record list")
-    return [_object(record) for record in value]
+        raise EbayBuyerResponseError("eBay returned an incomplete buyer record list", field_name=field_name)
+    return value
 
 
-def _text(value: object) -> str:
+def _records(value: object, *, field_name: str = "order") -> list[dict[str, Any]]:
+    return [_object(record, field_name=field_name) for record in _record_list(value, field_name=field_name)]
+
+
+def _text(value: object, *, field_name: str = "order") -> str:
     if not isinstance(value, str) or not value.strip():
-        raise EbayBuyerResponseError("eBay omitted a required buyer response value")
+        raise EbayBuyerResponseError("eBay omitted a required buyer response value", field_name=field_name)
     return value
 
 
@@ -441,36 +477,36 @@ def _nullable_text(record: dict[str, Any], key: str, *, allow_empty: bool = Fals
     value = _optional_field(record, key)
     if value is None or (allow_empty and value == ""):
         return None
-    return _text(value)
+    return _text(value, field_name=key)
 
 
-def _amount(value: object) -> BuyerAmount:
-    original = _object(_object(value).get("original"))
+def _amount(value: object, *, field_name: str) -> BuyerAmount:
+    original = _object(_object(value, field_name=field_name).get("original"), field_name=field_name)
     try:
         amount = Decimal(str(original.get("value")))
     except InvalidOperation:
-        raise EbayBuyerResponseError("eBay returned an invalid purchase amount") from None
+        raise EbayBuyerResponseError("eBay returned an invalid purchase amount", field_name=field_name) from None
     if not amount.is_finite():
-        raise EbayBuyerResponseError("eBay returned a non-finite purchase amount")
-    return BuyerAmount(amount, _text(original.get("currency")))
+        raise EbayBuyerResponseError("eBay returned a non-finite purchase amount", field_name=field_name)
+    return BuyerAmount(amount, _text(original.get("currency"), field_name=field_name))
 
 
 def _packages(owner: dict[str, Any]) -> Iterator[BuyerPackage]:
     for execution in _nullable_records(owner, "fulfillmentExecution"):
         for step in _nullable_records(execution, "logisticsExecutionSteps"):
-            if _text(step.get("__typename")) != "ShippingStep":
+            if _text(step.get("__typename"), field_name="__typename") != "ShippingStep":
                 continue
-            shipping = _object(step.get("planOrExecution"))
-            if _text(shipping.get("__typename")) != "ShippingExecutionList":
+            shipping = _object(step.get("planOrExecution"), field_name="planOrExecution")
+            if _text(shipping.get("__typename"), field_name="__typename") != "ShippingExecutionList":
                 continue
-            for package in _records(shipping.get("executions")):
+            for package in _records(shipping.get("executions"), field_name="executions"):
                 yield BuyerPackage(
                     _nullable_text(package, "shippingCarrier", allow_empty=True),
                     _nullable_text(package, "trackingNumber", allow_empty=True),
                     tuple(
-                        _text(reference.get("orderLineItemId"))
+                        _text(reference.get("orderLineItemId"), field_name="orderLineItemId")
                         for reference in _nullable_records(package, "lineItemReferences")
-                        if _text(reference.get("__typename")) == "OrderLineItem"
+                        if _text(reference.get("__typename"), field_name="__typename") == "OrderLineItem"
                     ),
                 )
 
@@ -517,30 +553,32 @@ def _order_delivery(logistics: dict[str, Any]) -> datetime | None:
 
 def _charges(totals: dict[str, Any]) -> BuyerCharges:
     return BuyerCharges(
-        _amount(totals.get("shippingTotal")),
-        _amount(totals.get("taxTotal")),
-        _amount(totals.get("packageHandlingTotal")),
+        _amount(totals.get("shippingTotal"), field_name="shippingTotal"),
+        _amount(totals.get("taxTotal"), field_name="taxTotal"),
+        _amount(totals.get("packageHandlingTotal"), field_name="packageHandlingTotal"),
     )
 
 
 def _optional_field(record: dict[str, Any], key: str) -> Any:
     if key not in record:
-        raise EbayBuyerResponseError("eBay omitted a requested buyer purchase field")
+        raise EbayBuyerResponseError("eBay omitted a requested buyer purchase field", field_name=key)
     return record[key]
 
 
 def _nullable_records(owner: dict[str, Any], field: str) -> list[dict[str, Any]]:
     value = _optional_field(owner, field)
-    return [] if value is None else _records(value)
+    return [] if value is None else _records(value, field_name=field)
 
 
-def _state(value: object) -> str:
-    return _text(_object(value).get("__typename"))
+def _state(value: object, *, field_name: str) -> str:
+    return _text(_object(value, field_name=field_name).get("__typename"), field_name=field_name)
 
 
 def _adjustments(owner: dict[str, Any], field: str) -> tuple[BuyerAdjustment, ...]:
     return tuple(
-        BuyerAdjustment(_text(adjustment.get("adjustmentId")), _state(adjustment.get("state")))
+        BuyerAdjustment(
+            _text(adjustment.get("adjustmentId"), field_name="adjustmentId"), _state(adjustment.get("state"), field_name="state")
+        )
         for adjustment in _nullable_records(owner, field)
     )
 
@@ -548,36 +586,40 @@ def _adjustments(owner: dict[str, Any], field: str) -> tuple[BuyerAdjustment, ..
 def _refunds(owner: dict[str, Any]) -> tuple[BuyerRefund, ...]:
     refunds = []
     for adjustment in _nullable_records(owner, "refunds"):
-        refund = _object(adjustment.get("refund"))
+        refund = _object(adjustment.get("refund"), field_name="refund")
         refunds.append(
             BuyerRefund(
-                _text(adjustment.get("adjustmentId")),
-                _state(adjustment.get("state")),
-                _state(refund.get("refundStatus")),
-                _amount(_object(refund.get("buyerRefundBreakdown")).get("netRefundAmount")),
+                _text(adjustment.get("adjustmentId"), field_name="adjustmentId"),
+                _state(adjustment.get("state"), field_name="state"),
+                _state(refund.get("refundStatus"), field_name="refundStatus"),
+                _amount(
+                    _object(refund.get("buyerRefundBreakdown"), field_name="buyerRefundBreakdown").get("netRefundAmount"),
+                    field_name="netRefundAmount",
+                ),
             )
         )
     return tuple(refunds)
 
 
-def _parse_order(order: dict[str, Any]) -> BuyerOrder:
-    number = _text(order.get("orderId"))
-    lines = _records(order.get("orderLineItems"))
+def _parse_order(value: object) -> BuyerOrder:
+    order = _object(value)
+    number = _text(order.get("orderId"), field_name="orderId")
+    lines = _records(order.get("orderLineItems"), field_name="orderLineItems")
     if not lines:
-        raise EbayBuyerResponseError("eBay returned a purchase without order lines")
-    totals = _object(order.get("totals"))
+        raise EbayBuyerResponseError("eBay returned a purchase without order lines", field_name="orderLineItems")
+    totals = _object(order.get("totals"), field_name="totals")
     running_total = _optional_field(totals, "buyerRunningTotal")
-    logistics = _object(order.get("logistics"))
+    logistics = _object(order.get("logistics"), field_name="logistics")
     return BuyerOrder(
         number,
         _nullable_text(order, "confirmedAt"),
         tuple(_parse_line(line, number) for line in lines),
-        _amount(totals.get("orderTotal")),
+        _amount(totals.get("orderTotal"), field_name="orderTotal"),
         tuple(_packages(logistics)),
-        _text(order.get("updatedAt")),
-        _state(order.get("orderState")),
+        _text(order.get("updatedAt"), field_name="updatedAt"),
+        _state(order.get("orderState"), field_name="orderState"),
         _charges(totals),
-        _amount(running_total) if running_total is not None else None,
+        _amount(running_total, field_name="buyerRunningTotal") if running_total is not None else None,
         _adjustments(order, "paymentAdjustments"),
         _adjustments(order, "cancellations"),
         _refunds(order),
@@ -586,31 +628,31 @@ def _parse_order(order: dict[str, Any]) -> BuyerOrder:
 
 
 def _parse_line(line: dict[str, Any], order_number: str) -> BuyerOrderLine:
-    item = _object(line.get("lineItem"))
+    item = _object(line.get("lineItem"), field_name="lineItem")
     item_id = item_rest_id = seller_sku = quantity = None
-    if _text(item.get("__typename")) == "ContractListingItem":
-        listing_item = _object(item.get("item"))
-        item_id = _text(listing_item.get("itemId"))
+    if _text(item.get("__typename"), field_name="__typename") == "ContractListingItem":
+        listing_item = _object(item.get("item"), field_name="item")
+        item_id = _text(listing_item.get("itemId"), field_name="itemId")
         item_rest_id = _nullable_text(listing_item, "itemIdRestReference", allow_empty=True)
         sku = _optional_field(item, "itemSku")
         if sku is not None:
-            seller_sku = _nullable_text(_object(sku), "sellerSku", allow_empty=True)
+            seller_sku = _nullable_text(_object(sku, field_name="itemSku"), "sellerSku", allow_empty=True)
         quantity = item.get("quantity")
         if type(quantity) is not int or quantity < 1:
-            raise EbayBuyerResponseError("eBay returned an invalid listing quantity")
-    seller = _object(line.get("seller"))
+            raise EbayBuyerResponseError("eBay returned an invalid listing quantity", field_name="quantity")
+    seller = _object(line.get("seller"), field_name="seller")
     if not seller.get("userId"):
-        raise EbayBuyerResponseError("eBay omitted the seller ID. Check the seller identity scope.")
-    totals = _object(line.get("lineItemTotals"))
+        raise EbayBuyerResponseError("eBay omitted the seller ID. Check the seller identity scope.", field_name="userId")
+    totals = _object(line.get("lineItemTotals"), field_name="lineItemTotals")
     return BuyerOrderLine(
         order_number,
-        _text(line.get("orderLineItemId")),
+        _text(line.get("orderLineItemId"), field_name="orderLineItemId"),
         item_id,
         quantity,
-        _text(seller.get("userId")),
+        _text(seller.get("userId"), field_name="userId"),
         _nullable_text(seller, "username", allow_empty=True),
-        _amount(totals.get("subtotal")),
-        _amount(totals.get("lineItemTotal")),
+        _amount(totals.get("subtotal"), field_name="subtotal"),
+        _amount(totals.get("lineItemTotal"), field_name="lineItemTotal"),
         tuple(_packages(line)),
         item_rest_id,
         seller_sku,

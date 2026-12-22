@@ -30,8 +30,22 @@ On a connected client:
 - `get_purchases(start, end, by_updated_date=False)` fetches the complete
   window with cursor pagination. Pass timezone-aware datetimes. Set
   `by_updated_date=True` to pick up changes such as newly added tracking.
+  A malformed order raises an error for the whole window.
+- `get_purchases_with_skips(start, end, by_updated_date=False)` returns
+  `orders` and `skipped_fields`. Each entry in `skipped_fields` names the
+  first field that prevented parsing one order, or `order` for a non-object
+  entry. Use its length for the skip count. Skips are logged by count and
+  field name. Page, pagination, GraphQL, and connection failures still raise.
+  Scheduled callers can save the valid orders idempotently. If there are
+  skips, report the issue and keep the checkpoint so the same range is
+  retried. Move it only after resolving the skips and saving the orders.
+  The skip record omits order numbers to keep diagnostics free of order data.
+  Retry the range to cover orders with missing IDs. If a skip persists, use
+  narrower date ranges within the same window to isolate it and investigate
+  the field before moving the checkpoint.
 - `get_orders(order_ids)` and `get_order_lines(line_ids)` fetch specific records.
-  A partial response raises an error, including when an ID is unavailable.
+  These lookups require every named record. An unavailable ID or malformed
+  record raises an error.
 
 `BuyerOrder.order_number` is the full eBay GraphQL `orderId`. Verify its
 correspondence to Purchase History on the first authorized read. Seller ID

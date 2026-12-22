@@ -23,6 +23,12 @@ class PurchaseOrderLine(models.Model):
 
     vendor_quote_submission = fields.Json(copy=False, groups="base.group_system")
 
+    def _vendor_quote_price_label(self) -> str:
+        self.ensure_one()
+        if self.uom_id == self.env.ref("uom.product_uom_unit"):
+            return self.env._("Price each")
+        return self.env._("Price per %(unit)s", unit=self.uom_id.display_name)
+
     def _vendor_quote_submission_scope(self, link_key: str) -> list[str | int]:
         self.ensure_one()
         return [link_key, self.order_id.partner_id.id, self.product_id.id, self.uom_id.id, self.currency_id.id]
@@ -65,7 +71,7 @@ class PurchaseOrderLine(models.Model):
         try:
             delivery_date = date.fromisoformat(date_text) if date_text else None
         except ValueError as error:
-            raise ValidationError(self.env._("Enter a valid delivery date.")) from error
+            raise ValidationError(self.env._("Enter a valid expected arrival date.")) from error
         return VendorPrice(self._parse_vendor_price(price_text), delivery_date, note)
 
     def _parse_vendor_price(self, price_text: str) -> float | None:

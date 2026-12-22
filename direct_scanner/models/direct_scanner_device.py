@@ -13,7 +13,6 @@ FIRMWARE_TEXT = re.compile(r"[ -~]{1,64}")
 FIRMWARE_VERSION = re.compile(r"([A-Z]{2})([0-9]{6})([A-Z]{3})")
 STATION_ID = re.compile(r"[0-9a-f-]{36}")
 UPDATE_ACTIVITY = "direct_scanner.activity_scanner_firmware"
-HONEYWELL_BASE_PRODUCT = 0x1193
 MAX_USB_PRODUCT_ID = 0xFFFF
 
 
@@ -60,19 +59,18 @@ class DirectScannerDevice(models.Model):
             return {"status": "unknown"}
         serial = reading.get("serial")
         kind = reading.get("kind")
-        if (
-            not isinstance(serial, str)
-            or not DEVICE_SERIAL.fullmatch(serial)
-            or kind not in ("base", "scanner")
-            or (kind == "base" and product_id != HONEYWELL_BASE_PRODUCT)
-        ):
+        if not isinstance(serial, str) or not DEVICE_SERIAL.fullmatch(serial) or kind not in ("base", "scanner"):
             return {"status": "unknown"}
         version = reading.get("version")
         if not isinstance(version, str) or not FIRMWARE_TEXT.fullmatch(version):
             version = None
 
+        product = reading.get("product")
+        if not isinstance(product, str) or not FIRMWARE_TEXT.fullmatch(product):
+            product = ""
+
         company = self.env.company
-        scanner_model = self._firmware_model(product_id)
+        scanner_model = self._firmware_model(product_id, kind, product)
         if not scanner_model:
             return {"status": "unknown"}
         minimum = scanner_model.minimum_base_firmware if kind == "base" else scanner_model.minimum_scanner_firmware
@@ -110,7 +108,7 @@ class DirectScannerDevice(models.Model):
         return result
 
     @api.model
-    def _firmware_model(self, product_id: int) -> "odoo.model.direct_scanner_model":
+    def _firmware_model(self, product_id: int, kind: str, product: str) -> "odoo.model.direct_scanner_model":
         company = self.env.company
         company_models = company.direct_scanner_model_id | company.direct_scanner_other_model_ids.sorted()
         matching_models = self.env["direct.scanner.model"].search(
@@ -126,11 +124,15 @@ class DirectScannerDevice(models.Model):
         exact = preferred.filtered("usb_product_id")[:1]
         if exact:
             return exact
-        if product_id == HONEYWELL_BASE_PRODUCT:
+        if kind == "base" or re.search(r"\b1472g\b", product, re.IGNORECASE):
             voyager = self.env.ref("direct_scanner.honeywell_voyager_1472g", raise_if_not_found=False)
             if voyager in preferred:
                 return voyager
-        return preferred[:1]
+        if re.search(r"\b1470g\b", product, re.IGNORECASE):
+            corded = preferred.filtered(lambda model: re.search(r"\b1470g\b", model.name, re.IGNORECASE))
+            if len(corded) == 1:
+                return corded
+        return self.env["direct.scanner.model"]
 
     def _firmware_assignee_can_read(self, user: "odoo.model.res_users", role: "odoo.model.res_role") -> bool:
         if not user and not role.active:

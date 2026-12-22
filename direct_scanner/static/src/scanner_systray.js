@@ -92,7 +92,7 @@ class ScannerPanel extends Component {
 
     firmwareLabel(reading) {
         if (!reading.serial) {
-            return reading.kind === "base" ? _t("Base not checked yet") : _t("Scanner not checked yet");
+            return reading.kind === "scanner" ? _t("Scanner not checked yet") : _t("Firmware not checked yet");
         }
         const kind = reading.kind === "base" ? _t("Base") : _t("Scanner");
         const version = reading.version || _t("Unknown firmware");

@@ -158,7 +158,7 @@ class ScannerConnection {
         this.assembler = new ScanAssembler(layout);
         const honeywell = device.vendorId === HONEYWELL;
         const razz = honeywell && findHoneywellCommand(device.collections, ":*:BEPEMN.");
-        if (razz && (device.productId === 0x1193 || /1470g/i.test(device.productName))) {
+        if (razz) {
             this.firmware = new HoneywellFirmware(device, layout);
         }
         const standardBeep = razz ? null : findErrorBeep(device.collections);
@@ -448,8 +448,15 @@ export class DirectScannerPlugin extends Plugin {
                         return;
                     }
                     if (reading?.serial && await this.recordFirmware(device, reading)) {
-                        firmware.readings[kind] = reading;
-                        firmware.nextCheck[kind] = kind === "base"
+                        if (kind === "device") {
+                            delete firmware.readings.device;
+                            if (reading.kind === "base") {
+                                firmware.readings.scanner = null;
+                                kinds.push("scanner");
+                            }
+                        }
+                        firmware.readings[reading.kind] = reading;
+                        firmware.nextCheck[reading.kind] = reading.kind === "base"
                             ? Infinity
                             : Date.now() + FIRMWARE_RECHECK_MS;
                         this.refreshFirmwareReadings();

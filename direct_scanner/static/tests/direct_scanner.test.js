@@ -1034,15 +1034,15 @@ test("a Honeywell refusal sends one razz and its reply leaves an incoming scan i
     await mountWithCleanup(ScanBox);
     await scanAndSettle(scanner, "PART");
     expect.verifySteps(["screen PART"]);
-    expect(scanner.sent).toEqual([]);
+    expect(scanner.sent).toHaveLength(1);
 
     focus.inOdoo = false;
     scanner.scan("IGNORED");
     focus.inOdoo = true;
     scanner.send(honeywellReport("PA", { continued: true }));
     await Promise.resolve();
-    expect(scanner.replyCount).toBe(2);
-    expect(scanner.sent).toEqual([
+    expect(scanner.replyCount).toBe(3);
+    expect(scanner.sent.slice(1)).toEqual([
         [
             0xfd,
             [
@@ -1053,7 +1053,7 @@ test("a Honeywell refusal sends one razz and its reply leaves an incoming scan i
     ]);
     await scanAndSettle(scanner, "RT");
     expect.verifySteps(["screen PART"]);
-    expect(scanner.sent).toHaveLength(1);
+    expect(scanner.sent).toHaveLength(2);
     await openLastScans();
     expect(recentCodes()).toEqual(["PART", "PART"]);
     expect(recentOutcomes()).toHaveLength(3);
@@ -1271,8 +1271,8 @@ async function sendFirmware(scanner, name, serial, version, betweenReports = () 
 
 const FIRMWARE_WARNING = `${BUTTON}.o_direct_scanner_firmware_warning`;
 
-test("firmware reports and a split barcode can be interleaved", async () => {
-    const scanner = Object.assign(new FakeScanner({ canRazz: true }), { productId: 0x1193 });
+test("an unlisted base can report firmware while a split barcode arrives", async () => {
+    const scanner = Object.assign(new FakeScanner({ canRazz: true }), { productId: 0xfedc, productName: "CCB" });
     answerWith();
     onRpc("direct.scanner", "record_firmware", ({ args: [, , reading] }) => {
         expect.step([reading.kind, reading.serial, reading.version]);
@@ -1336,4 +1336,41 @@ test("a non-Honeywell scanner receives no firmware queries", async () => {
     });
     await openOdoo({ scanner });
     expect(scanner.sent).toEqual([]);
+});
+
+test("a corded Voyager is recognized from its reply and is never queried through a base", async () => {
+    const scanner = Object.assign(new FakeScanner({ canRazz: true }), {
+        productId: 0xfedd,
+        productName: "HID barcode scanner",
+    });
+    onRpc("direct.scanner", "record_firmware", ({ args: [productId, , reading] }) => {
+        expect.step([productId, reading.kind, reading.serial, reading.product]);
+        return { status: "no_minimum" };
+    });
+    await openOdoo({ scanner });
+    await sendFirmware(scanner, "Voyager XP 1470g", "CORDED", "FX000221BAA");
+    await animationFrame();
+    await contains(BUTTON).click();
+    expect(PANEL).toHaveText(/Scanner CORDED.*FX000221BAA/);
+    expect(PANEL).not.toHaveText(/Base/);
+    expect(scanner.sent).toHaveLength(1);
+    expect.verifySteps([[0xfedd, "scanner", "CORDED", "Voyager XP 1470g"]]);
+});
+
+test("a Honeywell device that gives no firmware reply still accepts Test scan", async () => {
+    const scanner = Object.assign(new FakeScanner({ canRazz: true }), {
+        productId: 0xfede,
+        productName: "HID barcode scanner",
+    });
+    onRpc("direct.scanner", "record_firmware", () => expect.step("unexpected firmware"));
+    await openOdoo({ scanner });
+    await contains(BUTTON).click();
+    expect(PANEL).toHaveText(/Firmware not checked yet/);
+    expect(scanner.sent).toHaveLength(1);
+    await contains(TEST_BUTTON).click();
+    await scanAndSettle(scanner, "NO-FIRMWARE");
+    expect(TEST_RESULT).toHaveText(/NO-FIRMWARE arrived straight to Odoo/);
+    await advanceTime(1600);
+    expect(PANEL).toHaveText(/Firmware not checked yet/);
+    expect.verifySteps([]);
 });

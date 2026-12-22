@@ -171,36 +171,50 @@ class TestDirectScanner(HttpCase):
         second_station = "22222222-2222-4222-8222-222222222222"
         scanner = self.env["direct.scanner"].with_user(self.staff)
         reading = {"kind": "base", "serial": "BASE-001", "version": old}
-        self.assertEqual(scanner.record_firmware(0x1193, first_station, reading), {"status": "outdated", "minimum": minimum})
+        self.assertEqual(scanner.record_firmware(0xFEDC, first_station, reading), {"status": "outdated", "minimum": minimum})
         device = self.env["direct.scanner.device"].search([("serial", "=", reading["serial"])])
         activity = device.activity_ids
         self.assertTrue(activity)
-        self.assertEqual(scanner.record_firmware(0x1193, second_station, reading)["status"], "outdated")
+        self.assertEqual(scanner.record_firmware(0xFEDC, second_station, reading)["status"], "outdated")
         self.assertEqual(device.station, second_station[:13])
         self.assertEqual(device.user_id, self.staff)
         self.assertEqual(device.activity_ids, activity)
         for unknown in ("unrecognized", f"XX{minimum[2:]}", f"{minimum[:-1]}"):
-            self.assertEqual(scanner.record_firmware(0x1193, second_station, {**reading, "version": unknown})["status"], "unknown")
+            self.assertEqual(scanner.record_firmware(0xFEDC, second_station, {**reading, "version": unknown})["status"], "unknown")
             self.assertEqual(device.activity_ids, activity)
-        self.assertEqual(scanner.record_firmware(0x1193, second_station, {**reading, "version": minimum})["status"], "current")
+        self.assertEqual(scanner.record_firmware(0xFEDC, second_station, {**reading, "version": minimum})["status"], "current")
         self.assertFalse(device.activity_ids)
         with self.assertRaises(AccessError):
             device.with_user(self.staff).firmware = old
         with self.assertRaises(AccessError):
             model.with_user(self.staff).minimum_base_firmware = old
         with self.assertRaises(AccessError):
-            scanner.with_user(self.portal).record_firmware(0x1193, second_station, reading)
+            scanner.with_user(self.portal).record_firmware(0xFEDC, second_station, reading)
 
     def test_a_scanner_without_a_minimum_is_recorded_and_never_gets_an_activity(self) -> None:
         self.env["res.config.settings"].create({"direct_scanner_enabled": True}).execute()
         scanner = self.env["direct.scanner"].with_user(self.staff)
         station = "11111111-1111-4111-8111-111111111111"
-        reading = {"kind": "scanner", "serial": "SCANNER-001"}
+        reading = {"kind": "scanner", "serial": "SCANNER-001", "product": "Voyager XP 1472g"}
         self.assertEqual(scanner.record_firmware(0x1193, station, reading)["status"], "unknown")
         self.assertEqual(scanner.record_firmware(0x1193, station, {**reading, "version": "FK000221BAA"})["status"], "no_minimum")
         device = self.env["direct.scanner.device"].search([("serial", "=", reading["serial"])])
         self.assertEqual(device.firmware, "FK000221BAA")
         self.assertFalse(device.activity_ids)
+
+    def test_firmware_prefers_an_exact_model_and_skips_an_unrecognized_scanner(self) -> None:
+        self.env["res.config.settings"].create({"direct_scanner_enabled": True}).execute()
+        models = self.env["direct.scanner.model"]
+        model = models.create({"name": "Corded scanner", "usb_vendor_id": "0c2e", "usb_product_id": "fedd"})
+        scanner = self.env["direct.scanner"].with_user(self.staff)
+        station = "11111111-1111-4111-8111-111111111111"
+        reading = {"kind": "scanner", "serial": "CORDED-001", "version": "FX000221BAA", "product": "Voyager XP 1470g"}
+        self.assertEqual(scanner.record_firmware(0xFEDD, station, reading), {"status": "no_minimum"})
+        devices = self.env["direct.scanner.device"]
+        self.assertEqual(devices.search([("serial", "=", reading["serial"])]).model_id, model)
+        unknown = {**reading, "serial": "UNKNOWN-001", "product": "Unknown scanner"}
+        self.assertEqual(scanner.record_firmware(0xFEDF, station, unknown), {"status": "unknown"})
+        self.assertFalse(devices.search([("serial", "=", unknown["serial"])]))
 
     def test_a_base_still_warns_in_a_different_company_without_overwriting_its_record(self) -> None:
         self.env["res.config.settings"].create({"direct_scanner_enabled": True}).execute()

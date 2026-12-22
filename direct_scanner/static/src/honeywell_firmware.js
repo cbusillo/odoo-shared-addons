@@ -6,16 +6,15 @@ const MAX_REPLY_LENGTH = 2048;
 export class HoneywellFirmware {
     pending = null;
     nextCheck = {};
+    readings = { device: null };
 
     constructor(device, layout) {
         this.device = device;
         this.layout = layout;
-        this.base = device.productId === 0x1193;
-        this.readings = this.base ? { base: null, scanner: null } : { scanner: null };
     }
 
     query(kind) {
-        const relay = this.base && kind === "scanner";
+        const relay = Boolean(this.readings.base) && kind === "scanner";
         const report = findHoneywellCommand(this.device.collections, relay ? ":*:REVINF." : "REVINF.");
         if (!report) {
             return Promise.resolve(null);
@@ -69,10 +68,11 @@ export class HoneywellFirmware {
             this.cancel();
         } else if (!reply.continued) {
             const product = /REVINFProduct Name: ([^\r\n]+)/.exec(pending.text)?.[1] || "";
-            const isBase = /\b(?:14XX|CCB)\b/i.test(product);
-            if ((pending.kind === "base") === isBase && pending.text.endsWith("\x06.")) {
+            const kind = /\b(?:14XX|CCB)\b/i.test(product) ? "base" : "scanner";
+            if (product && (pending.kind === "device" || pending.kind === kind) && pending.text.endsWith("\x06.")) {
                 this.finish({
-                    kind: pending.kind,
+                    kind,
+                    product,
                     serial: /^Serial Number: *([\w-]+) *\r?$/m.exec(pending.text)?.[1],
                     version: /^Software Part Number: *([^\r\n]+)\r?$/m.exec(pending.text)?.[1]?.trim(),
                 });

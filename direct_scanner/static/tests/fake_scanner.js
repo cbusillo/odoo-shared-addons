@@ -147,7 +147,7 @@ class FakeHid extends EventTarget {
 export function useFakeHid({ allowed = [], choices = [], enabled = true, hasWebHid = true } = {}) {
     const hid = Object.assign(new FakeHid(), { allowed, choices });
     const focus = { inOdoo: true };
-    patchWithCleanup(navigator, { hid: hasWebHid ? hid : undefined });
+    patchWithCleanup(navigator, { hid: hasWebHid ? hid : undefined, locks: undefined });
     patchWithCleanup(document, { hasFocus: () => focus.inOdoo });
     patchWithCleanup(session, { direct_scanner_enabled: enabled });
     return { hid, focus };

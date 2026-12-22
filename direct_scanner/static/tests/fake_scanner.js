@@ -147,7 +147,16 @@ class FakeHid extends EventTarget {
 export function useFakeHid({ allowed = [], choices = [], enabled = true, hasWebHid = true } = {}) {
     const hid = Object.assign(new FakeHid(), { allowed, choices });
     const focus = { inOdoo: true };
-    patchWithCleanup(navigator, { hid: hasWebHid ? hid : undefined, locks: undefined });
+    patchWithCleanup(navigator, { hid: hasWebHid ? hid : undefined });
+    const request = navigator.locks.request.bind(navigator.locks);
+    patchWithCleanup(navigator.locks, {
+        request(name, ...args) {
+            if (name.startsWith("direct_scanner.")) {
+                return Promise.reject(new DOMException("Web Locks unavailable", "NotSupportedError"));
+            }
+            return request(name, ...args);
+        },
+    });
     patchWithCleanup(document, { hasFocus: () => focus.inOdoo });
     patchWithCleanup(session, { direct_scanner_enabled: enabled });
     return { hid, focus };

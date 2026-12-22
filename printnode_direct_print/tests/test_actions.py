@@ -1,51 +1,93 @@
+from unittest.mock import Mock, patch
+
 from odoo import Command
 from odoo.tests import HttpCase, TransactionCase, tagged
 
 
 @tagged("post_install", "-at_install")
-class TestPersonalPrintersAction(HttpCase):
-    def test_user_menu_opens_empty_personal_list_and_new_preference(self) -> None:
-        person = (
-            self.env["res.users"]
-            .with_context(no_reset_password=True)
-            .create(
-                {
-                    "name": "Printer menu fixture",
-                    "login": "printer-menu-fixture",
-                    "group_ids": [Command.set([self.env.ref("base.group_user").id])],
-                }
-            )
+class TestPrinterPreferences(HttpCase):
+    browser_size = "390x844"
+
+    def test_mobile_rtl_preferences_keeps_unsaved_row_during_discovery(self) -> None:
+        lang = self.env["res.lang"]._activate_lang("ar_001")
+        person = self.env["res.users"].create(
+            {
+                "name": "Printer preferences fixture",
+                "login": "printer-preferences-fixture",
+                "lang": lang.code,
+                "group_ids": [Command.set([self.env.ref("base.group_user").id])],
+            }
         )
-        self.browser_js(
-            "/odoo",
-            """
-            (async () => {
-                async function waitFor(selector) {
-                    for (let attempt = 0; attempt < 300; attempt++) {
-                        const element = document.querySelector(selector);
-                        if (element) {
-                            return element;
+        paper = self.env["report.paperformat"].create(
+            {"name": "Fixture stock", "format": "custom", "page_width": 51, "page_height": 26}
+        )
+        client = Mock()
+        client.printers.return_value = [{"id": 490, "name": "Fixture label printer", "computer": {"name": "Desk"}}]
+        with patch.object(type(self.env["printnode.routing"]), "_client", return_value=client):
+            self.browser_js(
+                "/odoo",
+                """
+                (async () => {
+                    const query = (selector) => document.querySelector(selector);
+                    const byText = (selector, text) =>
+                        [...document.querySelectorAll(selector)].find((item) => item.textContent.includes(text));
+                    async function waitFor(condition) {
+                        for (let attempt = 0; attempt < 300; attempt++) {
+                            const value = condition();
+                            if (value) {
+                                return value;
+                            }
+                            await new Promise((resolve) => setTimeout(resolve, 100));
                         }
-                        await new Promise((resolve) => setTimeout(resolve, 100));
+                        throw new Error(`Timed out waiting for ${condition}`);
                     }
-                    throw new Error(`Missing ${selector}`);
-                }
-                (await waitFor("button.o_user_menu")).click();
-                (await waitFor('[data-menu="my_printers"]')).click();
-                await waitFor(".o_list_view");
-                if (document.querySelector(".o_data_row")) {
-                    throw new Error("A new user's personal printers must start empty");
-                }
-                await waitFor('.o_list_view button[name="%(discover_printers)d"]');
-                (await waitFor(".o_list_button_add")).click();
-                await waitFor('.o_form_view .o_field_widget[name="paperformat_id"]');
-                await waitFor('.o_form_view .o_field_widget[name="printer_id"]');
-                console.log("test successful");
-            })();
-            """.replace("%(discover_printers)d", str(self.env.ref("printnode_direct_print.discover_printers").id)),
-            login=person.login,
-            timeout=120,
-        )
+                    const click = async (selector) => (await waitFor(() => query(selector))).click();
+                    async function openPrinters() {
+                        await click("button.o_mobile_menu_toggle");
+                        const items = ".o_user_menu_mobile a";
+                        const preferences = await waitFor(() => byText(items, "My Preferences"));
+                        if (byText(items, "My printers")) {
+                            throw new Error("The separate printer menu item is still present");
+                        }
+                        preferences.click();
+                        await click('button[name="printnode_printers"]');
+                    }
+                    await openPrinters();
+                    if (getComputedStyle(document.body).direction !== "rtl" || innerWidth !== 390) {
+                        throw new Error("Expected a phone-width RTL view");
+                    }
+                    const rows = '.o_field_widget[name="printnode_preference_ids"]';
+                    await click(`${rows} .o_field_x2many_list_row_add button`);
+                    const selectFixture = async (field, text) => {
+                        const input = await waitFor(() => query(`${rows} .o_field_widget[name="${field}"] input`));
+                        input.focus();
+                        input.value = text;
+                        input.dispatchEvent(new InputEvent("input", { bubbles: true }));
+                        (await waitFor(() => byText(".o-autocomplete--dropdown-item", text))).click();
+                    };
+                    await selectFixture("paperformat_id", "Fixture stock");
+                    await click("button.o_printnode_find_printers");
+                    await waitFor(() => query(".o_notification"));
+                    const row = `${rows} .o_data_row`;
+                    if (!byText(row, "Fixture stock") && !query(`${row} input`)?.value.includes("Fixture stock")) {
+                        throw new Error("Discovery lost the unsaved paper choice");
+                    }
+                    await click(`${row} [name="printer_id"]`);
+                    await selectFixture("printer_id", "Fixture label printer");
+                    await click(".o_dialog .o_form_button_save");
+                    await waitFor(() => !query(".o_dialog .o_form_button_save"));
+                    await openPrinters();
+                    await waitFor(() => byText(row, "Fixture label printer"));
+                    console.log("test successful");
+                })().catch((error) => console.error(error.message));
+                """,
+                login=person.login,
+                timeout=120,
+            )
+        client.printers.assert_called_once_with()
+        preference = person.printnode_preference_ids
+        self.assertEqual(preference.paperformat_id, paper)
+        self.assertEqual(preference.printer_id.external_id, 490)
 
 
 @tagged("post_install", "-at_install")

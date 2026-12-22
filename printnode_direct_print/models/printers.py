@@ -69,7 +69,7 @@ class PrintNodePrinter(models.Model):
         return name if difference is not None and difference <= PAPER_TOLERANCE_TENTHS_MM else None
 
     @api.model
-    def action_discover(self) -> dict:
+    def action_discover(self, *, reload_catalog_view: bool = True) -> dict:
         routing = self.env["printnode.routing"]
         routing._check_actor()
         try:
@@ -87,9 +87,7 @@ class PrintNodePrinter(models.Model):
             else:
                 catalog.create({"external_id": printer["id"], "name": name})
         if printers:
-            message = self.env._(
-                "Found %(count)s printers. Click New to choose one for each paper size you print on.", count=len(printers)
-            )
+            message = self.env._("Found %(count)s printers.", count=len(printers))
         else:
             message = self.env._("No printers found. Check that the PrintNode computer is on and connected.")
         return {
@@ -99,7 +97,7 @@ class PrintNodePrinter(models.Model):
                 "message": message,
                 "type": "success" if printers else "warning",
                 "sticky": not printers,
-                "next": {"type": "ir.actions.client", "tag": "reload"},
+                **({"next": {"type": "ir.actions.client", "tag": "reload"}} if reload_catalog_view else {}),
             },
         }
 
@@ -140,6 +138,20 @@ class PrintNodePrinterPaper(models.Model):
     def _check_name(self) -> None:
         if any(cups_paper_size(paper.name) is None for paper in self):
             raise ValidationError(self.env._("Enter a driver paper name such as w162h288 or custom_label_4x2in."))
+
+
+class ResUsers(models.Model):
+    _inherit = "res.users"
+
+    printnode_preference_ids = fields.One2many(
+        "printnode.preference",
+        "user_id",
+        string="Personal printers",
+        groups="base.group_user",
+        user_writeable=True,
+        copy=False,
+        context={"printnode_self_preferences": True},
+    )
 
 
 class PrintNodePreference(models.Model):
@@ -189,7 +201,9 @@ class PrintNodePreference(models.Model):
             preference.size_label = label
 
     def _check_owners(self, user_ids: list[int], manager_group: str = "printnode_direct_print.group_printer_admin") -> None:
-        if not self.env.user.has_group(manager_group) and any(user_id != self.env.uid for user_id in user_ids):
+        if not any(user_id != self.env.uid for user_id in user_ids):
+            return
+        if self.env.context.get("printnode_self_preferences") or not self.env.user.has_group(manager_group):
             raise AccessError(self.env._("You can change only your own printers."))
 
     @api.model_create_multi
@@ -216,7 +230,7 @@ class PrintNodePreference(models.Model):
         self.env["printnode.routing"]._check_actor()
         return {
             "type": "ir.actions.act_window",
-            "name": self.env._("My printers"),
+            "name": self.env._("Personal printers"),
             "res_model": self._name,
             "views": [(False, "list"), (False, "form")],
             "domain": [("user_id", "=", self.env.uid)],

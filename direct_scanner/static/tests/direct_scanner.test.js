@@ -253,6 +253,7 @@ test("a connected scanner picks its own model by USB ID, before a maker-wide mat
     await mountWithCleanup(WebClient);
     await animationFrame();
     await contains(BUTTON).click();
+    await contains(`${PANEL} .o_direct_scanner_keyboard_codes summary`).click();
     expect(chosenSteps()).toEqual(["1. Exact keyboard"]);
 });
 
@@ -272,6 +273,7 @@ test("a maker-wide model beats the browser's last choice once its scanner is con
     await mountWithCleanup(WebClient);
     await animationFrame();
     await contains(BUTTON).click();
+    await contains(`${PANEL} .o_direct_scanner_keyboard_codes summary`).click();
     expect(chosenSteps()).toEqual(["1. Maker keyboard"]);
     expect(localStorage.getItem("direct_scanner.model_id")).toBe("4");
 });
@@ -298,6 +300,7 @@ test("a model without HID POS shows no codes and is never picked for a connected
     await mountWithCleanup(WebClient);
     await animationFrame();
     await contains(BUTTON).click();
+    await contains(`${PANEL} .o_direct_scanner_keyboard_codes summary`).click();
     expect(chosenSteps()).toEqual(["1. Keyboard mode"]);
     await contains(`${PANEL} select`).select("2");
     expect(`${PANEL} figure`).toHaveCount(0);

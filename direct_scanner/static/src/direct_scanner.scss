@@ -65,7 +65,7 @@
 
 
 .dropdown-menu.o_direct_scanner_panel {
-    --scanner-panel-bg: var(--bs-dropdown-bg, var(--bs-body-bg));
+    --scanner-panel-bg: #{$dropdown-bg};
 
     max-height: calc(100dvh - 4rem);
     overflow-y: auto;

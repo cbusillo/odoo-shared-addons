@@ -1,9 +1,12 @@
 import re
-from typing import ClassVar
+from typing import TYPE_CHECKING
 
 from markupsafe import Markup
 from odoo import api, fields, models
 from psycopg2 import IntegrityError, errorcodes
+
+if TYPE_CHECKING:
+    import odoo
 
 DEVICE_SERIAL = re.compile(r"[A-Za-z0-9_-]{1,40}")
 FIRMWARE_TEXT = re.compile(r"[ -~]{1,64}")
@@ -29,7 +32,7 @@ def _firmware_status(version: str | None, minimum: str | None) -> str:
 class DirectScannerDevice(models.Model):
     _name = "direct.scanner.device"
     _description = "Barcode scanner device"
-    _inherit: ClassVar[list[str]] = ["mail.thread", "mail.activity.mixin"]
+    _inherit = ("mail.thread", "mail.activity.mixin")
     _rec_name = "serial"
     _mail_post_access = "read"
     _order = "last_seen desc, id"

@@ -24,6 +24,8 @@
                     <span t-if="reading.status === 'outdated'"> · Update with EZConfig</span>
                 </li>
             </ul>
+            <div t-if="this.scanner.firmwareReadings().length &amp;&amp;this.scanner.firmwareStation()"
+                 class="small text-muted mb-2">Station <span t-out="this.scanner.firmwareStation()"/></div>
             <select t-if="this.state.guides.length > 1" class="form-select mb-2" aria-label="Scanner model"
                     t-on-change="(ev) => this.chooseModel(ev)">
                 <option t-foreach="this.companyGuides" t-as="guide" t-key="guide.id" t-att-value="guide.id"

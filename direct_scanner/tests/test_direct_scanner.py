@@ -176,7 +176,7 @@ class TestDirectScanner(HttpCase):
         activity = device.activity_ids
         self.assertTrue(activity)
         self.assertEqual(scanner.record_firmware(0x1193, second_station, reading), "outdated")
-        self.assertEqual(device.station, second_station)
+        self.assertEqual(device.station, second_station[:13])
         self.assertEqual(device.user_id, self.staff)
         self.assertEqual(device.activity_ids, activity)
         for unknown in ("unrecognized", f"XX{minimum[2:]}", f"{minimum[:-1]}"):
@@ -201,3 +201,27 @@ class TestDirectScanner(HttpCase):
         device = self.env["direct.scanner.device"].search([("serial", "=", reading["serial"])])
         self.assertEqual(device.firmware, "FK000221BAA")
         self.assertFalse(device.activity_ids)
+
+    def test_a_base_still_warns_in_a_different_company_without_overwriting_its_record(self) -> None:
+        self.env["res.config.settings"].create({"direct_scanner_enabled": True}).execute()
+        minimum = self.env.ref("direct_scanner.honeywell_voyager_1472g").minimum_base_firmware
+        old = f"{minimum[:2]}{int(minimum[2:8]) - 1:06d}{minimum[8:]}"
+        reading = {"kind": "base", "serial": "BASE-COMPANY", "version": old}
+        station = "11111111-1111-4111-8111-111111111111"
+        scanner = self.env["direct.scanner"].with_user(self.staff)
+        self.assertEqual(scanner.record_firmware(0x1193, station, reading), "outdated")
+
+        other_company = self.env["res.company"].create({"name": "Other Scanner Company"})
+        other_staff = new_test_user(
+            self.env,
+            "scanner_other_staff",
+            groups="base.group_user",
+            company_id=other_company.id,
+            company_ids=[Command.set(other_company.ids)],
+        )
+        other_scanner = scanner.with_user(other_staff).with_context(allowed_company_ids=other_company.ids)
+        self.assertEqual(other_scanner.record_firmware(0x1193, station, reading), "outdated")
+        device = self.env["direct.scanner.device"].search([("serial", "=", reading["serial"])])
+        self.assertEqual(device.user_id, self.staff)
+        self.assertEqual(device.company_id, self.staff.company_id)
+        self.assertEqual(len(device.activity_ids), 1)

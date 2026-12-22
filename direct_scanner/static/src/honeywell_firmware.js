@@ -1,4 +1,3 @@
-import { browser } from "@web/core/browser/browser";
 import { findHoneywellCommand, readHoneywellReply } from "./scan_report";
 
 const VERSION_WAIT_MS = 1500;
@@ -6,6 +5,7 @@ const MAX_REPLY_LENGTH = 2048;
 
 export class HoneywellFirmware {
     pending = null;
+    nextCheck = {};
 
     constructor(device, layout) {
         this.device = device;
@@ -21,9 +21,9 @@ export class HoneywellFirmware {
             return Promise.resolve(null);
         }
         return new Promise((resolve) => {
-            const timer = browser.setTimeout(() => this.cancel(), VERSION_WAIT_MS);
+            const timer = setTimeout(() => this.cancel(), VERSION_WAIT_MS);
             const finish = (result) => {
-                browser.clearTimeout(timer);
+                clearTimeout(timer);
                 resolve(result);
             };
             this.pending = { kind, text: "", finish };
@@ -51,13 +51,20 @@ export class HoneywellFirmware {
             return false;
         }
         const pending = this.pending;
-        if (!pending || !reply.text || /^(?::\*:)?BEPEMN/.test(reply.text)) {
+        if (!pending || /^(?::\*:)?BEPEMN/.test(reply.text)) {
             return true;
         }
-        if (!pending.text && !/^(?::\*:)?REVINFProduct Name:/.test(reply.text)) {
+        if (!reply.text) {
+            pending.text = "";
             return true;
         }
-        pending.text += reply.text;
+        if (/^(?::\*:)?REVINFProduct Name:/.test(reply.text)) {
+            pending.text = reply.text;
+        } else if (pending.text) {
+            pending.text += reply.text;
+        } else {
+            return true;
+        }
         if (pending.text.length > MAX_REPLY_LENGTH) {
             this.cancel();
         } else if (!reply.continued) {

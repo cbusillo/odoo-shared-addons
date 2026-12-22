@@ -1,8 +1,9 @@
 import re
+from typing import ClassVar
 
 from markupsafe import Markup
 from odoo import api, fields, models
-from psycopg2.errors import UniqueViolation
+from psycopg2 import IntegrityError, errorcodes
 
 DEVICE_SERIAL = re.compile(r"[A-Za-z0-9_-]{1,40}")
 FIRMWARE_TEXT = re.compile(r"[ -~]{1,64}")
@@ -10,9 +11,10 @@ FIRMWARE_VERSION = re.compile(r"([A-Z]{2})([0-9]{6})([A-Z]{3})")
 STATION_ID = re.compile(r"[0-9a-f-]{36}")
 UPDATE_ACTIVITY = "direct_scanner.activity_scanner_firmware"
 HONEYWELL_BASE_PRODUCT = 0x1193
+MAX_USB_PRODUCT_ID = 0xFFFF
 
 
-def _firmware_status(version: str | bool, minimum: str | bool) -> str:
+def _firmware_status(version: str | None, minimum: str | None) -> str:
     if not version:
         return "unknown"
     if not minimum:
@@ -27,7 +29,7 @@ def _firmware_status(version: str | bool, minimum: str | bool) -> str:
 class DirectScannerDevice(models.Model):
     _name = "direct.scanner.device"
     _description = "Barcode scanner device"
-    _inherit = ["mail.thread", "mail.activity.mixin"]
+    _inherit: ClassVar[list[str]] = ["mail.thread", "mail.activity.mixin"]
     _rec_name = "serial"
     _mail_post_access = "read"
     _order = "last_seen desc, id"
@@ -47,7 +49,7 @@ class DirectScannerDevice(models.Model):
     def _record_reading(self, product_id: int, station: str, reading: dict) -> str:
         if (
             type(product_id) is not int
-            or not 0 <= product_id <= 0xFFFF
+            or not 0 <= product_id <= MAX_USB_PRODUCT_ID
             or not isinstance(station, str)
             or not STATION_ID.fullmatch(station)
             or not isinstance(reading, dict)
@@ -64,26 +66,23 @@ class DirectScannerDevice(models.Model):
             return "unknown"
         version = reading.get("version")
         if not isinstance(version, str) or not FIRMWARE_TEXT.fullmatch(version):
-            version = False
+            version = None
 
-        scanner_model = self.env["direct.scanner.model"].search(
-            [
-                ("usb_vendor_id", "=ilike", "0c2e"),
-                ("usb_product_id", "=ilike", f"{product_id:04x}"),
-                ("supports_hid_pos", "=", True),
-            ],
-            limit=1,
-        ) or self.env.ref("direct_scanner.honeywell_voyager_1472g")
         company = self.env.company
-        device = self.sudo().search([("serial", "=", serial)], limit=1)
-        if device and (device.company_id not in self.env.companies or device.kind != kind):
+        scanner_model = self._firmware_model(product_id)
+        if not scanner_model:
             return "unknown"
+        minimum = scanner_model.minimum_base_firmware if kind == "base" else scanner_model.minimum_scanner_firmware
+        status = _firmware_status(version, minimum or None)
+        device = self.sudo().search([("serial", "=", serial)], limit=1)
+        if device and (device.company_id not in self.env.user.company_ids or device.kind != kind):
+            return status
         values = {
             "kind": kind,
             "model_id": scanner_model.id,
             "firmware": version,
             "last_seen": fields.Datetime.now(),
-            "station": station,
+            "station": station[:13],
             "user_id": self.env.uid,
             "company_id": company.id,
         }
@@ -93,36 +92,65 @@ class DirectScannerDevice(models.Model):
             try:
                 with self.env.cr.savepoint():
                     device = self.sudo().create({"serial": serial, **values})
-            except UniqueViolation as error:
-                if error.diag.constraint_name != "direct_scanner_device_serial_unique":
+            except IntegrityError as error:
+                if (
+                    error.pgcode != errorcodes.UNIQUE_VIOLATION
+                    or error.diag.constraint_name != "direct_scanner_device_serial_unique"
+                ):
                     raise
                 return "retry"
 
-        minimum = scanner_model.minimum_base_firmware if kind == "base" else scanner_model.minimum_scanner_firmware
-        status = _firmware_status(version, minimum)
         device._update_firmware_activity(status)
         return status
+
+    @api.model
+    def _firmware_model(self, product_id: int) -> "odoo.model.direct_scanner_model":
+        company = self.env.company
+        company_models = company.direct_scanner_model_id | company.direct_scanner_other_model_ids.sorted()
+        matching_models = self.env["direct.scanner.model"].search(
+            [
+                ("usb_vendor_id", "=ilike", "0c2e"),
+                ("supports_hid_pos", "=", True),
+                "|",
+                ("usb_product_id", "=ilike", f"{product_id:04x}"),
+                ("usb_product_id", "=", False),
+            ]
+        )
+        preferred = (company_models & matching_models) | matching_models
+        return preferred.filtered("usb_product_id")[:1] or preferred[:1]
 
     def _update_firmware_activity(self, status: str) -> None:
         self.ensure_one()
         activity = self.activity_search([UPDATE_ACTIVITY])
-        if status == "current":
-            activity.action_feedback(feedback=self.env._("Odoo read firmware at or above the model minimum."))
-        if status != "outdated" or activity:
+        if status in ("current", "no_minimum"):
+            feedback = (
+                self.env._("Odoo read firmware at or above the model minimum.")
+                if status == "current"
+                else self.env._("This scanner model has no firmware minimum.")
+            )
+            activity.action_feedback(feedback=feedback)
+            return
+        if status != "outdated" and not activity:
             return
         managers = self.env.ref("base.group_system").all_user_ids.filtered(
             lambda user: user.active and not user.share and self.company_id in user.company_ids
         )
-        if managers:
-            self.activity_schedule(
-                UPDATE_ACTIVITY,
-                user_id=managers.sorted("id")[0].id,
-                summary=self.env._("Update scanner firmware with EZConfig"),
-                note=Markup("<p>%s</p>")
-                % self.env._(
-                    "On Windows, open Honeywell EZConfig. For the Voyager 1472g, scan the USB Serial setup code "
-                    "if EZConfig cannot see the device. Choose Update Firmware, select the correct firmware file, "
-                    "and wait for Flash Operation Complete. Update the scanner before the base if both need an update. "
-                    "Scan the USB HID Barcode Scanner setup code, reconnect in Odoo, and run Test scan."
-                ),
-            )
+        if not managers:
+            return
+        manager = managers.sorted("id")[0]
+        if activity:
+            if activity.user_id not in managers:
+                activity.user_id = manager
+            return
+        self.activity_schedule(
+            UPDATE_ACTIVITY,
+            user_id=manager.id,
+            summary=self.env._("Update scanner firmware with EZConfig"),
+            note=Markup("<p>%s</p>")
+            % self.env._(
+                "On Windows, open Honeywell EZConfig. For the Voyager 1472g, scan the USB Serial setup code "
+                "if EZConfig cannot see the device. Choose Update Firmware, select the correct firmware file, "
+                "and wait for Flash Operation Complete. Update the scanner before the base if both need an update. "
+                "Scan the USB HID Barcode Scanner setup code, reconnect in Odoo, and run Test scan."
+            ),
+        )

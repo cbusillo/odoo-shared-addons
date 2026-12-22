@@ -318,11 +318,21 @@ export class ScannerSystray extends Component {
     }
 
     get needsFirmwareUpdate() {
-        return this.scanner.firmwareReadings().some(({ status }) => status === "outdated");
+        return Boolean(this.outdatedFirmware.length);
+    }
+
+    get outdatedFirmware() {
+        return this.scanner.firmwareReadings().filter(({ status }) => status === "outdated");
     }
 
     get label() {
         if (this.needsFirmwareUpdate) {
+            if (this.outdatedFirmware.length === 1 && !this.ui.isSmall()) {
+                const [{ kind, version }] = this.outdatedFirmware;
+                return kind === "base"
+                    ? _t("Update base %s", version)
+                    : _t("Update scanner %s", version);
+            }
             return _t("Firmware update needed");
         }
         if (!canUseDirectScanner()) {

@@ -29,6 +29,9 @@ import { HoneywellFirmware } from "./honeywell_firmware";
 const { DateTime } = luxon;
 
 const HONEYWELL = 0x0c2e;
+const FIRMWARE_RETRY_DELAY_MS = 5000;
+const PAIRED_SCANNER_CHECK_INTERVAL_MS = 300000;
+const SCANNER_STATION_KEY = "direct_scanner.station";
 const RECENT_SCAN_COUNT = 10;
 export const TEST_SCAN_WAIT_MS = 10000;
 const HONEYWELL_OUTPUT_REPORT = 254;
@@ -116,6 +119,7 @@ class ScannerConnection {
 export class DirectScannerPlugin extends Plugin {
     scanners = signal([]);
     firmwareReadings = signal([]);
+    firmwareStation = signal(null);
     /** @type {import("@odoo/owl").Signal<{ id: number, code: string, outcome: string, at: luxon.DateTime }[]>} */
     recentScans = signal([]);
 
@@ -271,7 +275,7 @@ export class DirectScannerPlugin extends Plugin {
             this.scanners.set([...this.scanners(), device]);
             if (connection.firmware) {
                 this.refreshFirmwareReadings();
-                void this.checkFirmware(connection, Object.keys(connection.firmware.readings));
+                void this.checkFirmware(connection);
             }
         }
         return isCurrent;
@@ -296,40 +300,59 @@ export class DirectScannerPlugin extends Plugin {
         );
     }
 
-    async checkFirmware(connection, kinds) {
+    async checkFirmware(connection) {
         const { device, firmware } = connection;
         if (firmware.checking) {
             return;
         }
+        const kinds = Object.keys(firmware.readings).filter(
+            (kind) => (firmware.nextCheck[kind] ?? 0) <= Date.now()
+        );
         firmware.checking = true;
         try {
             for (const kind of kinds) {
-                const reading = await firmware.query(kind);
                 if (this.connections.get(device) !== connection) {
                     return;
                 }
-                if (!reading?.serial) {
-                    continue;
+                try {
+                    const reading = await firmware.query(kind);
+                    if (this.connections.get(device) !== connection) {
+                        return;
+                    }
+                    if (reading?.serial && await this.recordFirmware(device, reading)) {
+                        firmware.readings[kind] = reading;
+                        firmware.nextCheck[kind] = kind === "base"
+                            ? Infinity
+                            : Date.now() + PAIRED_SCANNER_CHECK_INTERVAL_MS;
+                        this.refreshFirmwareReadings();
+                        continue;
+                    }
+                } catch (error) {
+                    console.warn("Scanner firmware check failed", error);
                 }
-                const stationKey = "direct_scanner.station";
-                const station = localStorage.getItem(stationKey) || crypto.randomUUID();
-                localStorage.setItem(stationKey, station);
-                const args = [device.productId, station, reading];
-                let status = await this.orm.call("direct.scanner", "record_firmware", args);
-                if (status === "retry") {
-                    status = await this.orm.call("direct.scanner", "record_firmware", args);
-                }
-                firmware.readings[kind] = { ...reading, status };
-                this.refreshFirmwareReadings();
                 if (this.connections.get(device) !== connection) {
                     return;
                 }
+                firmware.nextCheck[kind] = firmware.nextCheck[kind] === undefined
+                    ? 0
+                    : Date.now() + FIRMWARE_RETRY_DELAY_MS;
             }
-        } catch (error) {
-            console.warn("Scanner firmware check failed", error);
         } finally {
             firmware.checking = false;
         }
+    }
+
+    async recordFirmware(device, reading) {
+        const station = localStorage.getItem(SCANNER_STATION_KEY) || crypto.randomUUID();
+        localStorage.setItem(SCANNER_STATION_KEY, station);
+        this.firmwareStation.set(station.slice(0, 13));
+        const args = [device.productId, station, reading];
+        let status = await this.orm.call("direct.scanner", "record_firmware", args);
+        if (status === "retry") {
+            status = await this.orm.call("direct.scanner", "record_firmware", args);
+        }
+        reading.status = status;
+        return status !== "retry";
     }
 
     /** @private */
@@ -409,8 +432,8 @@ export class DirectScannerPlugin extends Plugin {
         if (!scan) {
             return;
         }
-        if (scan.code && connection.firmware && !connection.firmware.readings.scanner) {
-            void this.checkFirmware(connection, ["scanner"]);
+        if (scan.code && connection.firmware) {
+            void this.checkFirmware(connection);
         }
         const isForTest = !refusal && ![REFUSED.busy, REFUSED.background].includes(scan.refused);
         if (this.testScan && isForTest) {

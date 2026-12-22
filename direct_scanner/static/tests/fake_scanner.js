@@ -81,7 +81,7 @@ export class FakeScanner extends EventTarget {
         this.sent.push([reportId, [...data]]);
         const command =
             reportId === 0xfd
-                ? new TextDecoder().decode(data.subarray(4, data[0]))
+                ? new TextDecoder().decode(data.subarray(4, data[0] + 1))
                 : `${reportId}:${[...data]}`;
         this.reply(command);
     }

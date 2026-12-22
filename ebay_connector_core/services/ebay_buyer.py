@@ -328,6 +328,7 @@ class EbayBuyerClient(EbayOAuthClient):
                 return None
             if answer.status != HTTPStatus.OK:
                 raise EbayApiError(answer.status, TRADING_PATH, ())
+            # noinspection PyTypeChecker
             response = etree.fromstring(answer.body, parser=etree.XMLParser(resolve_entities=False, no_network=True))
         except etree.XMLSyntaxError as error:
             _logger.info("eBay listing title lookup unavailable (%s)", type(error).__name__)

@@ -60,11 +60,10 @@ class TestPrinterPreferences(HttpCase):
                     const rows = '.o_field_widget[name="printnode_preference_ids"]';
                     await click(`${rows} .o_field_x2many_list_row_add button`);
                     const selectFixture = async (field, text) => {
-                        const input = await waitFor(() => query(`${rows} .o_field_widget[name="${field}"] input`));
-                        input.focus();
-                        input.value = text;
-                        input.click();
-                        (await waitFor(() => byText(".o-autocomplete--dropdown-item [role='option']", text))).click();
+                        await click(`${rows} .o_field_widget[name="${field}"] input`);
+                        const pickerRows = ".o_select_create_dialog_content .o_data_row";
+                        (await waitFor(() => byText(pickerRows, text))).click();
+                        await waitFor(() => !query(".o_select_create_dialog_content"));
                     };
                     await selectFixture("paperformat_id", "Fixture stock");
                     await click("button.o_printnode_find_printers");
@@ -78,7 +77,11 @@ class TestPrinterPreferences(HttpCase):
                     await click(".o_dialog .o_form_button_save");
                     await waitFor(() => !query(".o_dialog .o_form_button_save"));
                     await openPrinters();
-                    await waitFor(() => byText(row, "Fixture label printer"));
+                    const savedRow = await waitFor(() => byText(row, "Fixture label printer"));
+                    const bounds = savedRow.getBoundingClientRect();
+                    if (bounds.left < 0 || bounds.right > innerWidth) {
+                        throw new Error("The printer choices overflow the phone viewport");
+                    }
                     console.log("test successful");
                 })().catch((error) => console.error(error.message));
                 """,

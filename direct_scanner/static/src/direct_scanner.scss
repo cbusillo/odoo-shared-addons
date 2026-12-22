@@ -58,7 +58,7 @@
 }
 
 .o_direct_scanner.o_direct_scanner_firmware_warning {
-    background-color: var(--bs-danger) !important;
+    background-color: $danger !important;
     color: white !important;
     white-space: normal;
 }

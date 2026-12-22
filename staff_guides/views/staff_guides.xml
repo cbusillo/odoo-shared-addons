@@ -1,0 +1,26 @@
+<odoo>
+    <record id="action_staff_guides" model="ir.actions.act_window">
+        <field name="name">Staff Training</field>
+        <field name="res_model">document.page</field>
+        <field name="view_mode">list,form</field>
+        <field name="domain">[('staff_guides_root_id', '!=', False), ('type', '=', 'content')]</field>
+    </record>
+    <menuitem id="menu_staff_guides" name="Staff Training" parent="document_knowledge.menu_document_root"
+              action="action_staff_guides" sequence="1" groups="document_knowledge.group_document_user"/>
+
+    <record id="view_staff_guides_change_requests" model="ir.ui.view">
+        <field name="name">document.page.form.staff.guides</field>
+        <field name="model">document.page</field>
+        <field name="inherit_id" ref="document_page_approval.wiki_form_inherit"/>
+        <field name="arch" type="xml">
+            <field name="is_approval_required" position="after">
+                <field name="staff_guides_root_id" invisible="1"/>
+            </field>
+            <button name="action_changes_pending_approval" position="after">
+                <button name="action_changes_pending_approval" type="object" string="Change Requests"
+                        class="oe_stat_button" icon="edit" groups="document_page.group_document_editor"
+                        invisible="not staff_guides_root_id or has_changes_pending_approval or user_has_drafts"/>
+            </button>
+        </field>
+    </record>
+</odoo>

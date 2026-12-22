@@ -209,6 +209,8 @@ files without starting Odoo.
 - [`project_todo_autosave`](project_todo_autosave/README.md): saves personal To-Do checklist ticks and notes while editing.
 - [`product_numbering`](product_numbering/README.md): collision-aware product
   references and optional matching barcodes using OCA Product Sequence.
+- [`staff_guides`](staff_guides/README.md) adds a staff training menu and approval workflow for product-owned Knowledge guides.
+
 - `test_support`: shared fixtures, helpers and base cases, including vendor, purchase order, picking and quant factories that build through Odoo's own flows; carrier-factory callers declare `delivery` themselves.
 - `transaction_utilities`: transaction and cron runtime-budget helpers.
 

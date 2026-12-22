@@ -37,10 +37,18 @@
             <div t-elif="this.state.guides.length" class="text-muted mb-2" t-out="this.state.guides[0].name"/>
             <div t-else="" class="mb-2">An administrator can add scanner models in Settings, under Barcode Scanners.</div>
             <div t-if="this.typesLikeKeyboard" class="mb-2">This scanner types like a keyboard. It works in any field without setup.</div>
-            <details t-elif="this.steps.length &amp;&amp; this.mode === 'keyboard'" class="o_direct_scanner_keyboard_codes mb-2">
-                <summary class="fw-bold">Switch to keyboard mode</summary>
-                <t t-call="direct_scanner.SetupCodes"/>
-            </details>
+            <t t-elif="this.mode === 'keyboard'">
+                <details t-if="this.steps.length" name="direct-scanner-code-group" class="o_direct_scanner_keyboard_codes mb-2">
+                    <summary class="fw-bold">Switch to keyboard mode</summary>
+                    <t t-call="direct_scanner.SetupCodes"/>
+                </details>
+                <details t-if="this.chosenGuide?.direct.length" name="direct-scanner-code-group" class="o_direct_scanner_settings_codes mb-2">
+                    <summary class="fw-bold">Change scanner settings</summary>
+                    <t t-call="direct_scanner.SetupCodes">
+                        <t t-set="isSettings" t-value="true"/>
+                    </t>
+                </details>
+            </t>
             <t t-elif="this.steps.length" t-call="direct_scanner.SetupCodes"/>
             <button t-if="this.mode === 'direct'" class="btn btn-primary w-100" t-on-click="() => this.scanner.connect()">Connect scanner</button>
             <t t-if="this.isConnected">
@@ -66,9 +74,10 @@
         </t>
     </t>
     <t t-name="direct_scanner.SetupCodes">
-        <div class="mb-2" t-out="this.intro"/>
-        <figure t-foreach="this.steps" t-as="step" t-key="step.id" class="mb-3">
-            <figcaption t-out="`${step_index + 1}. ${step.name}`"/>
+        <div t-if="isSettings" class="mb-2">Choose a setting. If both codes are listed, scan Presentation Mode before Slow down repeat reads.</div>
+        <div t-else="" class="mb-2" t-out="this.intro"/>
+        <figure t-foreach="isSettings ? this.chosenGuide.direct : this.steps" t-as="step" t-key="step.id" class="mb-3">
+            <figcaption t-out="isSettings ? step.name : `${step_index + 1}. ${step.name}`"/>
             <img class="o_direct_scanner_code" t-att-src="step.image" t-att-alt="step.name"/>
         </figure>
     </t>

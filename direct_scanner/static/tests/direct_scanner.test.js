@@ -185,23 +185,34 @@ test("a scanner the browser refuses to open stays disconnected until it opens", 
     expect(CONNECTED).toHaveCount(1);
 });
 
-test("the panel shows setup codes until connected and collapses the keyboard codes", async () => {
-    onRpc("direct.scanner", "setup_guides", () => [GUIDE]);
+test("the connected panel shows one group of scanner codes at a time", async () => {
+    const guide = {
+        ...GUIDE,
+        direct: [...GUIDE.direct, step("Slow down repeat reads"), step("Presentation mode off")],
+    };
+    onRpc("direct.scanner", "setup_guides", () => [guide]);
     const { hid, scanner } = await openOdoo({ allowed: [] });
     await contains(BUTTON).click();
-    const steps = () => queryAllTexts(`${PANEL} figcaption`);
-    expect(steps()).toEqual(["1. HID POS mode", "2. Presentation Mode"]);
+    const captions = (panel) => queryAllTexts(`${panel} figcaption`);
+    expect(captions(PANEL)).toEqual(guide.direct.map((code, index) => `${index + 1}. ${code.name}`));
     hid.notify("connect", scanner);
     await animationFrame();
     await animationFrame();
     expect(CONNECTED).toHaveCount(1);
-    const keyboardCodes = `${PANEL} .o_direct_scanner_keyboard_codes`;
-    expect(keyboardCodes).toBeVisible();
-    expect(`${keyboardCodes}[open]`).toHaveCount(0);
+    const keyboard = `${PANEL} .o_direct_scanner_keyboard_codes`;
+    const settings = `${PANEL} .o_direct_scanner_settings_codes`;
+    expect(keyboard).toBeVisible();
+    expect(settings).toBeVisible();
+    expect(`${keyboard}[open], ${settings}[open]`).toHaveCount(0);
     expect(`${PANEL} .o_direct_scanner_test`).toBeVisible();
-    await contains(`${keyboardCodes} summary`).click();
-    expect(`${keyboardCodes}[open]`).toHaveCount(1);
-    expect(steps()).toEqual(["1. Keyboard mode"]);
+    await contains(`${keyboard} summary`).click();
+    expect(captions(keyboard)).toEqual(guide.keyboard.map((code, index) => `${index + 1}. ${code.name}`));
+    await contains(`${settings} summary`).click();
+    expect(`${keyboard}[open]`).toHaveCount(0);
+    expect(captions(settings)).toEqual(guide.direct.map(({ name }) => name));
+    await contains(`${keyboard} summary`).click();
+    expect(`${settings}[open]`).toHaveCount(0);
+    expect(`${keyboard}[open]`).toHaveCount(1);
 });
 
 test("a company with two scanner models chooses whose codes to show", async () => {
@@ -226,7 +237,7 @@ function guide(id, name, values = {}) {
     return { ...GUIDE, id, name, direct: [step(`${name} mode`)], ...values };
 }
 
-const chosenSteps = () => queryAllTexts(`${PANEL} figcaption`);
+const chosenSteps = () => queryAllTexts(`${PANEL} figcaption:not(details:not([open]) figcaption)`);
 
 test("the company's models come first, and every other model follows for an unknown scanner", async () => {
     onRpc("direct.scanner", "setup_guides", () => [

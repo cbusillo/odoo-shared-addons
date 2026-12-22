@@ -83,6 +83,7 @@ class TestEbayBuyer(TransactionCase):
         source = _first_order(response)
         source["orderState"] = {"__typename": "OrderCancelled"}
         source["cancellations"] = [{"adjustmentId": "sample-cancel", "state": {"__typename": "OrderAdjustmentCompleted"}}]
+        source["paymentAdjustments"] = [{"adjustmentId": "sample-extra-charge", "state": {"__typename": "OrderAdjustmentCreated"}}]
         source["orderLineItems"][0]["refunds"] = [
             {
                 "adjustmentId": "sample-refund",
@@ -100,7 +101,12 @@ class TestEbayBuyer(TransactionCase):
         [refund] = line.refunds
         self.assertEqual(order.state, "OrderCancelled")
         self.assertEqual(order.cancellations[0].adjustment_id, "sample-cancel")
+        self.assertEqual(order.cancellations[0].state, "OrderAdjustmentCompleted")
         self.assertEqual((order.charges.shipping.value, line.charges.tax.value), (Decimal("2"), Decimal("1.25")))
+        self.assertEqual(order.running_total.value, Decimal("21.75"))
+        self.assertEqual(order.updated_at, source["updatedAt"])
+        self.assertEqual(order.payment_adjustments[0].state, "OrderAdjustmentCreated")
+        self.assertEqual(line.item_rest_id, "v1|100000000001|0")
         self.assertEqual(line.seller_sku, "SAMPLE-PART-1")
         self.assertEqual((refund.status, refund.net_amount.value), ("RefundCompleted", Decimal("4.75")))
 

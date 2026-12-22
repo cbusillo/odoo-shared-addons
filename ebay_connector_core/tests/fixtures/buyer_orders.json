@@ -134,7 +134,8 @@
               "__typename": "OrderConfirmed"
             },
             "refunds": null,
-            "cancellations": null
+            "cancellations": null,
+            "paymentAdjustments": null
           }
         ],
         "pagination": {

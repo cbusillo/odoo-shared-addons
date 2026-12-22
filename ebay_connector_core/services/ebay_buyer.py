@@ -41,7 +41,7 @@ fragment BuyerRefund on RefundAdjustment {
     buyerRefundBreakdown { netRefundAmount { original { value currency } } }
   }
 }
-fragment BuyerCancellation on CancellationAdjustment {
+fragment BuyerAdjustment on CancellationAdjustment {
   adjustmentId
   state { __typename }
 }
@@ -55,7 +55,7 @@ fragment BuyerLine on OrderLineItem {
       itemSku { sellerSku }
     }
   }
-  cancellations { ...BuyerCancellation }
+  cancellations { ...BuyerAdjustment }
   refunds { ...BuyerRefund }
   seller { userId username }
   lineItemTotals {
@@ -69,13 +69,18 @@ fragment BuyerLine on OrderLineItem {
 }
 """
 ORDER_FRAGMENT: Final = """
+fragment BuyerPaymentAdjustment on PaymentAdjustment {
+  adjustmentId
+  state { __typename }
+}
 fragment BuyerOrder on Order {
   orderId
   confirmedAt
   updatedAt
   orderState { __typename }
-  cancellations { ...BuyerCancellation }
+  cancellations { ...BuyerAdjustment }
   refunds { ...BuyerRefund }
+  paymentAdjustments { ...BuyerPaymentAdjustment }
   orderLineItems { ...BuyerLine }
   totals {
     orderTotal { original { value currency } }
@@ -149,7 +154,7 @@ class BuyerCharges:
 
 
 @dataclass(frozen=True)
-class BuyerCancellation:
+class BuyerAdjustment:
     adjustment_id: str
     state: str
 
@@ -176,7 +181,7 @@ class BuyerOrderLine:
     item_rest_id: str | None
     seller_sku: str | None
     charges: BuyerCharges
-    cancellations: tuple[BuyerCancellation, ...]
+    cancellations: tuple[BuyerAdjustment, ...]
     refunds: tuple[BuyerRefund, ...]
 
 
@@ -191,7 +196,8 @@ class BuyerOrder:
     state: str
     charges: BuyerCharges
     running_total: BuyerAmount | None
-    cancellations: tuple[BuyerCancellation, ...]
+    payment_adjustments: tuple[BuyerAdjustment, ...]
+    cancellations: tuple[BuyerAdjustment, ...]
     refunds: tuple[BuyerRefund, ...]
 
 
@@ -340,9 +346,7 @@ def _text(value: object) -> str:
 
 
 def _nullable_text(record: dict[str, Any], key: str, *, allow_empty: bool = False) -> str | None:
-    if key not in record:
-        raise EbayBuyerResponseError("eBay omitted a requested buyer response field")
-    value = record[key]
+    value = _optional_field(record, key)
     if value is None or (allow_empty and value == ""):
         return None
     return _text(value)
@@ -360,28 +364,20 @@ def _amount(value: object) -> BuyerAmount:
 
 
 def _packages(owner: dict[str, Any]) -> Iterator[BuyerPackage]:
-    if "fulfillmentExecution" not in owner:
-        raise EbayBuyerResponseError("eBay omitted buyer fulfillment data")
-    for execution in _records(owner["fulfillmentExecution"] if owner["fulfillmentExecution"] is not None else []):
-        if "logisticsExecutionSteps" not in execution:
-            raise EbayBuyerResponseError("eBay omitted buyer logistics steps")
-        steps = execution["logisticsExecutionSteps"]
-        for step in _records(steps if steps is not None else []):
+    for execution in _nullable_records(owner, "fulfillmentExecution"):
+        for step in _nullable_records(execution, "logisticsExecutionSteps"):
             if _text(step.get("__typename")) != "ShippingStep":
                 continue
             shipping = _object(step.get("planOrExecution"))
             if _text(shipping.get("__typename")) != "ShippingExecutionList":
                 continue
             for package in _records(shipping.get("executions")):
-                if "lineItemReferences" not in package:
-                    raise EbayBuyerResponseError("eBay omitted package line references")
-                references = package["lineItemReferences"]
                 yield BuyerPackage(
                     _nullable_text(package, "shippingCarrier", allow_empty=True),
                     _nullable_text(package, "trackingNumber", allow_empty=True),
                     tuple(
                         _text(reference.get("orderLineItemId"))
-                        for reference in _records(references if references is not None else [])
+                        for reference in _nullable_records(package, "lineItemReferences")
                         if _text(reference.get("__typename")) == "OrderLineItem"
                     ),
                 )
@@ -401,25 +397,25 @@ def _optional_field(record: dict[str, Any], key: str) -> Any:
     return record[key]
 
 
-def _adjustments(owner: dict[str, Any], field: str) -> list[dict[str, Any]]:
-    adjustments = _optional_field(owner, field)
-    return [] if adjustments is None else _records(adjustments)
+def _nullable_records(owner: dict[str, Any], field: str) -> list[dict[str, Any]]:
+    value = _optional_field(owner, field)
+    return [] if value is None else _records(value)
 
 
 def _state(value: object) -> str:
     return _text(_object(value).get("__typename"))
 
 
-def _cancellations(owner: dict[str, Any]) -> tuple[BuyerCancellation, ...]:
+def _adjustments(owner: dict[str, Any], field: str) -> tuple[BuyerAdjustment, ...]:
     return tuple(
-        BuyerCancellation(_text(adjustment.get("adjustmentId")), _state(adjustment.get("state")))
-        for adjustment in _adjustments(owner, "cancellations")
+        BuyerAdjustment(_text(adjustment.get("adjustmentId")), _state(adjustment.get("state")))
+        for adjustment in _nullable_records(owner, field)
     )
 
 
 def _refunds(owner: dict[str, Any]) -> tuple[BuyerRefund, ...]:
     refunds = []
-    for adjustment in _adjustments(owner, "refunds"):
+    for adjustment in _nullable_records(owner, "refunds"):
         refund = _object(adjustment.get("refund"))
         refunds.append(
             BuyerRefund(
@@ -449,7 +445,8 @@ def _parse_order(order: dict[str, Any]) -> BuyerOrder:
         _state(order.get("orderState")),
         _charges(totals),
         _amount(running_total) if running_total is not None else None,
-        _cancellations(order),
+        _adjustments(order, "paymentAdjustments"),
+        _adjustments(order, "cancellations"),
         _refunds(order),
     )
 
@@ -484,6 +481,6 @@ def _parse_line(line: dict[str, Any], order_number: str) -> BuyerOrderLine:
         item_rest_id,
         seller_sku,
         _charges(totals),
-        _cancellations(line),
+        _adjustments(line, "cancellations"),
         _refunds(line),
     )

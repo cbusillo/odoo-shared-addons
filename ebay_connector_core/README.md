@@ -39,8 +39,12 @@ and username are on each line. The username can be absent, and a non-listing
 line can omit item ID and quantity. Amounts carry a decimal value and original
 currency. The reader keeps shipping, handling, tax, original order total,
 buyer running total, and order and line refund and cancellation details. A
-refund includes its adjustment ID, status and net buyer amount. Window reads
-include cancelled orders. A listing item may have a REST variation ID and
+refund includes its adjustment ID, status and net buyer amount from eBay.
+That amount excludes later provisional-refund recoveries. Check the status
+before treating it as received and deduplicate order and line adjustments by
+adjustment ID before totaling them. Order reads also report the ID and state of
+post-purchase payment adjustments. Use the order read for that information
+when starting from a line lookup. Window reads include cancelled orders. A listing item may have a REST variation ID and
 seller SKU. Order and line packages retain their own lists and line references,
 including multiple shipments or legs. Order-level and line-level results can
 reference the same shipment.

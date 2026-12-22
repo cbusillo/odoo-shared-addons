@@ -223,16 +223,3 @@ class PrintNodePreference(models.Model):
     def unlink(self) -> bool:
         self._check_owners(self.user_id.ids, "base.group_system")
         return super().unlink()
-
-    @api.model
-    @api.readonly
-    def action_my_printers(self) -> dict:
-        self.env["printnode.routing"]._check_actor()
-        return {
-            "type": "ir.actions.act_window",
-            "name": self.env._("Personal printers"),
-            "res_model": self._name,
-            "views": [(False, "list"), (False, "form")],
-            "domain": [("user_id", "=", self.env.uid)],
-            "context": {"default_user_id": self.env.uid},
-        }

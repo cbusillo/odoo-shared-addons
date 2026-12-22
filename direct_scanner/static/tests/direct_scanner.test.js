@@ -233,7 +233,7 @@ function guide(id, name, values = {}) {
     return { ...GUIDE, id, name, direct: [step(`${name} mode`)], ...values };
 }
 
-const chosenSteps = () => queryAllTexts(`${PANEL} figcaption`);
+const chosenSteps = () => queryAllTexts(`${PANEL} figcaption:not(details:not([open]) figcaption)`);
 
 test("the company's models come first, and every other model follows for an unknown scanner", async () => {
     onRpc("direct.scanner", "setup_guides", () => [

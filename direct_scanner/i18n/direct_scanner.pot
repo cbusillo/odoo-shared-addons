@@ -19,8 +19,8 @@ msgstr ""
 #. odoo-javascript
 #: code:addons/direct_scanner/static/src/scanner_systray.js:0
 msgid ""
-"%(device)s %(serial)s · %(version)s, needs %(minimum)s or newer · Update with "
-"EZConfig"
+"%(device)s %(serial)s · %(version)s, needs %(minimum)s or newer · Update "
+"with EZConfig"
 msgstr ""
 
 #. module: direct_scanner

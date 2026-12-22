@@ -270,3 +270,16 @@ class TestDirectScanner(HttpCase):
         device.activity_ids.action_feedback()
         activity_type.default_user_id = self.staff
         self.assertEqual(self._record_outdated_base().activity_ids.user_id, signed_in)
+
+        device.activity_ids.action_feedback()
+        unreadable_role = self.env["res.role"].create({"name": "Scanner Staff", "user_ids": [Command.link(self.staff.id)]})
+        activity_type.write({"default_user_id": False, "default_role_id": unreadable_role.id})
+        activity = self._record_outdated_base().activity_ids
+        self.assertEqual(activity.user_id, signed_in)
+        self.assertFalse(activity.role_id)
+
+    def test_firmware_read_is_kept_if_its_activity_type_was_deleted(self) -> None:
+        self.env.ref("direct_scanner.activity_scanner_firmware").unlink()
+        device = self._record_outdated_base()
+        self.assertTrue(device.firmware)
+        self.assertFalse(device.activity_ids)

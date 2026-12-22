@@ -146,7 +146,9 @@ class DirectScannerDevice(models.Model):
     def _firmware_activity_assignment(self, activity: "odoo.model.mail_activity") -> dict[str, int | bool] | None:
         if activity and self._firmware_assignee_can_read(activity.user_id, activity.role_id):
             return None
-        activity_type = self.env.ref(UPDATE_ACTIVITY)
+        activity_type = self.env.ref(UPDATE_ACTIVITY, raise_if_not_found=False)
+        if not activity_type:
+            return None
         user, role = activity_type.default_user_id, activity_type.default_role_id
         if self._firmware_assignee_can_read(user, role):
             return {"user_id": user.id, "role_id": role.id} if activity else {}

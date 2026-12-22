@@ -82,7 +82,7 @@ class ScannerTabFeedback {
         };
     }
 
-    update(isFocused, devices) {
+    updateFocus(isFocused) {
         if (!this.locks || this.suspended) {
             return;
         }
@@ -97,6 +97,12 @@ class ScannerTabFeedback {
                     this.showWarning(count);
                 }
             });
+        }
+    }
+
+    updateDevices(devices) {
+        if (!this.locks || this.suspended) {
+            return;
         }
         const lockNames = new Set(devices.filter((device) => device.opened).map(scannerLockName));
         for (const [name, owner] of this.backgroundLocks) {
@@ -272,6 +278,7 @@ export class DirectScannerPlugin extends Plugin {
         const resume = () => {
             this.tabFeedback.suspended = false;
             this.updateTabFeedback();
+            this.tabFeedback.updateDevices(this.scanners());
         };
         useListener(window, "pagehide", suspend);
         useListener(window, "pageshow", resume);
@@ -295,7 +302,7 @@ export class DirectScannerPlugin extends Plugin {
 
     /** @private */
     updateTabFeedback(isFocused = document.hasFocus()) {
-        this.tabFeedback.update(isFocused && !document.hidden, this.scanners());
+        this.tabFeedback.updateFocus(isFocused && !document.hidden);
     }
 
     async connect() {
@@ -401,7 +408,7 @@ export class DirectScannerPlugin extends Plugin {
         connection.isReady = isCurrent;
         if (isCurrent) {
             this.scanners.set([...this.scanners(), device]);
-            this.updateTabFeedback();
+            this.tabFeedback.updateDevices(this.scanners());
         }
         return isCurrent;
     }
@@ -429,7 +436,7 @@ export class DirectScannerPlugin extends Plugin {
         const { device } = connection;
         this.drop(connection);
         this.scanners.set(this.scanners().filter((scanner) => scanner !== device));
-        this.updateTabFeedback();
+        this.tabFeedback.updateDevices(this.scanners());
         if (!this.scanners().length) {
             this.testScan?.finish({ status: "cancelled" });
         }
@@ -490,7 +497,7 @@ export class DirectScannerPlugin extends Plugin {
     /** @private */
     async onReport(connection, data, timeStamp) {
         const refusal = this.refusal;
-        this.updateTabFeedback(refusal !== REFUSED.background);
+        this.tabFeedback.updateFocus(refusal !== REFUSED.background);
         const scan = connection.assembler.add(data, refusal, timeStamp);
         if (!scan) {
             return;

@@ -9,8 +9,8 @@
                     <widget name="printnode_find_printers" class="d-block mb-3"/>
                     <field name="printnode_preference_ids" nolabel="1">
                         <list editable="bottom">
-                            <field name="paperformat_id" readonly="id" options="{'no_create': True, 'no_open': True}"/>
-                            <field name="printer_id" options="{'no_create': True, 'no_open': True}"/>
+                            <field name="paperformat_id" readonly="id" width="[80,125]" class="text-wrap" options="{'no_create': True, 'no_open': True}"/>
+                            <field name="printer_id" width="[80,125]" class="text-wrap" options="{'no_create': True, 'no_open': True}"/>
                         </list>
                     </field>
                 </page>

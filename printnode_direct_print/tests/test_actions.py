@@ -82,9 +82,18 @@ class TestPrinterPreferences(HttpCase):
                     }
                     await click(`${row} [name="printer_id"]`);
                     await selectFixture("printer_id", "Fixture label printer");
-                    const save = '.o_dialog button[name="preference_save"]';
-                    await click(save);
-                    await waitFor(() => !query(save));
+                    const printerInput = `${row} .o_field_widget[name="printer_id"] input`;
+                    await waitFor(() => query(printerInput)?.value.includes("Fixture label printer"));
+                    const save = '.o_dialog:not(.o_inactive_modal) button[name="preference_save"]';
+                    await click(`${save}:enabled`);
+                    await waitFor(() => {
+                        const invalid = document.querySelectorAll(".o_dialog .o_field_invalid, .o_dialog .o_invalid_cell");
+                        if (invalid.length) {
+                            const names = [...invalid].map((element) => element.closest("[name]")?.getAttribute("name"));
+                            throw new Error(`Preferences could not save fields: ${names.join(", ")}`);
+                        }
+                        return !query(save);
+                    });
                     await openPrinters();
                     await waitFor(() => {
                         const savedRow = byText(row, "Fixture label printer");

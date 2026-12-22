@@ -1,5 +1,6 @@
 import json
 import os
+from copy import deepcopy
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -7,6 +8,7 @@ from typing import Any
 from unittest.mock import patch
 from urllib.request import Request
 
+from odoo.addons.ebay_connector_core.services import ebay_buyer
 from odoo.addons.ebay_connector_core.services.ebay_buyer import BUYER_SCOPES, EbayBuyerClient, EbayBuyerResponseError
 from odoo.addons.ebay_connector_core.services.ebay_client import PRODUCTION, EbayConnectionError, EbayCredentials, HttpAnswer
 from odoo.addons.ebay_connector_core.tests.fixtures.fake_ebay import FakeSend, answer, sent_form
@@ -25,7 +27,11 @@ def _first_page() -> dict[str, Any]:
 
 
 def _first_order(response: dict[str, Any]) -> dict[str, Any]:
-    return response["data"]["orders"]["buyerOrders"]["orders"][0]
+    return _buyer_page(response)["orders"][0]
+
+
+def _buyer_page(response: dict[str, Any]) -> dict[str, Any]:
+    return response["data"]["orders"]["buyerOrders"]
 
 
 def _request_body(request: Request) -> bytes:
@@ -207,6 +213,81 @@ class TestEbayBuyer(TransactionCase):
         client, _send = self._client(response)
         with self.assertRaisesRegex(EbayBuyerResponseError, "seller ID"):
             client.get_purchases(WINDOW_START, WINDOW_END)
+
+    def test_purchase_window_keeps_good_orders_on_both_sides_of_a_skip(self) -> None:
+        response = _first_page()
+        first = _first_order(response)
+        last = deepcopy(first)
+        last["orderId"] = "another-valid-order"
+        bad = deepcopy(first)
+        bad.update(orderId="fake-bad-order", buyer="fake-buyer", shippingAddress="fake-address")
+        line = bad["orderLineItems"][0]
+        del line["orderLineItemId"]
+        line["seller"]["username"] = "fake-bad-seller"
+        line["lineItem"]["title"] = "fake-bad-title"
+        bad["totals"]["orderTotal"]["original"]["value"] = "98765.43"
+        packages = bad["logistics"]["fulfillmentExecution"][0]["logisticsExecutionSteps"][0]["planOrExecution"]["executions"]
+        packages[0]["trackingNumber"] = "fake-bad-tracking"
+        _buyer_page(response).update(orders=[first, bad, last], pagination={"nextCursor": None})
+        client, _send = self._client(response, HttpAnswer(200, b"not XML"))
+
+        with self.assertLogs(ebay_buyer.__name__, "WARNING") as logs:
+            result = client.get_purchases_with_skips(WINDOW_START, WINDOW_END)
+
+        self.assertEqual([order.order_number for order in result.orders], [first["orderId"], last["orderId"]])
+        self.assertEqual(result.skipped_fields, ("orderLineItemId",))
+        self.assertIn("orderLineItemId", logs.output[0])
+        diagnostics = repr(result) + "\n".join(logs.output)
+        self.assertNotIn("fake-", diagnostics)
+        self.assertNotIn("98765.43", diagnostics)
+
+    def test_purchase_window_keeps_orders_when_a_later_page_has_a_skip(self) -> None:
+        first = _first_page()
+        later = _first_page()
+        _buyer_page(later)["pagination"]["nextCursor"] = None
+        del _first_order(later)["totals"]["orderTotal"]
+        client, _send = self._client(first, later, HttpAnswer(200, b"not XML"))
+
+        with self.assertLogs(ebay_buyer.__name__, "WARNING"):
+            result = client.get_purchases_with_skips(WINDOW_START, WINDOW_END, by_updated_date=True)
+
+        self.assertEqual([order.order_number for order in result.orders], [_first_order(first)["orderId"]])
+        self.assertEqual(result.skipped_fields, ("orderTotal",))
+
+    def test_purchase_window_reports_each_skip_when_all_orders_are_bad(self) -> None:
+        response = _first_page()
+        bad = _first_order(response)
+        del bad["orderId"]
+        _buyer_page(response).update(orders=[bad, deepcopy(bad)], pagination={"nextCursor": None})
+        client, _send = self._client(response)
+
+        with self.assertLogs(ebay_buyer.__name__, "WARNING"):
+            result = client.get_purchases_with_skips(WINDOW_START, WINDOW_END)
+
+        self.assertEqual(result.orders, [])
+        self.assertEqual(result.skipped_fields, ("orderId", "orderId"))
+
+    def test_purchase_window_with_skips_raises_if_a_later_page_fails(self) -> None:
+        first = _first_page()
+        del _first_order(first)["orderId"]
+        for response, message in (
+            ({"errors": [{"message": "fake GraphQL error"}]}, "GraphQL errors"),
+            ({"data": {"orders": {"buyerOrders": {"orders": None}}}}, "record list"),
+            ({"data": {"orders": {"buyerOrders": {"orders": [], "pagination": {}}}}}, "omitted"),
+            (first, "repeated"),
+        ):
+            with self.subTest(message=message):
+                client, _send = self._client(first, response)
+                with self.assertRaisesRegex(EbayBuyerResponseError, message):
+                    client.get_purchases_with_skips(WINDOW_START, WINDOW_END)
+
+    def test_purchase_window_with_skips_propagates_programming_errors(self) -> None:
+        client, _send = self._client(_first_page())
+        with (
+            patch.object(ebay_buyer, "_parse_order", side_effect=TypeError("fixture bug")),
+            self.assertRaisesRegex(TypeError, "fixture bug"),
+        ):
+            client.get_purchases_with_skips(WINDOW_START, WINDOW_END)
 
     def test_orders_and_lines_by_id_use_the_same_purchase_fields(self) -> None:
         order = _first_order(_first_page())

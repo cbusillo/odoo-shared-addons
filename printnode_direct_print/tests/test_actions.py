@@ -18,6 +18,7 @@ class TestPrinterPreferences(HttpCase):
                 "group_ids": [Command.set([self.env.ref("base.group_user").id])],
             }
         )
+        contact_action = self.env.ref("base.action_partner_form")
         paper = self.env["report.paperformat"].create(
             {"name": "Fixture stock", "format": "custom", "page_width": 51, "page_height": 26}
         )
@@ -32,7 +33,7 @@ class TestPrinterPreferences(HttpCase):
             patch.object(type(person), "preference_save", close_saved_preferences),
         ):
             self.browser_js(
-                "/odoo",
+                f"/odoo/action-{contact_action.id}/{person.partner_id.id}",
                 """
                 (async () => {
                     const { _t } = odoo.loader.modules.get("@web/core/l10n/translation");
@@ -93,6 +94,7 @@ class TestPrinterPreferences(HttpCase):
                     console.log("test successful");
                 })().catch((error) => console.error(error.message));
                 """,
+                ready="Boolean(document.querySelector('.o_form_view'))",
                 login=person.login,
                 timeout=120,
             )

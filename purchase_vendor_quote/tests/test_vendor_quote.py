@@ -53,6 +53,21 @@ class TestVendorQuote(HttpCase):
                 self.assertNotIn(str(price), response.text)
         return response.status_code
 
+    def test_quote_price_label_uses_the_lines_unit(self) -> None:
+        unit = self.env.ref("uom.product_uom_unit")
+        dozen = self.env.ref("uom.product_uom_dozen")
+        self.line.uom_id = unit
+        self.blank.uom_id = dozen
+        with patch.object(type(self.order), "_vendor_quote_enabled", return_value=True):
+            response = self.url_open(self.quote_url)
+        self.assertEqual(response.status_code, 200)
+        controls = html.fromstring(response.content)
+        each_label = controls.xpath(f"//label[@for='price-{self.line.id}']")[0].text_content().strip()
+        dozen_label = controls.xpath(f"//label[@for='price-{self.blank.id}']")[0].text_content().strip()
+        self.assertTrue(each_label)
+        self.assertNotIn(unit.display_name, each_label)
+        self.assertIn(dozen.display_name, dozen_label)
+
     def test_submit_from_vendor_link_and_correct(self) -> None:
         with patch.object(type(self.order), "_vendor_quote_enabled", return_value=True):
             self.order.state = "sent"

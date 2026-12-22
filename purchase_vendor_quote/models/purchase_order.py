@@ -97,7 +97,7 @@ class PurchaseOrder(models.Model):
                 change = self.env._("%(change)s (big change)", change=change)
         delivery_date = proposal.delivery_date
         if delivery_date is not None:
-            change = self.env._("%(change)s. Proposed delivery: %(date)s.", change=change, date=delivery_date.isoformat())
+            change = self.env._("%(change)s. Expected arrival: %(date)s.", change=change, date=delivery_date.isoformat())
         if proposal.note:
             change = self.env._("%(change)s Vendor note: %(note)s", change=change, note=proposal.note)
         return Markup("<li><strong>%s</strong> — %s</li>") % (line.name, change)

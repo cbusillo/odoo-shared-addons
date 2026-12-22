@@ -2,10 +2,10 @@
     <t t-name="direct_scanner.ScannerSystray">
         <Dropdown menuClass="'o_direct_scanner_panel p-3'">
             <button class="o_nav_entry o_direct_scanner"
-                    t-att-class="{ 'o_direct_scanner_connected': this.isConnected }"
+                    t-att-class="{ 'o_direct_scanner_connected': this.isConnected, 'o_direct_scanner_firmware_warning': this.needsFirmwareUpdate }"
                     t-att-aria-label="this.label">
                 <i class="oi" data-icon="barcode" role="img" aria-hidden="true"/>
-                <span t-if="!this.ui.isSmall()" class="ms-1" t-out="this.label"/>
+                <span t-if="!this.ui.isSmall() || this.needsFirmwareUpdate" class="ms-1" t-out="this.label"/>
             </button>
             <t t-set-slot="content">
                 <ScannerPanel/>
@@ -17,6 +17,14 @@
         <div t-if="!this.hasWebHid" class="o_direct_scanner_browser_hint">Use Chrome or Edge for direct scanning. Keyboard scanning still works.</div>
         <t t-else="">
             <div class="fw-bold mb-2" t-out="this.status"/>
+            <ul t-if="this.scanner.firmwareReadings().length" class="list-unstyled small mb-2">
+                <li t-foreach="this.scanner.firmwareReadings()" t-as="reading" t-key="reading_index"
+                    t-att-class="{ 'text-danger fw-bold': reading.status === 'outdated' }">
+                    <span t-out="this.firmwareLabel(reading)"/>
+                </li>
+            </ul>
+            <div t-if="this.scanner.firmwareReadings().length &amp;&amp;this.scanner.firmwareStation()"
+                 class="small text-muted mb-2">Station <span t-out="this.scanner.firmwareStation()"/></div>
             <select t-if="this.state.guides.length > 1" class="form-select mb-2" aria-label="Scanner model"
                     t-on-change="(ev) => this.chooseModel(ev)">
                 <option t-foreach="this.companyGuides" t-as="guide" t-key="guide.id" t-att-value="guide.id"

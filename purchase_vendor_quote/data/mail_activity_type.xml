@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo noupdate="1">
+    <record id="mail_activity_type_vendor_quote" model="mail.activity.type">
+        <field name="name">Review Vendor Quote</field>
+        <field name="res_model">purchase.order</field>
+    </record>
+</odoo>

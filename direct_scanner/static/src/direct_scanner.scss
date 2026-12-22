@@ -57,6 +57,13 @@
     }
 }
 
+.o_direct_scanner.o_direct_scanner_firmware_warning {
+    background-color: $danger !important;
+    color: white !important;
+    white-space: normal;
+}
+
+
 .dropdown-menu.o_direct_scanner_panel {
     --scanner-panel-bg: #{$dropdown-bg};
 

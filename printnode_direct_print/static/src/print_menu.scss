@@ -1,0 +1,10 @@
+.o_printnode_download_pdf {
+    min-inline-size: 2rem;
+}
+
+@include media-breakpoint-down(md) {
+    .o_printnode_download_pdf {
+        min-inline-size: 2.75rem;
+        min-block-size: 2.75rem;
+    }
+}

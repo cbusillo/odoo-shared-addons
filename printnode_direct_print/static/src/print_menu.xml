@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-name="printnode_direct_print.FindPrinters">
+        <button type="button" data-list-ignore-click="" class="btn btn-secondary o_printnode_find_printers" t-on-click="this.findPrinters">
+            Find printers
+        </button>
+    </t>
+
+    <t t-name="printnode_direct_print.ReportMenuItem">
+        <t t-set="hasDownload" t-value="this.props.item.action?.printnode_direct"/>
+        <div t-if="hasDownload" class="d-flex align-items-stretch">
+            <DropdownItem class="this.props.itemClass ?? this.props.item.class" attrs="this.printAttrs"
+                          onSelected="this.props.onPrint">
+                <i t-if="this.props.printIcon" class="oi me-1" data-icon="print"/> <t t-out="this.props.item.description"/>
+            </DropdownItem>
+            <DropdownItem tag="'button'"
+                          class="'o_printnode_download_pdf flex-shrink-0 w-auto px-2'"
+                          attrs="this.downloadAttrs" onSelected="this.props.onDownload">
+                <i class="oi" data-icon="download" aria-hidden="true"/>
+            </DropdownItem>
+        </div>
+        <DropdownItem t-else="" class="this.props.itemClass ?? this.props.item.class" attrs="this.printAttrs"
+                      onSelected="this.props.onPrint">
+            <i t-if="this.props.printIcon" class="oi me-1" data-icon="print"/> <t t-out="this.props.item.description"/>
+        </DropdownItem>
+    </t>
+
+    <t t-inherit="web.ActionMenus" t-inherit-mode="extension">
+        <xpath expr="//DropdownItem[@t-out='item.description']" position="replace">
+            <t t-component="this.PrintMenuRow" item="item" onPrint="() => this.onItemSelected(item)"
+               onDownload="() => this.downloadPrintReport(item)"/>
+        </xpath>
+    </t>
+
+    <t t-inherit="web.CogMenu" t-inherit-mode="extension">
+        <xpath expr="//DropdownItem[@t-foreach='this.state.printItems']" position="replace">
+            <t t-foreach="this.state.printItems" t-as="item" t-key="item.key"
+               t-component="this.PrintMenuRow" item="item" itemClass="'o_menu_item'"
+               ariaLabel="this.getPrintItemAriaLabel(item)"
+               onPrint="() => this.onItemSelected(item)" onDownload="() => this.downloadPrintReport(item)"/>
+        </xpath>
+        <xpath expr="//DropdownItem[@t-else and contains(@attrs, 'getPrintItemAriaLabel')]" position="replace">
+            <t t-else="">
+                <t t-set="item" t-value="this.state.printItems[0]"/>
+                <t t-component="this.PrintMenuRow" item="item" itemClass="'o_menu_item'" printIcon="true"
+                   ariaLabel="this.getPrintItemAriaLabel(item)"
+                   onPrint="() => this.onItemSelected(item)" onDownload="() => this.downloadPrintReport(item)"/>
+            </t>
+        </xpath>
+    </t>
+</templates>

@@ -107,7 +107,9 @@ class PrintNodeRouting(models.AbstractModel):
 
     def _check_actor(self) -> None:
         if self.env.uid == SUPERUSER_ID or not self.env.user._is_internal() or self.env.context.get("cron_id"):
-            raise AccessError(self.env._("Printing needs the signed-in person. Open My printers in your own account."))
+            raise AccessError(
+                self.env._("Printing needs the signed-in person. Sign in to your own account and open My Preferences → Printers.")
+            )
         if request and request.params.get("method") in ("onchange", "onchange_batch"):
             raise UserError(self.env._("Save the record before printing. Nothing was submitted."))
 
@@ -135,7 +137,7 @@ class PrintNodeRouting(models.AbstractModel):
         if not preference:
             raise UserError(
                 self.env._(
-                    "No printer set for %(width)s × %(height)s mm. Open My printers to choose one.",
+                    "No printer set for %(width)s × %(height)s mm. Choose one in My Preferences → Printers.",
                     width=f"{width / 10:g}",
                     height=f"{height / 10:g}",
                 )
@@ -161,7 +163,8 @@ class PrintNodeRouting(models.AbstractModel):
         except (Rejected, Unconfirmed) as error:
             raise UserError(
                 self.env._(
-                    "Cannot reach %(printer)s. Nothing was submitted. Check My printers and try again.", printer=selected.name
+                    "Cannot reach %(printer)s. Nothing was submitted. Check My Preferences → Printers and try again.",
+                    printer=selected.name,
                 )
             ) from error
         if printer.get("state") != "online" or printer.get("computer", {}).get("state") != "connected":

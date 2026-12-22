@@ -241,3 +241,37 @@ without a sound, a beep or a line in the last scans.
 
 Keep the scanner's batch mode off. Stored scans would otherwise arrive later,
 on whatever screen is open by then.
+
+### Honeywell firmware
+
+Odoo asks Honeywell devices with the HID command channel for their firmware.
+The panel shows **Firmware not checked yet** until the device replies. A base
+reply identifies a separate handset to check. If it is asleep or out of range,
+the panel shows **Scanner not checked yet**. The next scan after the first miss
+can prompt another check.
+
+The panel shows each responding device's serial and application firmware.
+An exact USB model match supplies its own minimum firmware. A Voyager base
+without an exact match uses the Voyager 1472g model. Odoo displays the firmware
+of an unrecognized scanner without assigning it a minimum or a device record.
+
+An outdated device turns the scanner button red while scanning stays available.
+In **Settings → Barcode Scanners → Scanner Devices**, administrators can see the
+last browser station and user, and the activity with the EZConfig steps. The
+panel shows the installed version and the model minimum for each outdated device.
+In developer mode, open **Settings → Technical → Activities → Activity Types → Scanner
+firmware update** and set **Default User** or **Role**. The assignee needs access
+to the scanner device record. Odoo falls back to a company administrator,
+preferring one who has signed in. In Odoo's superuser mode, an administrator can
+reassign the activity to another person who can see the device record.
+
+Connecting the same device at another station updates its record. A later read
+at or above the model minimum
+closes the activity.
+
+Set the minimum base and scanner firmware in **Scanner Models**. An empty
+minimum and a version in a different format produce no warning. Use Windows
+EZConfig for firmware updates.
+The station code identifies a browser profile and appears in the scanner panel.
+When a device moves between companies, a user with access to both companies can
+update its record by connecting it in the receiving company.

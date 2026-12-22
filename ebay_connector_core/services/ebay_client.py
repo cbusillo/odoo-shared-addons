@@ -134,7 +134,7 @@ class EbayOAuthClient:
             raise EbayConnectionError("No eBay connection this instance may use is configured")
         self._credentials = credentials
         self._hosts = ENVIRONMENT_HOSTS[credentials.environment]
-        self._send = send or _send_over_https
+        self._send = send
         self._access_token = ""
         self._access_token_expires_at = 0.0
 
@@ -143,12 +143,15 @@ class EbayOAuthClient:
         return self._credentials.environment
 
     def _request_json(self, request: urllib.request.Request, path: str, *, exact_amounts: bool = False) -> dict[str, Any]:
+        return _json_or_raise(self._request(request), path, exact_amounts=exact_amounts)
+
+    def _request(self, request: urllib.request.Request, *, timeout: float = REQUEST_TIMEOUT_SECONDS) -> HttpAnswer:
         if not _connection_permitted(self._credentials):
             raise EbayConnectionError("No eBay connection this instance may use is configured")
         destination = urllib.parse.urlsplit(request.full_url)
         if f"{destination.scheme}://{destination.netloc}" not in (self._hosts.api, self._hosts.finances, self._hosts.graphql):
             raise EbayConnectionError("The request is outside the configured eBay environment")
-        return _json_or_raise(self._send(request), path, exact_amounts=exact_amounts)
+        return self._send(request) if self._send else _send_over_https(request, timeout=timeout)
 
     def _current_access_token(self) -> str:
         if self._access_token and time.monotonic() < self._access_token_expires_at:
@@ -250,11 +253,11 @@ class _RefuseRedirects(urllib.request.HTTPRedirectHandler):
 _OPENER: Final = urllib.request.build_opener(_RefuseRedirects)
 
 
-def _send_over_https(request: urllib.request.Request) -> HttpAnswer:
+def _send_over_https(request: urllib.request.Request, *, timeout: float = REQUEST_TIMEOUT_SECONDS) -> HttpAnswer:
     if request.type != "https":
         raise EbayConnectionError("eBay requests require HTTPS")
     try:
-        with _OPENER.open(request, timeout=REQUEST_TIMEOUT_SECONDS) as response:
+        with _OPENER.open(request, timeout=timeout) as response:
             return HttpAnswer(response.status, response.read())
     except urllib.error.HTTPError as refused:
         with refused:

@@ -34,6 +34,9 @@ files without starting Odoo.
 
 ## Addon Inventory
 
+- [`purchase_vendor_quote`](purchase_vendor_quote/README.md) lets vendors quote prices from the emailed RFQ link on participating tenants.
+- `purchase_rfq_privacy` keeps electronic order files and portal sidebar totals off RFQs until confirmation. It uses the quotation report for unconfirmed orders in the portal and auto-installs with Purchase UBL BIS 3. Include it in the release’s add-on installation list if Purchase UBL BIS 3 is already installed.
+
 - [`urdu_language`](urdu_language/README.md) makes Urdu available for activation in Odoo.
 
 - [`website_consent_analytics`](website_consent_analytics/README.md) loads GA4 after native optional-cookie consent on selected websites.
@@ -277,16 +280,20 @@ is outside the normal sibling layout.
 ## TLS lint
 
 Run the `qualityGate.lint.tls` command in `.github/github.json` before a PR.
-The TLS lint workflow runs the five Ruff TLS rules plus the catalog's pinned
-checker for hand-built verification disabling on PRs, main and train branches.
-Update the checker pin through a source PR after reviewing its catalog change.
+The TLS lint workflow runs five Ruff TLS rules and the repository's SSL-context
+check on PRs, main and train branches. The local check scans tracked Python for
+`check_hostname` assignments to `False` and `verify_mode` assignments to
+`CERT_NONE`. Ruff findings fail the job even when a Ruff suppression is present.
+Run the regression tests with the workflow's
+[Test TLS checker step](.github/workflows/tls-lint.yml).
 
 The shared SSL helper keeps verification enabled unless a site explicitly
 disables it. Its single annotated exception records the approved private-path
 Fishbowl compatibility decision; call sites need no duplicate comments. New
-exceptions need a plain reason at their choke point and a permanent decision
-link when applicable. A bare ignore is insufficient. These lint commands parse
-source and do not connect to a tenant, alter settings or release an addon.
+SSL-context exceptions need an `insecure-tls:` comment with a plain reason at
+their choke point and a permanent decision link when applicable. These lint
+commands parse source without connecting to a tenant, altering settings or
+releasing an addon.
 
 ## Translation lint
 

@@ -131,6 +131,38 @@ class TestRouting(TransactionCase):
                     {"paperformat_id": self.letter.id, "printer_id": self.printers[0].id}
                 )
 
+    def test_user_preferences_save_and_remove_only_the_signed_in_users_rows(self) -> None:
+        person = self.people[1].with_user(self.people[1])
+        self.assertFalse(self.people[0].with_user(person).read(["printnode_preference_ids"])[0]["printnode_preference_ids"])
+        person.web_save(
+            {"printnode_preference_ids": [Command.create({"paperformat_id": self.paper.id, "printer_id": self.printers[1].id})]},
+            {"printnode_preference_ids": {"fields": {"printer_id": {}}}},
+        )
+        own = person.printnode_preference_ids
+        self.assertEqual(own.printer_id, self.printers[1])
+        for command in (
+            Command.update(self.preference.id, {"printer_id": self.printers[1].id}),
+            Command.delete(self.preference.id),
+            Command.unlink(self.preference.id),
+            Command.link(self.preference.id),
+            Command.set([self.preference.id]),
+            Command.update(own.id, {"user_id": self.people[0].id}),
+        ):
+            for preferences in (person, person.sudo()):
+                with self.subTest(command=command, sudo=preferences.env.su), self.assertRaises(AccessError), self.cr.savepoint():
+                    preferences.write({"printnode_preference_ids": [command]})
+        person.web_save({"printnode_preference_ids": [Command.delete(own.id)]}, {})
+        self.assertFalse(own.exists())
+        self.assertEqual(self.preference.printer_id, self.printers[0])
+
+    def test_user_preferences_reject_duplicate_physical_size(self) -> None:
+        person = self.people[0].with_user(self.people[0])
+        with self.assertRaises(IntegrityError), mute_logger("odoo.sql_db"), self.cr.savepoint():
+            person.write(
+                {"printnode_preference_ids": [Command.create({"paperformat_id": self.alias.id, "printer_id": self.printers[1].id})]}
+            )
+        self.assertEqual(person.printnode_preference_ids, self.preference)
+
     def test_printer_admin_can_assign_staff_preferences_without_settings(self) -> None:
         printer_admin = self.people[1]
         printer_admin.sudo().group_ids = [Command.link(self.env.ref("printnode_direct_print.group_printer_admin").id)]
@@ -141,6 +173,10 @@ class TestRouting(TransactionCase):
         preference = self.preference.with_user(printer_admin)
         self.assertEqual(preference.search([("id", "=", preference.id)]), preference)
         self.assertEqual(preference.read(["user_id"])[0]["user_id"][0], self.people[0].id)
+        with self.assertRaises(AccessError), self.cr.savepoint():
+            printer_admin.with_user(printer_admin).write(
+                {"printnode_preference_ids": [Command.update(preference.id, {"printer_id": self.printers[1].id})]}
+            )
         preference.write({"printer_id": self.printers[1].id})
         self.assertEqual(preference.printer_id, self.printers[1])
         new_preference = preference.create(

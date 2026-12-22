@@ -36,9 +36,8 @@
                 </details>
                 <details t-if="this.chosenGuide?.direct.length" name="direct-scanner-code-group" class="o_direct_scanner_settings_codes mb-2">
                     <summary class="fw-bold">Change scanner settings</summary>
-                    <t t-call="direct_scanner.SetupCodes">
-                        <t t-set="isSettings" t-value="true"/>
-                    </t>
+                    <t t-call="direct_scanner.SetupCodes"
+                       t-call-context="{ isSettings: true, steps: this.chosenGuide.direct }"/>
                 </details>
             </t>
             <t t-elif="this.steps.length" t-call="direct_scanner.SetupCodes"/>
@@ -68,7 +67,7 @@
     <t t-name="direct_scanner.SetupCodes">
         <div t-if="isSettings" class="mb-2">Choose a setting. If both codes are listed, scan Presentation Mode before Slow down repeat reads.</div>
         <div t-else="" class="mb-2" t-out="this.intro"/>
-        <figure t-foreach="isSettings ? this.chosenGuide.direct : this.steps" t-as="step" t-key="step.id" class="mb-3">
+        <figure t-foreach="isSettings ? steps : this.steps" t-as="step" t-key="step.id" class="mb-3">
             <figcaption t-out="isSettings ? step.name : `${step_index + 1}. ${step.name}`"/>
             <img class="o_direct_scanner_code" t-att-src="step.image" t-att-alt="step.name"/>
         </figure>

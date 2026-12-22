@@ -28,6 +28,7 @@ class TestPrinterPreferences(HttpCase):
                 "/odoo",
                 """
                 (async () => {
+                    const { _t } = odoo.loader.modules.get("@web/core/l10n/translation");
                     const query = (selector) => document.querySelector(selector);
                     const byText = (selector, text) =>
                         [...document.querySelectorAll(selector)].find((item) => item.textContent.includes(text));
@@ -45,8 +46,8 @@ class TestPrinterPreferences(HttpCase):
                     async function openPrinters() {
                         await click("button.o_mobile_menu_toggle");
                         const items = ".o_user_menu_mobile a";
-                        const preferences = await waitFor(() => byText(items, "My Preferences"));
-                        if (byText(items, "My printers")) {
+                        const preferences = await waitFor(() => byText(items, _t("My Preferences")));
+                        if (byText(items, _t("My printers"))) {
                             throw new Error("The separate printer menu item is still present");
                         }
                         preferences.click();
@@ -62,8 +63,8 @@ class TestPrinterPreferences(HttpCase):
                         const input = await waitFor(() => query(`${rows} .o_field_widget[name="${field}"] input`));
                         input.focus();
                         input.value = text;
-                        input.dispatchEvent(new InputEvent("input", { bubbles: true }));
-                        (await waitFor(() => byText(".o-autocomplete--dropdown-item", text))).click();
+                        input.click();
+                        (await waitFor(() => byText(".o-autocomplete--dropdown-item [role='option']", text))).click();
                     };
                     await selectFixture("paperformat_id", "Fixture stock");
                     await click("button.o_printnode_find_printers");

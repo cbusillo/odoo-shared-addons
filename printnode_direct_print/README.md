@@ -2,7 +2,8 @@
 
 Each person chooses one printer for each physical paper size in **My Preferences → Printers**. **Find printers** explicitly refreshes the list of discovered
 printers and says how many it found. Use **Add a line** to choose a paper size
-and a printer, then save My Preferences.
+and a printer, then save My Preferences. Edit the printer on a saved row. To
+replace its paper size, remove the row and add a choice for the new size.
 Opening settings does not contact PrintNode. Saved choices remain
 visible when a printer is removed or disconnected. In a user's Access Rights,
 a Settings administrator can set **Printers** to **Administrator**. People with

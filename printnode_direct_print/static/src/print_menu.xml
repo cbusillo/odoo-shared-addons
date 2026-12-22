@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <templates xml:space="preserve">
     <t t-name="printnode_direct_print.FindPrinters">
-        <button type="button" data-list-ignore-click="" class="btn btn-secondary o_printnode_find_printers" t-on-click="findPrinters">
+        <button type="button" data-list-ignore-click="" class="btn btn-secondary o_printnode_find_printers" t-on-click="this.findPrinters">
             Find printers
         </button>
     </t>

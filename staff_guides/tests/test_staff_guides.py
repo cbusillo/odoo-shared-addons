@@ -1,10 +1,9 @@
 from ast import literal_eval
-from typing import Literal
 
 import odoo
 from odoo import Command
-from odoo.exceptions import AccessError
-from odoo.tests import TransactionCase, new_test_user, tagged
+from odoo.exceptions import AccessError, ValidationError
+from odoo.tests import Form, TransactionCase, new_test_user, tagged
 from odoo.tools import convert_file
 
 
@@ -31,13 +30,9 @@ class TestStaffGuides(TransactionCase):
             groups="base.group_user,document_page_approval.group_document_approver_user",
         )
         cls.approver_group = cls.env["res.groups"].create({"name": "Training approver", "user_ids": [Command.link(cls.approver.id)]})
-        cls._load_seed("init")
+        convert_file(cls.env, "staff_guides", "tests/seed_guides.xml", {}, mode="init", noupdate=True)
         cls.category = cls.env.ref("staff_guides.test_training_category")
         cls.guide = cls.env.ref("staff_guides.test_training_guide")
-
-    @classmethod
-    def _load_seed(cls, mode: Literal["init", "update"]) -> None:
-        convert_file(cls.env, "staff_guides", "tests/seed_guides.xml", {}, mode=mode, noupdate=True)
 
     def _enable_approvals(self) -> None:
         self.category.write({"staff_guides_category": True, "approval_required": True, "approver_gid": self.approver_group.id})
@@ -46,15 +41,18 @@ class TestStaffGuides(TransactionCase):
         return self.env["document.page.history"].with_user(self.proposer).create([{"page_id": self.guide.id, "content": content}])
 
     def test_pending_revision_is_private_and_proposer_cannot_publish(self) -> None:
+        self.guide.history_head.summary = "Older revision summary"
         self._enable_approvals()
         original = self.guide.content
-        self.guide.with_user(self.proposer).write({"content": "<p>Pending text</p>"})
+        with Form(self.guide.with_user(self.proposer), view="document_page.view_wiki_form") as guide_form:
+            guide_form.content = "<p>Pending text</p>"
         proposal = (
             self.env["document.page.history"]
             .with_user(self.proposer)
             .search([("page_id", "=", self.guide.id), ("state", "=", "to approve")])
         )
         self.assertEqual(proposal.content, "<p>Pending text</p>")
+        self.assertFalse(proposal.summary)
 
         self.assertEqual(self.guide.with_user(self.read_user).content, original)
         with self.assertRaises(AccessError):
@@ -110,7 +108,10 @@ class TestStaffGuides(TransactionCase):
         seeded_guide = self.env["document.page"].create(
             [{"name": "Guide B", "parent_id": self.category.id, "content": "<p>New guide seed</p>"}]
         )
+        menu = self.env.ref("staff_guides.menu_staff_guides").with_user(self.read_user)
+        self.assertIn(menu.id, menu._visible_menu_ids())
         action = self.env.ref("staff_guides.action_staff_guides")
+        self.assertEqual(menu.action, action)
         guides = self.env["document.page"].with_user(self.read_user).search(literal_eval(action.domain))
         self.assertIn(self.guide, guides)
         self.assertNotIn(self.category, guides)
@@ -121,7 +122,17 @@ class TestStaffGuides(TransactionCase):
 
     def test_editing_an_ordinary_knowledge_page_keeps_oca_behavior(self) -> None:
         page = self.env["document.page"].with_user(self.proposer).create([{"name": "General Knowledge"}])
-        page.write({"name": "Renamed Knowledge page", "content": "<p>Published immediately</p>"})
+        page.write({"name": "Renamed Knowledge page", "content": "<p>Published immediately</p>", "parent_id": self.category.id})
         reader_page = page.with_user(self.read_user)
         self.assertEqual(reader_page.name, "Renamed Knowledge page")
         self.assertEqual(reader_page.content, "<p>Published immediately</p>")
+
+    def test_guide_membership_is_derived_from_an_approved_category(self) -> None:
+        self._enable_approvals()
+        ordinary_page = self.env["document.page"].with_user(self.proposer).create([{"name": "Ordinary page"}])
+        with self.assertRaises(AccessError):
+            ordinary_page.write({"staff_guides_root_id": self.category.id})
+        with self.assertRaises(AccessError):
+            ordinary_page.write({"parent_id": self.category.id})
+        with self.assertRaises(ValidationError), self.cr.savepoint():
+            self.category.write({"approval_required": False})

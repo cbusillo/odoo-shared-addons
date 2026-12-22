@@ -27,3 +27,7 @@ For an approver editing a guide's body, **Save** sends it to review. Then
 choose **Change Requests**, open the pending row and select **Approve**.
 That adds three clicks. OCA has no automatic approval setting limited to the
 approver's own edits in an approval-required category.
+
+Approvers can create guides from the Knowledge page list by choosing a guide
+category. Before approving, check the diff against the current page if more
+than one revision is pending.

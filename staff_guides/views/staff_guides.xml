@@ -1,8 +1,21 @@
 <odoo>
+    <record id="view_staff_guides_list" model="ir.ui.view">
+        <field name="name">document.page.list.staff.guides</field>
+        <field name="model">document.page</field>
+        <field name="inherit_id" ref="document_page.view_wiki_tree"/>
+        <field name="mode">primary</field>
+        <field name="arch" type="xml">
+            <list position="attributes">
+                <attribute name="create">0</attribute>
+            </list>
+        </field>
+    </record>
+
     <record id="action_staff_guides" model="ir.actions.act_window">
         <field name="name">Staff Training</field>
         <field name="res_model">document.page</field>
         <field name="view_mode">list,form</field>
+        <field name="view_id" ref="view_staff_guides_list"/>
         <field name="domain">[('staff_guides_root_id', '!=', False), ('type', '=', 'content'), ('history_head', '!=', False)]</field>
     </record>
     <menuitem id="menu_staff_guides" name="Staff Training" parent="document_knowledge.menu_document_root"

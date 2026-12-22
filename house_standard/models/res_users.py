@@ -41,8 +41,9 @@ class ResUsers(models.Model):
 
     def _open_house_assistant_chats(self) -> None:
         assistant = self.env.ref("house_standard.user_house_assistant", raise_if_not_found=False)
-        if not assistant:
+        if not self or not assistant:
             return
+        self.env.flush_all()
         for user in self:
             try:
                 with self.env.cr.savepoint():

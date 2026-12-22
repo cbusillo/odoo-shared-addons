@@ -67,7 +67,6 @@ class ScannerPanel extends Component {
         this.dialog = usePlugin(DialogPlugin);
         this.notification = usePlugin(NotificationPlugin);
         this.hasWebHid = canUseDirectScanner();
-        this.mode = this.props.mode || (this.isConnected ? "keyboard" : "direct");
         this.state = proxy({ guides: [], chosenId: null, test: null });
         onWillDestroy(() => this.stopTest?.());
         onWillStart(async () => {
@@ -105,6 +104,10 @@ class ScannerPanel extends Component {
 
     get typesLikeKeyboard() {
         return this.chosenGuide?.supports_hid_pos === false;
+    }
+
+    get mode() {
+        return this.props.mode || (this.isConnected ? "keyboard" : "direct");
     }
 
     get steps() {

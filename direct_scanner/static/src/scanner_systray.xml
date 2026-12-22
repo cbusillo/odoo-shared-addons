@@ -29,13 +29,11 @@
             <div t-elif="this.state.guides.length" class="text-muted mb-2" t-out="this.state.guides[0].name"/>
             <div t-else="" class="mb-2">An administrator can add scanner models in Settings, under Barcode Scanners.</div>
             <div t-if="this.typesLikeKeyboard" class="mb-2">This scanner types like a keyboard. It works in any field without setup.</div>
-            <t t-elif="this.steps.length">
-                <div class="mb-2" t-out="this.intro"/>
-                <figure t-foreach="this.steps" t-as="step" t-key="step.id" class="mb-3">
-                    <figcaption t-out="`${step_index + 1}. ${step.name}`"/>
-                    <img class="o_direct_scanner_code" t-att-src="step.image" t-att-alt="step.name"/>
-                </figure>
-            </t>
+            <details t-elif="this.steps.length &amp;&amp; this.mode === 'keyboard'" class="o_direct_scanner_keyboard_codes mb-2">
+                <summary class="fw-bold">Switch to keyboard mode</summary>
+                <t t-call="direct_scanner.SetupCodes"/>
+            </details>
+            <t t-elif="this.steps.length" t-call="direct_scanner.SetupCodes"/>
             <button t-if="this.mode === 'direct'" class="btn btn-primary w-100" t-on-click="() => this.scanner.connect()">Connect scanner</button>
             <t t-if="this.isConnected">
                 <button class="o_direct_scanner_test btn btn-secondary w-100" t-att-disabled="this.state.test?.isWaiting"
@@ -58,5 +56,12 @@
                t-att-href="`/report/pdf/direct_scanner.setup_card/${this.chosenGuide.id}`">Print setup card</a>
             <button class="o_direct_scanner_forget btn btn-link w-100 mt-1" t-on-click="() => this.forgetScanner()">Forget scanner</button>
         </t>
+    </t>
+    <t t-name="direct_scanner.SetupCodes">
+        <div class="mb-2" t-out="this.intro"/>
+        <figure t-foreach="this.steps" t-as="step" t-key="step.id" class="mb-3">
+            <figcaption t-out="`${step_index + 1}. ${step.name}`"/>
+            <img class="o_direct_scanner_code" t-att-src="step.image" t-att-alt="step.name"/>
+        </figure>
     </t>
 </templates>

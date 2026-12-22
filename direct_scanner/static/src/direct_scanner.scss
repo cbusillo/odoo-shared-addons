@@ -62,3 +62,18 @@
     color: white !important;
     white-space: normal;
 }
+
+
+.dropdown-menu.o_direct_scanner_panel {
+    --scanner-panel-bg: var(--bs-dropdown-bg, var(--bs-body-bg));
+
+    max-height: calc(100dvh - 4rem);
+    overflow-y: auto;
+    background:
+        linear-gradient(var(--scanner-panel-bg) 40%, transparent) top / 100% 24px local,
+        linear-gradient(transparent, var(--scanner-panel-bg) 60%) bottom / 100% 24px local,
+        linear-gradient(rgba(0, 0, 0, .25), transparent) top / 100% 10px scroll,
+        linear-gradient(transparent, rgba(0, 0, 0, .25)) bottom / 100% 10px scroll,
+        var(--scanner-panel-bg);
+    background-repeat: no-repeat;
+}

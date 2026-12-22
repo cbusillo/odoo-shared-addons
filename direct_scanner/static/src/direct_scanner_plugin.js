@@ -50,6 +50,108 @@ export function canUseDirectScanner() {
     return Boolean(session.direct_scanner_enabled && navigator.hid);
 }
 
+const SCANNER_FOCUS_LOCK = "direct_scanner.focus";
+const BACKGROUND_SCANNER_LOCK = "direct_scanner.background";
+const IGNORED_SCANS_KEY = "direct_scanner.ignored_scans";
+
+class ScannerTabFeedback {
+    constructor(showWarning) {
+        this.showWarning = showWarning;
+        this.locks = navigator.locks;
+        this.backgroundTurns = Promise.resolve();
+    }
+
+    hold(name, acquired) {
+        const controller = new AbortController();
+        const { promise, resolve } = Promise.withResolvers();
+        void this.locks.request(name, { signal: controller.signal }, () => {
+            if (!controller.signal.aborted) {
+                acquired();
+            }
+            return promise;
+        }).catch((error) => {
+            if (error.name !== "AbortError") {
+                this.disable();
+            }
+        });
+        return () => {
+            controller.abort();
+            resolve();
+        };
+    }
+
+    update(isFocused, hasScanner) {
+        if (!this.locks || this.suspended) {
+            return;
+        }
+        if (!isFocused) {
+            this.releaseFocus?.();
+            this.releaseFocus = null;
+        } else {
+            this.releaseFocus ??= this.hold(SCANNER_FOCUS_LOCK, () => {
+                const count = Number(localStorage.getItem(IGNORED_SCANS_KEY)) || 0;
+                if (count) {
+                    localStorage.removeItem(IGNORED_SCANS_KEY);
+                    this.showWarning(count);
+                }
+            });
+        }
+        if (!hasScanner) {
+            this.releaseBackground();
+        } else {
+            this.releaseOwner ??= this.hold(BACKGROUND_SCANNER_LOCK, () => {
+                this.ownsBackground = true;
+            });
+        }
+    }
+
+    releaseBackground() {
+        this.ownsBackground = false;
+        this.releaseOwner?.();
+        this.releaseOwner = null;
+    }
+
+    suspend() {
+        this.suspended = true;
+        this.releaseFocus?.();
+        this.releaseFocus = null;
+        this.releaseBackground();
+    }
+
+    disable() {
+        this.suspend();
+        this.locks = null;
+    }
+
+    refuseInBackground(report) {
+        if (!this.locks) {
+            report(true);
+            return;
+        }
+        if (!this.ownsBackground) {
+            return;
+        }
+        const owner = this.releaseOwner;
+        this.backgroundTurns = this.backgroundTurns.then(async () => {
+            if (owner !== this.releaseOwner) {
+                return;
+            }
+            try {
+                await this.locks.request(SCANNER_FOCUS_LOCK, { ifAvailable: true }, (lock) => {
+                    if (lock && owner === this.releaseOwner) {
+                        const count = Number(localStorage.getItem(IGNORED_SCANS_KEY)) || 0;
+                        localStorage.setItem(IGNORED_SCANS_KEY, String(count + 1));
+                        report(false);
+                    }
+                });
+            } catch {
+                this.disable();
+                report(true);
+            }
+        });
+    }
+}
+
 class ScannerConnection {
     constructor(device, layout, onReport) {
         this.device = device;
@@ -152,21 +254,47 @@ export class DirectScannerPlugin extends Plugin {
     ignoredScans = 0;
     /** @private */
     closeIgnoredWarning = null;
+    /** @private */
+    tabFeedback;
 
     setup() {
         if (!canUseDirectScanner()) {
             return;
         }
+        this.tabFeedback = new ScannerTabFeedback((count) => {
+            this.ignoredScans += count;
+            this.showIgnoredScans();
+        });
+        const suspend = () => {
+            this.tabFeedback.suspend();
+            this.interruptScans(REFUSED.background);
+        };
+        const resume = () => {
+            this.tabFeedback.suspended = false;
+            this.updateTabFeedback();
+        };
+        useListener(window, "pagehide", suspend);
+        useListener(window, "pageshow", resume);
+        useListener(document, "freeze", suspend);
+        useListener(document, "resume", resume);
+        useListener(document, "visibilitychange", () => this.updateTabFeedback());
         useListener(navigator.hid, "connect", ({ device }) => this.open(device));
         useListener(navigator.hid, "disconnect", ({ device }) => this.onDisconnect(device));
         useListener(window, "blur", () => this.onBlur());
         useListener(window, "focus", () => this.onFocus());
         onWillDestroy(() => {
+            this.tabFeedback.suspend();
             for (const connection of this.connections.values()) {
                 connection.stop();
             }
         });
+        this.updateTabFeedback();
         this.reconnect();
+    }
+
+    /** @private */
+    updateTabFeedback() {
+        this.tabFeedback.update(document.hasFocus() && !document.hidden, this.scanners().length > 0);
     }
 
     async connect() {
@@ -276,6 +404,7 @@ export class DirectScannerPlugin extends Plugin {
                 this.refreshFirmwareReadings();
                 void this.checkFirmware(connection);
             }
+            this.updateTabFeedback();
         }
         return isCurrent;
     }
@@ -369,6 +498,7 @@ export class DirectScannerPlugin extends Plugin {
         const { device } = connection;
         this.drop(connection);
         this.scanners.set(this.scanners().filter((scanner) => scanner !== device));
+        this.updateTabFeedback();
         if (!this.scanners().length) {
             this.testScan?.finish({ status: "cancelled" });
         }
@@ -376,6 +506,7 @@ export class DirectScannerPlugin extends Plugin {
 
     /** @private */
     onFocus() {
+        this.updateTabFeedback();
         if (!this.closeIgnoredWarning) {
             this.showIgnoredScans();
         }
@@ -401,6 +532,7 @@ export class DirectScannerPlugin extends Plugin {
 
     /** @private */
     onBlur() {
+        this.updateTabFeedback();
         if (!document.hasFocus()) {
             this.ignoredScans = 0;
             this.closeIgnoredWarning?.();
@@ -445,15 +577,22 @@ export class DirectScannerPlugin extends Plugin {
             await this.whileBusy(() => this.accept(recent, destination), destination.closeQuestion);
             return;
         }
-        const unfocused = refusal === REFUSED.background;
-        const ignored = unfocused || scan.refused === REFUSED.background;
-        const message = unfocused ? IGNORED_IN_BACKGROUND : this.refusalMessage(scan);
+        if (refusal === REFUSED.background) {
+            this.tabFeedback.refuseInBackground((countInThisTab) => {
+                this.remember(connection, "", IGNORED_IN_BACKGROUND);
+                this.ignoredScans += Number(countInThisTab);
+                if (countInThisTab && document.hasFocus()) {
+                    this.showIgnoredScans();
+                }
+                this.beepError(connection);
+            });
+            return;
+        }
+        const message = this.refusalMessage(scan);
         this.remember(connection, "", message);
-        if (ignored) {
+        if (scan.refused === REFUSED.background) {
             this.ignoredScans++;
-            if (!unfocused) {
-                this.showIgnoredScans();
-            }
+            this.showIgnoredScans();
         } else {
             this.notification.add(message);
         }

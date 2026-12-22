@@ -185,7 +185,7 @@ test("a scanner the browser refuses to open stays disconnected until it opens", 
     expect(CONNECTED).toHaveCount(1);
 });
 
-test("the panel shows the codes for the other mode, and keeps them while staff scan", async () => {
+test("the panel shows setup codes until connected and collapses the keyboard codes", async () => {
     onRpc("direct.scanner", "setup_guides", () => [GUIDE]);
     const { hid, scanner } = await openOdoo({ allowed: [] });
     await contains(BUTTON).click();
@@ -195,9 +195,12 @@ test("the panel shows the codes for the other mode, and keeps them while staff s
     await animationFrame();
     await animationFrame();
     expect(CONNECTED).toHaveCount(1);
-    expect(steps()).toEqual(["1. HID POS mode", "2. Presentation Mode"]);
-    await contains(BUTTON).click();
-    await contains(BUTTON).click();
+    const keyboardCodes = `${PANEL} .o_direct_scanner_keyboard_codes`;
+    expect(keyboardCodes).toBeVisible();
+    expect(`${keyboardCodes}[open]`).toHaveCount(0);
+    expect(`${PANEL} .o_direct_scanner_test`).toBeVisible();
+    await contains(`${keyboardCodes} summary`).click();
+    expect(`${keyboardCodes}[open]`).toHaveCount(1);
     expect(steps()).toEqual(["1. Keyboard mode"]);
 });
 

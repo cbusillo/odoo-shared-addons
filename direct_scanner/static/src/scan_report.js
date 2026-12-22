@@ -6,6 +6,7 @@ const DECODED_DATA = scannerUsage(0xfe);
 const DATA_CONTINUED = scannerUsage(0xff);
 // https://www.usb.org/sites/default/files/pos1_03.pdf#page=21
 const ERROR_BEEP = scannerUsage(0x85);
+const HONEYWELL_COMMAND_REPORT = 0xfd;
 const LONGEST_PAUSE_IN_MS = 1000;
 const AIM_FLAG = 0x5d;
 // ISO/IEC 15424:2025 4.4.38: code character Z is data that came from no
@@ -97,9 +98,6 @@ function findBeep(collections, usage) {
     return null;
 }
 
-// Only the error beep is ever sent. A Honeywell base on a Windows PC lost about
-// half of all scans while it answered a good beep after each one, and the
-// scanner already beeps on its own good read.
 /** @returns {Beep | null} */
 export function findErrorBeep(collections) {
     return findBeep(collections, ERROR_BEEP);
@@ -113,6 +111,29 @@ export function beepReport({ size, bit }) {
     const data = new Uint8Array(size);
     data[Math.floor(bit / 8)] = 1 << (bit % 8);
     return data;
+}
+
+// https://sps-support.honeywell.com/s/article/How-to-send-a-beep-from-the-host-to-the-scanner
+export function findHoneywellCommand(collections, command) {
+    const payload = new TextEncoder().encode("\x16M\r" + command);
+    for (const collection of collections) {
+        for (const report of collection.outputReports || []) {
+            if (report.reportId === HONEYWELL_COMMAND_REPORT) {
+                const size = reportSize(report);
+                if (size > payload.length) {
+                    const data = new Uint8Array(size);
+                    data[0] = payload.length;
+                    data.set(payload, 1);
+                    return { reportId: report.reportId, data };
+                }
+            }
+        }
+        const nested = findHoneywellCommand(collection.children || [], command);
+        if (nested) {
+            return nested;
+        }
+    }
+    return null;
 }
 
 /** @returns {ScanLayout | null} */
@@ -148,6 +169,24 @@ function readText(layout, data) {
     const length = layout.hasLength ? data.getUint8(0) : lengthBeforePadding(field);
     const text = field.slice(0, length);
     return length > 0 && length <= field.length && !text.includes(0) ? text : null;
+}
+
+export function readHoneywellReply(layout, data) {
+    const [flagAt, symbologyAt] = layout.symbologyAt;
+    if (
+        data.byteLength <= Math.max(flagAt, symbologyAt) ||
+        data.getUint8(flagAt) !== AIM_FLAG ||
+        data.getUint8(symbologyAt) !== NOT_FROM_A_BARCODE
+    ) {
+        return null;
+    }
+    if (data.byteLength < layout.size) {
+        return { text: null };
+    }
+    return {
+        text: new TextDecoder().decode(readText(layout, data) || undefined),
+        continued: isContinued(layout, data),
+    };
 }
 
 function lengthBeforePadding(field) {

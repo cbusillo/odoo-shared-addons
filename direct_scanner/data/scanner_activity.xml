@@ -1,0 +1,6 @@
+<odoo>
+    <record id="activity_scanner_firmware" model="mail.activity.type">
+        <field name="name">Scanner firmware update</field>
+        <field name="res_model">direct.scanner.device</field>
+    </record>
+</odoo>

@@ -57,20 +57,23 @@
     }
 }
 
-@each $kind, $color in (good: $success, error: $danger) {
-    .o_direct_scanner_flash_#{$kind}::after {
-        content: "";
-        position: fixed;
-        inset: 0;
-        z-index: $zindex-tooltip + 1;
-        pointer-events: none;
-        box-shadow: inset 0 0 0 6px $color;
-        animation: o_direct_scanner_flash_#{$kind} 400ms ease-out forwards;
-    }
+.o_direct_scanner.o_direct_scanner_firmware_warning {
+    background-color: $danger !important;
+    color: white !important;
+    white-space: normal;
+}
 
-    @keyframes o_direct_scanner_flash_#{$kind} {
-        to {
-            opacity: 0;
-        }
-    }
+
+.dropdown-menu.o_direct_scanner_panel {
+    --scanner-panel-bg: #{$dropdown-bg};
+
+    max-height: calc(100dvh - 4rem);
+    overflow-y: auto;
+    background:
+        linear-gradient(var(--scanner-panel-bg) 40%, transparent) top / 100% 24px local,
+        linear-gradient(transparent, var(--scanner-panel-bg) 60%) bottom / 100% 24px local,
+        linear-gradient(rgba(0, 0, 0, .25), transparent) top / 100% 10px scroll,
+        linear-gradient(transparent, rgba(0, 0, 0, .25)) bottom / 100% 10px scroll,
+        var(--scanner-panel-bg);
+    background-repeat: no-repeat;
 }

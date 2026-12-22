@@ -91,6 +91,22 @@ class ScannerPanel extends Component {
         return _t("Connected: %s", this.scanner.scanners().map(describeDevice).join(", "));
     }
 
+    firmwareLabel(reading) {
+        if (!reading.serial) {
+            return reading.kind === "scanner" ? _t("Scanner not checked yet") : _t("Firmware not checked yet");
+        }
+        const kind = reading.kind === "base" ? _t("Base") : _t("Scanner");
+        const version = reading.version || _t("Unknown firmware");
+        const values = { device: kind, serial: reading.serial, version, minimum: reading.minimum };
+        if (reading.status === "outdated") {
+            return _t(
+                "%(device)s %(serial)s · %(version)s, needs %(minimum)s or newer · Update with EZConfig",
+                values
+            );
+        }
+        return _t("%(device)s %(serial)s · %(version)s", values);
+    }
+
     get companyGuides() {
         return this.state.guides.filter((guide) => guide.is_company_model);
     }
@@ -308,7 +324,24 @@ export class ScannerSystray extends Component {
         return this.scanner.scanners().length > 0;
     }
 
+    get needsFirmwareUpdate() {
+        return Boolean(this.outdatedFirmware.length);
+    }
+
+    get outdatedFirmware() {
+        return this.scanner.firmwareReadings().filter(({ status }) => status === "outdated");
+    }
+
     get label() {
+        if (this.needsFirmwareUpdate) {
+            if (this.outdatedFirmware.length === 1 && !this.ui.isSmall()) {
+                const [{ kind }] = this.outdatedFirmware;
+                return kind === "base"
+                    ? _t("Base firmware update needed")
+                    : _t("Scanner firmware update needed");
+            }
+            return _t("Firmware update needed");
+        }
         if (!canUseDirectScanner()) {
             return _t("Scanner");
         }

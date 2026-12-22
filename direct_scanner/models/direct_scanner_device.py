@@ -16,6 +16,10 @@ UPDATE_ACTIVITY = "direct_scanner.activity_scanner_firmware"
 MAX_USB_PRODUCT_ID = 0xFFFF
 
 
+def _firmware_text(value: object) -> str | None:
+    return value if isinstance(value, str) and FIRMWARE_TEXT.fullmatch(value) else None
+
+
 def _firmware_status(version: str | None, minimum: str | None) -> str:
     if not version:
         return "unknown"
@@ -61,14 +65,8 @@ class DirectScannerDevice(models.Model):
         kind = reading.get("kind")
         if not isinstance(serial, str) or not DEVICE_SERIAL.fullmatch(serial) or kind not in ("base", "scanner"):
             return {"status": "unknown"}
-        version = reading.get("version")
-        if not isinstance(version, str) or not FIRMWARE_TEXT.fullmatch(version):
-            version = None
-
-        product = reading.get("product")
-        if not isinstance(product, str) or not FIRMWARE_TEXT.fullmatch(product):
-            product = ""
-
+        version = _firmware_text(reading.get("version"))
+        product = _firmware_text(reading.get("product")) or ""
         company = self.env.company
         scanner_model = self._firmware_model(product_id, kind, product)
         if not scanner_model:
@@ -129,7 +127,7 @@ class DirectScannerDevice(models.Model):
             if voyager and voyager in preferred:
                 return voyager
         if re.search(r"\b1470g\b", product, re.IGNORECASE):
-            corded = preferred.filtered(lambda model: re.search(r"\b1470g\b", model.name, re.IGNORECASE))
+            corded = preferred.filtered(lambda model: bool(re.search(r"\b1470g\b", model.name, re.IGNORECASE)))
             if len(corded) == 1:
                 return corded
         return self.env["direct.scanner.model"]

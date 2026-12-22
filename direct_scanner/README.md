@@ -245,8 +245,15 @@ device's serial and application firmware.
 An outdated device turns the scanner button red while scanning stays available.
 In **Settings → Barcode Scanners → Scanner Devices**, administrators can see the
 last browser station and user, and the activity with the EZConfig steps. The
-activity is assigned to a company administrator. Connecting the same device at
-another station updates its record. A later read at or above the model minimum
+panel shows the installed version and the model minimum for each outdated device.
+In developer mode, open **Settings → Technical → Activities → Activity Types → Scanner
+firmware update** and set **Default User** or **Role**. The assignee needs access
+to the scanner device record. Odoo falls back to a company administrator,
+preferring one who has signed in. You can reassign the activity to another
+person who can see the device record.
+
+Connecting the same device at another station updates its record. A later read
+at or above the model minimum
 closes the activity.
 
 Set the minimum base and scanner firmware in **Scanner Models**. An empty

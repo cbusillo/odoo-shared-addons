@@ -18,6 +18,14 @@ msgstr ""
 #. module: direct_scanner
 #. odoo-javascript
 #: code:addons/direct_scanner/static/src/scanner_systray.js:0
+msgid ""
+"%(device)s %(serial)s · %(version)s, needs %(minimum)s or newer · Update with "
+"EZConfig"
+msgstr ""
+
+#. module: direct_scanner
+#. odoo-javascript
+#: code:addons/direct_scanner/static/src/scanner_systray.js:0
 msgid "%(device)s %(serial)s · %(version)s"
 msgstr ""
 
@@ -36,6 +44,12 @@ msgstr ""
 #: code:addons/direct_scanner/static/src/scanner_systray.js:0
 #: model:ir.model.fields.selection,name:direct_scanner.selection__direct_scanner_device__kind__base
 msgid "Base"
+msgstr ""
+
+#. module: direct_scanner
+#. odoo-javascript
+#: code:addons/direct_scanner/static/src/scanner_systray.js:0
+msgid "Base firmware update needed"
 msgstr ""
 
 #. module: direct_scanner
@@ -135,6 +149,12 @@ msgstr ""
 #. module: direct_scanner
 #. odoo-javascript
 #: code:addons/direct_scanner/static/src/scanner_systray.js:0
+msgid "Scanner firmware update needed"
+msgstr ""
+
+#. module: direct_scanner
+#. odoo-javascript
+#: code:addons/direct_scanner/static/src/scanner_systray.js:0
 msgid "Scanner not checked yet"
 msgstr ""
 
@@ -162,25 +182,7 @@ msgid "Unknown firmware"
 msgstr ""
 
 #. module: direct_scanner
-#. odoo-javascript
-#: code:addons/direct_scanner/static/src/scanner_systray.js:0
-msgid "Update base %s"
-msgstr ""
-
-#. module: direct_scanner
-#. odoo-javascript
-#: code:addons/direct_scanner/static/src/scanner_systray.js:0
-msgid "Update scanner %s"
-msgstr ""
-
-#. module: direct_scanner
 #. odoo-python
 #: code:addons/direct_scanner/models/direct_scanner_device.py:0
 msgid "Update scanner firmware with EZConfig"
-msgstr ""
-
-#. module: direct_scanner
-#. odoo-javascript
-#: code:addons/direct_scanner/static/src/scanner_systray.xml:0
-msgid "· Update with EZConfig"
 msgstr ""

@@ -20,6 +20,7 @@ import {
     patchWithCleanup,
 } from "@web/../tests/web_test_helpers";
 import { Dialog } from "@web/core/dialog/dialog";
+import { patch } from "@web/core/utils/patch";
 import { ConfirmationDialog } from "@web/core/confirmation_dialog/confirmation_dialog";
 import { WebClient } from "@web/webclient/webclient";
 import { NO_SWITCH_OFFER_KEY } from "@direct_scanner/scanner_systray";
@@ -1087,10 +1088,20 @@ test("a reply to a scanned setup code and a status report are not scans", async 
 
 const SWITCH_OFFER = ".o_notification:contains(Switch the scanner?)";
 
-async function typeCode(text, gapMs = 0) {
-    for (const key of [...text, "Enter"]) {
-        await press(key);
-        await advanceTime(gapMs);
+async function typeCode(text, gapMs = 10) {
+    let keyTime = performance.now();
+    const unpatch = patch(KeyboardEvent.prototype, {
+        get timeStamp() {
+            return keyTime;
+        },
+    });
+    try {
+        for (const key of [...text, "Enter"]) {
+            await press(key);
+            keyTime += gapMs;
+        }
+    } finally {
+        unpatch();
     }
     await animationFrame();
 }
@@ -1255,7 +1266,9 @@ test("firmware reports and a split barcode can be interleaved", async () => {
     answerWith();
     onRpc("direct.scanner", "record_firmware", ({ args: [, , reading] }) => {
         expect.step([reading.kind, reading.serial, reading.version]);
-        return reading.kind === "base" ? "outdated" : "unknown";
+        return reading.kind === "base"
+            ? { status: "outdated", minimum: "GK000600BAA" }
+            : { status: "unknown" };
     });
     await openOdoo({ scanner });
     scanner.send(honeywellReport("FAST", { continued: true }));
@@ -1269,6 +1282,7 @@ test("firmware reports and a split barcode can be interleaved", async () => {
     await animationFrame();
     expect(FIRMWARE_WARNING).toHaveCount(1);
     await contains(BUTTON).click();
+    expect(PANEL).toHaveText(/GK000470BAA, needs GK000600BAA or newer · Update with EZConfig/);
     expect(PANEL).toHaveText(/Scanner not checked yet/);
     await advanceTime(1600);
     await contains(TEST_BUTTON).click();
@@ -1288,7 +1302,7 @@ test("a disconnect discards a partial response and a current base has no warning
     const scanner = Object.assign(new FakeScanner({ canRazz: true }), { productId: 0x1193 });
     onRpc("direct.scanner", "record_firmware", ({ args: [, , reading] }) => {
         expect.step(reading.serial);
-        return "current";
+        return { status: "current" };
     });
     const { hid } = await openOdoo({ scanner });
     scanner.send(honeywellReport("REVINFProduct Name: 14XX Base\r\n", {

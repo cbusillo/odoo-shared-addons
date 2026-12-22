@@ -21,7 +21,6 @@
                 <li t-foreach="this.scanner.firmwareReadings()" t-as="reading" t-key="reading_index"
                     t-att-class="{ 'text-danger fw-bold': reading.status === 'outdated' }">
                     <span t-out="this.firmwareLabel(reading)"/>
-                    <span t-if="reading.status === 'outdated'"> · Update with EZConfig</span>
                 </li>
             </ul>
             <div t-if="this.scanner.firmwareReadings().length &amp;&amp;this.scanner.firmwareStation()"

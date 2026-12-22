@@ -97,7 +97,14 @@ class ScannerPanel extends Component {
         }
         const kind = reading.kind === "base" ? _t("Base") : _t("Scanner");
         const version = reading.version || _t("Unknown firmware");
-        return _t("%(device)s %(serial)s · %(version)s", { device: kind, serial: reading.serial, version });
+        const values = { device: kind, serial: reading.serial, version, minimum: reading.minimum };
+        if (reading.status === "outdated") {
+            return _t(
+                "%(device)s %(serial)s · %(version)s, needs %(minimum)s or newer · Update with EZConfig",
+                values
+            );
+        }
+        return _t("%(device)s %(serial)s · %(version)s", values);
     }
 
     get companyGuides() {
@@ -328,10 +335,10 @@ export class ScannerSystray extends Component {
     get label() {
         if (this.needsFirmwareUpdate) {
             if (this.outdatedFirmware.length === 1 && !this.ui.isSmall()) {
-                const [{ kind, version }] = this.outdatedFirmware;
+                const [{ kind }] = this.outdatedFirmware;
                 return kind === "base"
-                    ? _t("Update base %s", version)
-                    : _t("Update scanner %s", version);
+                    ? _t("Base firmware update needed")
+                    : _t("Scanner firmware update needed");
             }
             return _t("Firmware update needed");
         }

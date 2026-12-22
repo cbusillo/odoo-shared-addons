@@ -346,12 +346,12 @@ export class DirectScannerPlugin extends Plugin {
         localStorage.setItem(SCANNER_STATION_KEY, station);
         this.firmwareStation.set(station.slice(0, 13));
         const args = [device.productId, station, reading];
-        let status = await this.orm.call("direct.scanner", "record_firmware", args);
-        if (status === "retry") {
-            status = await this.orm.call("direct.scanner", "record_firmware", args);
+        let result = await this.orm.call("direct.scanner", "record_firmware", args);
+        if (result.status === "retry") {
+            result = await this.orm.call("direct.scanner", "record_firmware", args);
         }
-        reading.status = status;
-        return status !== "retry";
+        Object.assign(reading, result);
+        return result.status !== "retry";
     }
 
     /** @private */

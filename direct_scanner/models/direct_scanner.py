@@ -57,10 +57,10 @@ class DirectScanner(models.AbstractModel):
         return None
 
     @api.model
-    def record_firmware(self, product_id: int, station: str, reading: dict) -> str:
+    def record_firmware(self, product_id: int, station: str, reading: dict) -> dict[str, str]:
         self._check_staff()
         if not self.env["ir.config_parameter"].sudo().get_bool("direct_scanner.enabled"):
-            return "unknown"
+            return {"status": "unknown"}
         return self.env["direct.scanner.device"]._record_reading(product_id, station, reading)
 
     @api.model

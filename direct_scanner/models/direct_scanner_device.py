@@ -49,7 +49,7 @@ class DirectScannerDevice(models.Model):
     _serial_unique = models.Constraint("unique (serial)", "A scanner serial number can only be recorded once.")
 
     @api.model
-    def _record_reading(self, product_id: int, station: str, reading: dict) -> str:
+    def _record_reading(self, product_id: int, station: str, reading: dict) -> dict[str, str]:
         if (
             type(product_id) is not int
             or not 0 <= product_id <= MAX_USB_PRODUCT_ID
@@ -57,7 +57,7 @@ class DirectScannerDevice(models.Model):
             or not STATION_ID.fullmatch(station)
             or not isinstance(reading, dict)
         ):
-            return "unknown"
+            return {"status": "unknown"}
         serial = reading.get("serial")
         kind = reading.get("kind")
         if (
@@ -66,7 +66,7 @@ class DirectScannerDevice(models.Model):
             or kind not in ("base", "scanner")
             or (kind == "base" and product_id != HONEYWELL_BASE_PRODUCT)
         ):
-            return "unknown"
+            return {"status": "unknown"}
         version = reading.get("version")
         if not isinstance(version, str) or not FIRMWARE_TEXT.fullmatch(version):
             version = None
@@ -74,12 +74,15 @@ class DirectScannerDevice(models.Model):
         company = self.env.company
         scanner_model = self._firmware_model(product_id)
         if not scanner_model:
-            return "unknown"
+            return {"status": "unknown"}
         minimum = scanner_model.minimum_base_firmware if kind == "base" else scanner_model.minimum_scanner_firmware
         status = _firmware_status(version, minimum or None)
+        result = {"status": status}
+        if status == "outdated":
+            result["minimum"] = minimum
         device = self.sudo().search([("serial", "=", serial)], limit=1)
         if device and (device.company_id not in self.env.user.company_ids or device.kind != kind):
-            return status
+            return result
         values = {
             "kind": kind,
             "model_id": scanner_model.id,
@@ -101,10 +104,10 @@ class DirectScannerDevice(models.Model):
                     or error.diag.constraint_name != "direct_scanner_device_serial_unique"
                 ):
                     raise
-                return "retry"
+                return {"status": "retry"}
 
         device._update_firmware_activity(status)
-        return status
+        return result
 
     @api.model
     def _firmware_model(self, product_id: int) -> "odoo.model.direct_scanner_model":
@@ -129,6 +132,30 @@ class DirectScannerDevice(models.Model):
                 return voyager
         return preferred[:1]
 
+    def _firmware_assignee_can_read(self, user: "odoo.model.res_users", role: "odoo.model.res_role") -> bool:
+        if not user and not role.active:
+            return False
+        return any(
+            member.active
+            and not member.share
+            and self.company_id in member.company_ids
+            and self.with_user(member).with_context(allowed_company_ids=self.company_id.ids).has_access("read")
+            for member in user or role.user_ids
+        )
+
+    def _firmware_activity_assignment(self, activity: "odoo.model.mail_activity") -> dict[str, int | bool] | None:
+        if activity and self._firmware_assignee_can_read(activity.user_id, activity.role_id):
+            return None
+        activity_type = self.env.ref(UPDATE_ACTIVITY)
+        user, role = activity_type.default_user_id, activity_type.default_role_id
+        if self._firmware_assignee_can_read(user, role):
+            return {"user_id": user.id, "role_id": role.id} if activity else {}
+        managers = self.env.ref("base.group_system").all_user_ids.filtered(
+            lambda manager: self._firmware_assignee_can_read(manager, self.env["res.role"])
+        )
+        manager = managers.sorted(lambda manager: (not manager.login_date, manager.id))[:1]
+        return {"user_id": manager.id, "role_id": False} if manager else None
+
     def _update_firmware_activity(self, status: str) -> None:
         self.ensure_one()
         activity = self.activity_search([UPDATE_ACTIVITY])
@@ -142,19 +169,14 @@ class DirectScannerDevice(models.Model):
             return
         if status != "outdated" and not activity:
             return
-        managers = self.env.ref("base.group_system").all_user_ids.filtered(
-            lambda user: user.active and not user.share and self.company_id in user.company_ids
-        )
-        if not managers:
+        assignment = self._firmware_activity_assignment(activity)
+        if assignment is None:
             return
-        manager = managers.sorted("id")[0]
         if activity:
-            if activity.user_id not in managers:
-                activity.user_id = manager
+            activity.write(assignment)
             return
         self.activity_schedule(
             UPDATE_ACTIVITY,
-            user_id=manager.id,
             summary=self.env._("Update scanner firmware with EZConfig"),
             note=Markup("<p>%s</p>")
             % self.env._(
@@ -163,4 +185,5 @@ class DirectScannerDevice(models.Model):
                 "and wait for Flash Operation Complete. Update the scanner before the base if both need an update. "
                 "Scan the USB HID Barcode Scanner setup code, reconnect in Odoo, and run Test scan."
             ),
+            **assignment,
         )

@@ -171,18 +171,18 @@ class TestDirectScanner(HttpCase):
         second_station = "22222222-2222-4222-8222-222222222222"
         scanner = self.env["direct.scanner"].with_user(self.staff)
         reading = {"kind": "base", "serial": "BASE-001", "version": old}
-        self.assertEqual(scanner.record_firmware(0x1193, first_station, reading), "outdated")
+        self.assertEqual(scanner.record_firmware(0x1193, first_station, reading), {"status": "outdated", "minimum": minimum})
         device = self.env["direct.scanner.device"].search([("serial", "=", reading["serial"])])
         activity = device.activity_ids
         self.assertTrue(activity)
-        self.assertEqual(scanner.record_firmware(0x1193, second_station, reading), "outdated")
+        self.assertEqual(scanner.record_firmware(0x1193, second_station, reading)["status"], "outdated")
         self.assertEqual(device.station, second_station[:13])
         self.assertEqual(device.user_id, self.staff)
         self.assertEqual(device.activity_ids, activity)
         for unknown in ("unrecognized", f"XX{minimum[2:]}", f"{minimum[:-1]}"):
-            self.assertEqual(scanner.record_firmware(0x1193, second_station, {**reading, "version": unknown}), "unknown")
+            self.assertEqual(scanner.record_firmware(0x1193, second_station, {**reading, "version": unknown})["status"], "unknown")
             self.assertEqual(device.activity_ids, activity)
-        self.assertEqual(scanner.record_firmware(0x1193, second_station, {**reading, "version": minimum}), "current")
+        self.assertEqual(scanner.record_firmware(0x1193, second_station, {**reading, "version": minimum})["status"], "current")
         self.assertFalse(device.activity_ids)
         with self.assertRaises(AccessError):
             device.with_user(self.staff).firmware = old
@@ -196,8 +196,8 @@ class TestDirectScanner(HttpCase):
         scanner = self.env["direct.scanner"].with_user(self.staff)
         station = "11111111-1111-4111-8111-111111111111"
         reading = {"kind": "scanner", "serial": "SCANNER-001"}
-        self.assertEqual(scanner.record_firmware(0x1193, station, reading), "unknown")
-        self.assertEqual(scanner.record_firmware(0x1193, station, {**reading, "version": "FK000221BAA"}), "no_minimum")
+        self.assertEqual(scanner.record_firmware(0x1193, station, reading)["status"], "unknown")
+        self.assertEqual(scanner.record_firmware(0x1193, station, {**reading, "version": "FK000221BAA"})["status"], "no_minimum")
         device = self.env["direct.scanner.device"].search([("serial", "=", reading["serial"])])
         self.assertEqual(device.firmware, "FK000221BAA")
         self.assertFalse(device.activity_ids)
@@ -209,7 +209,7 @@ class TestDirectScanner(HttpCase):
         reading = {"kind": "base", "serial": "BASE-COMPANY", "version": old}
         station = "11111111-1111-4111-8111-111111111111"
         scanner = self.env["direct.scanner"].with_user(self.staff)
-        self.assertEqual(scanner.record_firmware(0x1193, station, reading), "outdated")
+        self.assertEqual(scanner.record_firmware(0x1193, station, reading)["status"], "outdated")
 
         other_company = self.env["res.company"].create({"name": "Other Scanner Company"})
         other_staff = new_test_user(
@@ -220,8 +220,53 @@ class TestDirectScanner(HttpCase):
             company_ids=[Command.set(other_company.ids)],
         )
         other_scanner = scanner.with_user(other_staff).with_context(allowed_company_ids=other_company.ids)
-        self.assertEqual(other_scanner.record_firmware(0x1193, station, reading), "outdated")
+        self.assertEqual(other_scanner.record_firmware(0x1193, station, reading)["status"], "outdated")
         device = self.env["direct.scanner.device"].search([("serial", "=", reading["serial"])])
         self.assertEqual(device.user_id, self.staff)
         self.assertEqual(device.company_id, self.staff.company_id)
         self.assertEqual(len(device.activity_ids), 1)
+
+    def _record_outdated_base(self) -> "odoo.model.direct_scanner_device":
+        self.env["res.config.settings"].create({"direct_scanner_enabled": True}).execute()
+        minimum = self.env.ref("direct_scanner.honeywell_voyager_1472g").minimum_base_firmware
+        old = f"{minimum[:2]}{int(minimum[2:8]) - 1:06d}{minimum[8:]}"
+        reading = {"kind": "base", "serial": "BASE-ASSIGNMENT", "version": old}
+        scanner = self.env["direct.scanner"].with_user(self.staff)
+        scanner.record_firmware(0x1193, "11111111-1111-4111-8111-111111111111", reading)
+        return self.env["direct.scanner.device"].search([("serial", "=", reading["serial"])])
+
+    def test_firmware_activity_uses_the_activity_type_default_user_and_respects_reassignment(self) -> None:
+        activity_type = self.env.ref("direct_scanner.activity_scanner_firmware")
+        manager = new_test_user(self.env, "firmware_manager", groups="base.group_system")
+        activity_type.default_user_id = manager
+        device = self._record_outdated_base()
+        activity = device.activity_ids
+        self.assertEqual(activity.user_id, manager)
+
+        reassigned = new_test_user(self.env, "firmware_reassigned", groups="base.group_system")
+        activity.with_user(manager).user_id = reassigned
+        self.assertEqual(self._record_outdated_base().activity_ids, activity)
+        self.assertEqual(activity.user_id, reassigned)
+
+    def test_firmware_activity_uses_the_activity_type_role(self) -> None:
+        manager = new_test_user(self.env, "firmware_role_member", groups="base.group_system")
+        role = self.env["res.role"].create({"name": "Scanner Managers", "user_ids": [Command.link(manager.id)]})
+        self.env.ref("direct_scanner.activity_scanner_firmware").default_role_id = role
+        device = self._record_outdated_base()
+        activity = device.activity_ids
+        self.assertEqual(activity.role_id, role)
+        self.assertFalse(activity.user_id)
+        self.assertEqual(self._record_outdated_base().activity_ids, activity)
+        self.assertFalse(activity.user_id)
+
+    def test_firmware_activity_falls_back_to_an_admin_who_has_logged_in(self) -> None:
+        signed_in = new_test_user(self.env, "firmware_signed_in", groups="base.group_system")
+        self.authenticate(signed_in.login, signed_in.login)
+        self.assertTrue(signed_in.login_date)
+        activity_type = self.env.ref("direct_scanner.activity_scanner_firmware")
+        device = self._record_outdated_base()
+        self.assertEqual(device.activity_ids.user_id, signed_in)
+
+        device.activity_ids.action_feedback()
+        activity_type.default_user_id = self.staff
+        self.assertEqual(self._record_outdated_base().activity_ids.user_id, signed_in)

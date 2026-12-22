@@ -1273,9 +1273,9 @@ async function sendFirmware(scanner, name, serial, version, betweenReports = () 
 }
 
 function firmwareCommands(scanner) {
-    return scanner.sent.map(([, bytes]) =>
-        new TextDecoder().decode(Uint8Array.from(bytes.slice(4, bytes[0] + 1)))
-    );
+    return scanner.sent
+        .map(([, bytes]) => new TextDecoder().decode(Uint8Array.from(bytes.slice(4, bytes[0] + 1))))
+        .filter((command) => command.endsWith("REVINF."));
 }
 
 const FIRMWARE_WARNING = `${BUTTON}.o_direct_scanner_firmware_warning`;

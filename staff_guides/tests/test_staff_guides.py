@@ -108,7 +108,7 @@ class TestStaffGuides(TransactionCase):
     def test_staff_menu_lists_published_guides_and_omits_later_seeds_pending_approval(self) -> None:
         self._enable_approvals()
         seeded_guide = self.env["document.page"].create(
-            {"name": "Guide B", "parent_id": self.category.id, "content": "<p>New guide seed</p>"}
+            [{"name": "Guide B", "parent_id": self.category.id, "content": "<p>New guide seed</p>"}]
         )
         action = self.env.ref("staff_guides.action_staff_guides")
         guides = self.env["document.page"].with_user(self.read_user).search(literal_eval(action.domain))
@@ -118,3 +118,10 @@ class TestStaffGuides(TransactionCase):
         proposal = self.env["document.page.history"].search([("page_id", "=", seeded_guide.id)])
         proposal.with_user(self.approver).action_approve()
         self.assertIn(seeded_guide, guides.search(literal_eval(action.domain)))
+
+    def test_editing_an_ordinary_knowledge_page_keeps_oca_behavior(self) -> None:
+        page = self.env["document.page"].with_user(self.proposer).create([{"name": "General Knowledge"}])
+        page.write({"name": "Renamed Knowledge page", "content": "<p>Published immediately</p>"})
+        reader_page = page.with_user(self.read_user)
+        self.assertEqual(reader_page.name, "Renamed Knowledge page")
+        self.assertEqual(reader_page.content, "<p>Published immediately</p>")

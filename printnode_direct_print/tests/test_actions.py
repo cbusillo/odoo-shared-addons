@@ -61,8 +61,8 @@ class TestPrinterPreferences(HttpCase):
                     await click(`${rows} .o_field_x2many_list_row_add button`);
                     const selectFixture = async (field, text) => {
                         await click(`${rows} .o_field_widget[name="${field}"] input`);
-                        const pickerRows = ".o_select_create_dialog_content .o_data_row";
-                        (await waitFor(() => byText(pickerRows, text))).click();
+                        const pickerCards = ".o_select_create_dialog_content .o_kanban_record";
+                        (await waitFor(() => byText(pickerCards, text))).click();
                         await waitFor(() => !query(".o_select_create_dialog_content"));
                     };
                     await selectFixture("paperformat_id", "Fixture stock");

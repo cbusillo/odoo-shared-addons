@@ -8,6 +8,7 @@ import {
     queryAll,
     queryAllTexts,
     test,
+    waitFor,
 } from "@odoo/hoot";
 import { NOTHING_CHANGED, TEST_SCAN_WAIT_MS, useDirectScan } from "@direct_scanner/direct_scanner_plugin";
 import {
@@ -200,6 +201,7 @@ test("the connected panel shows one group of scanner codes at a time", async () 
     await contains(BUTTON).click();
     const keyboard = `${PANEL} .o_direct_scanner_keyboard_codes`;
     const settings = `${PANEL} .o_direct_scanner_settings_codes`;
+    await waitFor(`${keyboard} summary:visible`);
     expect(keyboard).toBeVisible();
     expect(settings).toBeVisible();
     expect(`${keyboard}[open], ${settings}[open]`).toHaveCount(0);

@@ -1135,6 +1135,13 @@ test("the offer comes once a page, even after Not now", async () => {
     expect(SWITCH_OFFER).toHaveCount(0);
 });
 
+test.tags("desktop");
+test("slow typing never offers the switch", async () => {
+    await openOdoo({ allowed: [] });
+    await typeCode("1g07c02", 60);
+    expect(SWITCH_OFFER).toHaveCount(0);
+});
+
 test("a computer told not to ask is never offered the switch", async () => {
     localStorage.setItem(NO_SWITCH_OFFER_KEY, "1");
     await openOdoo({ allowed: [] });

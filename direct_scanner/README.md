@@ -249,8 +249,8 @@ panel shows the installed version and the model minimum for each outdated device
 In developer mode, open **Settings → Technical → Activities → Activity Types → Scanner
 firmware update** and set **Default User** or **Role**. The assignee needs access
 to the scanner device record. Odoo falls back to a company administrator,
-preferring one who has signed in. You can reassign the activity to another
-person who can see the device record.
+preferring one who has signed in. In Odoo's superuser mode, an administrator can
+reassign the activity to another person who can see the device record.
 
 Connecting the same device at another station updates its record. A later read
 at or above the model minimum

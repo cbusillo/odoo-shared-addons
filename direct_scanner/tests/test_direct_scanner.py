@@ -244,7 +244,7 @@ class TestDirectScanner(HttpCase):
         self.assertEqual(activity.user_id, manager)
 
         reassigned = new_test_user(self.env, "firmware_reassigned", groups="base.group_system")
-        activity.with_user(manager).user_id = reassigned
+        activity.sudo().user_id = reassigned
         self.assertEqual(self._record_outdated_base().activity_ids, activity)
         self.assertEqual(activity.user_id, reassigned)
 

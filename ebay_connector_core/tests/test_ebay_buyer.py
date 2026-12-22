@@ -5,6 +5,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
+from urllib.request import Request
 
 from odoo.addons.ebay_connector_core.services.ebay_buyer import BUYER_SCOPES, EbayBuyerClient, EbayBuyerResponseError
 from odoo.addons.ebay_connector_core.services.ebay_client import PRODUCTION, EbayConnectionError, EbayCredentials, HttpAnswer
@@ -25,6 +26,12 @@ def _first_page() -> dict[str, Any]:
 
 def _first_order(response: dict[str, Any]) -> dict[str, Any]:
     return response["data"]["orders"]["buyerOrders"]["orders"][0]
+
+
+def _request_body(request: Request) -> bytes:
+    data = request.data
+    assert isinstance(data, bytes)
+    return data
 
 
 class TestEbayBuyer(TransactionCase):
@@ -75,15 +82,15 @@ class TestEbayBuyer(TransactionCase):
         refresh, first_query, next_query, listing = send.requests
         self.assertEqual([order.lines[0].listing_title for order in orders], ["Chromebook hinge"] * 2)
         self.assertEqual(listing.get_header("X-ebay-api-iaf-token"), "buyer-access-fixture")
-        self.assertIn(b"<ItemID>100000000001</ItemID>", listing.data)
+        self.assertIn(b"<ItemID>100000000001</ItemID>", _request_body(listing))
         self.assertEqual(sent_form(refresh)["scope"], [" ".join(BUYER_SCOPES)])
         self.assertEqual(sent_form(refresh)["refresh_token"], ["buyer-refresh"])
         self.assertEqual(first_query.full_url, "https://graphqlapi.ebay.com/graphql")
-        filters = json.loads(first_query.data)["variables"]["input"]["ordersFirstPage"]["filter"]
+        filters = json.loads(_request_body(first_query))["variables"]["input"]["ordersFirstPage"]["filter"]
         self.assertEqual(filters["dateRange"]["dateType"], "UPDATED")
         self.assertEqual(filters["sort"]["sortField"], "UPDATED_AT")
         self.assertTrue(filters["filter"]["includeCancelled"])
-        next_input = json.loads(next_query.data)["variables"]["input"]["ordersPage"]
+        next_input = json.loads(_request_body(next_query))["variables"]["input"]["ordersPage"]
         self.assertEqual(next_input["pageCursor"], first["data"]["orders"]["buyerOrders"]["pagination"]["nextCursor"])
 
     def test_buyer_charges_and_post_purchase_adjustments_are_kept(self) -> None:
@@ -111,6 +118,7 @@ class TestEbayBuyer(TransactionCase):
         self.assertEqual(order.cancellations[0].adjustment_id, "sample-cancel")
         self.assertEqual(order.cancellations[0].state, "OrderAdjustmentCompleted")
         self.assertEqual((order.charges.shipping.value, line.charges.tax.value), (Decimal("2"), Decimal("1.25")))
+        assert order.running_total is not None
         self.assertEqual(order.running_total.value, Decimal("21.75"))
         self.assertEqual(order.updated_at, source["updatedAt"])
         self.assertEqual(order.payment_adjustments[0].state, "OrderAdjustmentCreated")
@@ -212,8 +220,10 @@ class TestEbayBuyer(TransactionCase):
         orders = client.get_orders([order["orderId"]])
         lines = client.get_order_lines([line["orderLineItemId"]])
         self.assertEqual(tuple(lines), orders[0].lines)
-        self.assertEqual(json.loads(send.requests[1].data)["variables"]["input"], {"orderIds": [order["orderId"]]})
-        self.assertEqual(json.loads(send.requests[3].data)["variables"]["input"], {"lineItemIds": [line["orderLineItemId"]]})
+        self.assertEqual(json.loads(_request_body(send.requests[1]))["variables"]["input"], {"orderIds": [order["orderId"]]})
+        self.assertEqual(
+            json.loads(_request_body(send.requests[3]))["variables"]["input"], {"lineItemIds": [line["orderLineItemId"]]}
+        )
 
     def test_by_id_partial_failure_cannot_be_used_as_success(self) -> None:
         order = _first_order(_first_page())

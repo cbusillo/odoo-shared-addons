@@ -495,11 +495,13 @@ def _delivery_estimate(fulfillment: dict[str, Any], steps_field: str) -> datetim
 
 
 def _execution_delivery(owner: dict[str, Any]) -> datetime | None:
-    dates = [
-        _delivery_estimate(execution, "logisticsExecutionSteps") for execution in _nullable_records(owner, "fulfillmentExecution")
-    ]
-    known_dates = [date for date in dates if date]
-    return max(known_dates, default=None) if len(known_dates) == len(dates) else None
+    dates: list[datetime] = []
+    for execution in _nullable_records(owner, "fulfillmentExecution"):
+        date = _delivery_estimate(execution, "logisticsExecutionSteps")
+        if date is None:
+            return None
+        dates.append(date)
+    return max(dates, default=None)
 
 
 def _order_delivery(logistics: dict[str, Any]) -> datetime | None:

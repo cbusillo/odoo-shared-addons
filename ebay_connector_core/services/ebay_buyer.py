@@ -1,19 +1,29 @@
 from __future__ import annotations
 
 import json
+import logging
 import urllib.request
-from collections.abc import Iterator, Sequence
-from dataclasses import dataclass
+from collections.abc import Iterable, Iterator, Sequence
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
+from http import HTTPStatus
+from http.client import HTTPException
 from typing import Any, Final
 
-from .ebay_client import MARKETPLACE_ID, SCOPE_PREFIX, EbayConnectionError, EbayOAuthClient
+from lxml import etree
+
+from .ebay_client import MARKETPLACE_ID, SCOPE_PREFIX, EbayApiError, EbayConnectionError, EbayOAuthClient
+from .ebay_listing import listing_number
+
+_logger = logging.getLogger(__name__)
 
 BUYER_SCOPES: Final = (f"{SCOPE_PREFIX}buy.order.read", f"{SCOPE_PREFIX}commerce.identity.readonly")
 GRAPHQL_PATH: Final = "/graphql"
 PAGE_SIZE: Final = 100
 IDS_PER_REQUEST: Final = 100
+TRADING_PATH: Final = "/ws/api.dll"
+TRADING_NAMESPACE: Final = "urn:ebay:apis:eBLBaseComponents"
 
 # https://developer.ebay.com/develop/api/spec/buy_order.graphqls
 ORDER_FIELDS: Final = """
@@ -21,6 +31,7 @@ fragment BuyerFulfillment on LogisticsFulfillmentExecution {
   logisticsExecutionSteps {
     __typename
     ... on ShippingStep {
+      estimate { ...BuyerDeliveryEstimate }
       planOrExecution {
         __typename
         ... on ShippingExecutionList {
@@ -32,6 +43,9 @@ fragment BuyerFulfillment on LogisticsFulfillmentExecution {
       }
     }
   }
+}
+fragment BuyerDeliveryEstimate on LogisticsFulfillmentEstimate {
+  earliestFulfillmentAt latestFulfillmentAt
 }
 fragment BuyerRefund on RefundAdjustment {
   adjustmentId
@@ -89,7 +103,15 @@ fragment BuyerOrder on Order {
     taxTotal { original { value currency } }
     packageHandlingTotal { original { value currency } }
   }
-  logistics { fulfillmentExecution { ...BuyerFulfillment } }
+  logistics {
+    fulfillmentExecution { ...BuyerFulfillment }
+    fulfillmentPlan {
+      logisticsPlanSteps {
+        __typename
+        ... on ShippingStep { estimate { ...BuyerDeliveryEstimate } }
+      }
+    }
+  }
 }
 """
 BUYER_ORDERS_QUERY: Final = (
@@ -183,6 +205,8 @@ class BuyerOrderLine:
     charges: BuyerCharges
     cancellations: tuple[BuyerAdjustment, ...]
     refunds: tuple[BuyerRefund, ...]
+    expected_delivery_at: datetime | None = None
+    listing_title: str | None = None
 
 
 @dataclass(frozen=True)
@@ -199,6 +223,7 @@ class BuyerOrder:
     payment_adjustments: tuple[BuyerAdjustment, ...]
     cancellations: tuple[BuyerAdjustment, ...]
     refunds: tuple[BuyerRefund, ...]
+    expected_delivery_at: datetime | None = None
 
 
 class EbayBuyerClient(EbayOAuthClient):
@@ -230,7 +255,7 @@ class EbayBuyerClient(EbayOAuthClient):
             orders.extend(_parse_order(order) for order in _records(page.get("orders")))
             next_cursor = _nullable_text(_object(page.get("pagination")), "nextCursor", allow_empty=True)
             if not next_cursor:
-                return orders
+                return self._with_order_titles(orders)
             if next_cursor in seen_cursors:
                 raise EbayBuyerResponseError("eBay repeated a buyer order page cursor")
             seen_cursors.add(next_cursor)
@@ -242,7 +267,7 @@ class EbayBuyerClient(EbayOAuthClient):
             order_ids, ORDERS_BY_IDS_QUERY, "orderIds", "ordersByIds", "OrdersByIdsSuccess", "orders", "orderId"
         ):
             orders.append(_parse_order(order))
-        return orders
+        return self._with_order_titles(orders)
 
     def get_order_lines(self, line_ids: Sequence[str]) -> list[BuyerOrderLine]:
         lines = []
@@ -256,7 +281,45 @@ class EbayBuyerClient(EbayOAuthClient):
             "orderLineItemId",
         ):
             lines.append(_parse_line(line, _text(_object(line.get("orderReference")).get("orderId"))))
-        return lines
+        titles = self._listing_titles(lines)
+        return [_with_title(line, titles) for line in lines]
+
+    def _with_order_titles(self, orders: list[BuyerOrder]) -> list[BuyerOrder]:
+        titles = self._listing_titles(line for order in orders for line in order.lines)
+        return [replace(order, lines=tuple(_with_title(line, titles) for line in order.lines)) for order in orders]
+
+    def _listing_titles(self, lines: Iterable[BuyerOrderLine]) -> dict[str, str | None]:
+        numbers = dict.fromkeys(number for line in lines if (number := _line_listing_number(line)))
+        return {number: self._get_listing_title(number) for number in numbers}
+
+    def _get_listing_title(self, number: str) -> str | None:
+        try:
+            request = urllib.request.Request(
+                f"{self._hosts.api}{TRADING_PATH}",
+                data=(
+                    f'<GetItemRequest xmlns="{TRADING_NAMESPACE}"><ItemID>{number}</ItemID>'
+                    "<OutputSelector>Ack</OutputSelector><OutputSelector>Title</OutputSelector></GetItemRequest>"
+                ).encode(),
+                headers={
+                    "Content-Type": "text/xml; charset=utf-8",
+                    "X-EBAY-API-CALL-NAME": "GetItem",
+                    "X-EBAY-API-COMPATIBILITY-LEVEL": "1477",
+                    "X-EBAY-API-SITEID": "0",
+                    "X-EBAY-API-IAF-TOKEN": self._current_access_token(),
+                },
+            )
+            answer = self._request(request)
+            if answer.status != HTTPStatus.OK:
+                _logger.info("eBay listing title lookup returned HTTP %s", answer.status)
+                return None
+            response = etree.fromstring(answer.body, parser=etree.XMLParser(resolve_entities=False, no_network=True))
+        except (EbayApiError, EbayConnectionError, HTTPException, OSError, etree.XMLSyntaxError) as error:
+            _logger.info("eBay listing title lookup unavailable (%s)", type(error).__name__)
+            return None
+        ns = {"ebay": TRADING_NAMESPACE}
+        if response.findtext("ebay:Ack", namespaces=ns) in ("Success", "Warning"):
+            return response.findtext("ebay:Item/ebay:Title", default="", namespaces=ns).strip() or None
+        return None
 
     def _records_by_id(
         self,
@@ -298,6 +361,15 @@ class EbayBuyerClient(EbayOAuthClient):
         if "errors" in payload and payload["errors"] != []:
             raise _graphql_error(payload["errors"])
         return _object(payload.get("data"))
+
+
+def _line_listing_number(line: BuyerOrderLine) -> str | None:
+    return listing_number(line.item_rest_id) or listing_number(line.item_id)
+
+
+def _with_title(line: BuyerOrderLine, titles: dict[str, str | None]) -> BuyerOrderLine:
+    number = _line_listing_number(line)
+    return replace(line, listing_title=titles[number]) if number and titles[number] else line
 
 
 def _graphql_error(errors: object) -> EbayBuyerResponseError:
@@ -383,6 +455,43 @@ def _packages(owner: dict[str, Any]) -> Iterator[BuyerPackage]:
                 )
 
 
+def _delivery_timestamp(value: object) -> datetime | None:
+    if not isinstance(value, str):
+        return None
+    try:
+        result = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    return result if result.tzinfo else None
+
+
+def _delivery_estimate(fulfillment: dict[str, Any], steps_field: str) -> datetime | None:
+    steps = _nullable_records(fulfillment, steps_field)
+    if not steps or steps[-1].get("__typename") != "ShippingStep":
+        return None
+    estimate = steps[-1].get("estimate")
+    if not isinstance(estimate, dict):
+        return None
+    return _delivery_timestamp(estimate.get("latestFulfillmentAt")) or _delivery_timestamp(estimate.get("earliestFulfillmentAt"))
+
+
+def _execution_delivery(owner: dict[str, Any]) -> datetime | None:
+    dates = (
+        _delivery_estimate(execution, "logisticsExecutionSteps") for execution in _nullable_records(owner, "fulfillmentExecution")
+    )
+    return max((date for date in dates if date), default=None)
+
+
+def _order_delivery(logistics: dict[str, Any]) -> datetime | None:
+    plans = logistics.get("fulfillmentPlan")
+    planned = (
+        _delivery_estimate(plans[0], "logisticsPlanSteps")
+        if isinstance(plans, list) and len(plans) == 1 and isinstance(plans[0], dict)
+        else None
+    )
+    return _execution_delivery(logistics) or planned
+
+
 def _charges(totals: dict[str, Any]) -> BuyerCharges:
     return BuyerCharges(
         _amount(totals.get("shippingTotal")),
@@ -435,12 +544,13 @@ def _parse_order(order: dict[str, Any]) -> BuyerOrder:
         raise EbayBuyerResponseError("eBay returned a purchase without order lines")
     totals = _object(order.get("totals"))
     running_total = _optional_field(totals, "buyerRunningTotal")
+    logistics = _object(order.get("logistics"))
     return BuyerOrder(
         number,
         _nullable_text(order, "confirmedAt"),
         tuple(_parse_line(line, number) for line in lines),
         _amount(totals.get("orderTotal")),
-        tuple(_packages(_object(order.get("logistics")))),
+        tuple(_packages(logistics)),
         _text(order.get("updatedAt")),
         _state(order.get("orderState")),
         _charges(totals),
@@ -448,6 +558,7 @@ def _parse_order(order: dict[str, Any]) -> BuyerOrder:
         _adjustments(order, "paymentAdjustments"),
         _adjustments(order, "cancellations"),
         _refunds(order),
+        _order_delivery(logistics),
     )
 
 
@@ -483,4 +594,5 @@ def _parse_line(line: dict[str, Any], order_number: str) -> BuyerOrderLine:
         _charges(totals),
         _adjustments(line, "cancellations"),
         _refunds(line),
+        _execution_delivery(line),
     )

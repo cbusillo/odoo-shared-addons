@@ -143,12 +143,15 @@ class EbayOAuthClient:
         return self._credentials.environment
 
     def _request_json(self, request: urllib.request.Request, path: str, *, exact_amounts: bool = False) -> dict[str, Any]:
+        return _json_or_raise(self._request(request), path, exact_amounts=exact_amounts)
+
+    def _request(self, request: urllib.request.Request) -> HttpAnswer:
         if not _connection_permitted(self._credentials):
             raise EbayConnectionError("No eBay connection this instance may use is configured")
         destination = urllib.parse.urlsplit(request.full_url)
         if f"{destination.scheme}://{destination.netloc}" not in (self._hosts.api, self._hosts.finances, self._hosts.graphql):
             raise EbayConnectionError("The request is outside the configured eBay environment")
-        return _json_or_raise(self._send(request), path, exact_amounts=exact_amounts)
+        return self._send(request)
 
     def _current_access_token(self) -> str:
         if self._access_token and time.monotonic() < self._access_token_expires_at:

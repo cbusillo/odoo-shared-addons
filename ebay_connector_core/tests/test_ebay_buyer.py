@@ -7,7 +7,7 @@ from typing import Any
 from unittest.mock import patch
 
 from odoo.addons.ebay_connector_core.services.ebay_buyer import BUYER_SCOPES, EbayBuyerClient, EbayBuyerResponseError
-from odoo.addons.ebay_connector_core.services.ebay_client import PRODUCTION, EbayConnectionError, EbayCredentials
+from odoo.addons.ebay_connector_core.services.ebay_client import PRODUCTION, EbayConnectionError, EbayCredentials, HttpAnswer
 from odoo.addons.ebay_connector_core.tests.fixtures.fake_ebay import FakeSend, answer, sent_form
 from odoo.tests import TransactionCase
 
@@ -33,11 +33,11 @@ class TestEbayBuyer(TransactionCase):
         self.enterContext(patch.dict(os.environ, {"PLATFORM_INSTANCE": "prod"}))
 
     @staticmethod
-    def _client(*responses: dict[str, Any]) -> tuple[EbayBuyerClient, FakeSend]:
+    def _client(*responses: dict[str, Any] | HttpAnswer) -> tuple[EbayBuyerClient, FakeSend]:
         send = FakeSend(
             [
                 answer(200, {"access_token": "buyer-access-fixture", "expires_in": 7200}),
-                *(answer(200, response) for response in responses),
+                *(response if isinstance(response, HttpAnswer) else answer(200, response) for response in responses),
             ]
         )
         client = EbayBuyerClient(EbayCredentials(PRODUCTION, "buyer-app-fixture", "buyer-secret-fixture", "buyer-refresh"), send)
@@ -51,7 +51,12 @@ class TestEbayBuyer(TransactionCase):
         later_order["orderLineItems"][0]["fulfillmentExecution"] = later_order["logistics"]["fulfillmentExecution"]
         later_order["logistics"]["fulfillmentExecution"] = None
         later["data"]["orders"]["buyerOrders"]["pagination"]["nextCursor"] = None
-        client, send = self._client(first, later)
+        title = HttpAnswer(
+            200,
+            b'<GetItemResponse xmlns="urn:ebay:apis:eBLBaseComponents">'
+            b"<Ack>Success</Ack><Item><Title>Chromebook hinge</Title></Item></GetItemResponse>",
+        )
+        client, send = self._client(first, later, title)
 
         orders = client.get_purchases(WINDOW_START, WINDOW_END, by_updated_date=True)
 
@@ -67,7 +72,10 @@ class TestEbayBuyer(TransactionCase):
         self.assertEqual(line.quantity, 1)
         self.assertEqual((line.subtotal.value, line.total.value, line.total.currency), (Decimal("18.50"), Decimal("21.75"), "USD"))
 
-        refresh, first_query, next_query = send.requests
+        refresh, first_query, next_query, listing = send.requests
+        self.assertEqual([order.lines[0].listing_title for order in orders], ["Chromebook hinge"] * 2)
+        self.assertEqual(listing.get_header("X-ebay-api-iaf-token"), "buyer-access-fixture")
+        self.assertIn(b"<ItemID>100000000001</ItemID>", listing.data)
         self.assertEqual(sent_form(refresh)["scope"], [" ".join(BUYER_SCOPES)])
         self.assertEqual(sent_form(refresh)["refresh_token"], ["buyer-refresh"])
         self.assertEqual(first_query.full_url, "https://graphqlapi.ebay.com/graphql")
@@ -95,7 +103,7 @@ class TestEbayBuyer(TransactionCase):
             }
         ]
         response["data"]["orders"]["buyerOrders"]["pagination"]["nextCursor"] = None
-        client, _send = self._client(response)
+        client, _send = self._client(response, HttpAnswer(503, b""))
         [order] = client.get_purchases(WINDOW_START, WINDOW_END)
         [line] = order.lines
         [refund] = line.refunds
@@ -108,7 +116,25 @@ class TestEbayBuyer(TransactionCase):
         self.assertEqual(order.payment_adjustments[0].state, "OrderAdjustmentCreated")
         self.assertEqual(line.item_rest_id, "v1|100000000001|0")
         self.assertEqual(line.seller_sku, "SAMPLE-PART-1")
+        self.assertIsNone(line.listing_title)
         self.assertEqual((refund.status, refund.net_amount.value), ("RefundCompleted", Decimal("4.75")))
+
+    def test_pre_shipment_estimate_uses_final_shipping_leg(self) -> None:
+        response = _first_page()
+        response["data"]["orders"]["buyerOrders"]["pagination"]["nextCursor"] = None
+        logistics = _first_order(response)["logistics"]
+        logistics["fulfillmentExecution"] = None
+        logistics["fulfillmentPlan"] = [
+            {
+                "logisticsPlanSteps": [
+                    {"__typename": "ShippingStep", "estimate": {"latestFulfillmentAt": "2026-12-28T17:00:00Z"}},
+                    {"__typename": "ShippingStep", "estimate": {"latestFulfillmentAt": "2026-12-30T17:00:00-05:00"}},
+                ],
+            }
+        ]
+        client, _send = self._client(response, HttpAnswer(404, b""))
+        [order] = client.get_purchases(WINDOW_START, WINDOW_END)
+        self.assertEqual(order.expected_delivery_at, datetime(2026, 12, 30, 22, tzinfo=UTC))
 
     def test_omitted_refunds_cannot_look_like_an_order_without_refunds(self) -> None:
         response = _first_page()
@@ -153,13 +179,15 @@ class TestEbayBuyer(TransactionCase):
         line = order["orderLineItems"][0] | {"orderReference": {"orderId": order["orderId"]}}
         client, send = self._client(
             {"data": {"ordersByIds": {"__typename": "OrdersByIdsSuccess", "orders": [order]}}},
+            HttpAnswer(200, b"not XML"),
             {"data": {"orderLineItemsByIds": {"__typename": "OrderLineItemsByIdsSuccess", "lineItems": [line]}}},
+            HttpAnswer(200, b'<GetItemResponse xmlns="urn:ebay:apis:eBLBaseComponents"><Ack>Failure</Ack></GetItemResponse>'),
         )
         orders = client.get_orders([order["orderId"]])
         lines = client.get_order_lines([line["orderLineItemId"]])
         self.assertEqual(tuple(lines), orders[0].lines)
         self.assertEqual(json.loads(send.requests[1].data)["variables"]["input"], {"orderIds": [order["orderId"]]})
-        self.assertEqual(json.loads(send.requests[2].data)["variables"]["input"], {"lineItemIds": [line["orderLineItemId"]]})
+        self.assertEqual(json.loads(send.requests[3].data)["variables"]["input"], {"lineItemIds": [line["orderLineItemId"]]})
 
     def test_by_id_partial_failure_cannot_be_used_as_success(self) -> None:
         order = _first_order(_first_page())

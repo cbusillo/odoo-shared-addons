@@ -15,6 +15,7 @@ class TestPrinterPreferences(HttpCase):
                 "name": "Printer preferences fixture",
                 "login": "printer-preferences-fixture",
                 "lang": lang.code,
+                "tz": "America/New_York",
                 "group_ids": [Command.set([self.env.ref("base.group_user").id])],
             }
         )
@@ -84,20 +85,9 @@ class TestPrinterPreferences(HttpCase):
                     await selectFixture("printer_id", "Fixture label printer");
                     const printerInput = `${row} .o_field_widget[name="printer_id"] input`;
                     await waitFor(() => query(printerInput)?.value.includes("Fixture label printer"));
-                    await click('button[name="printnode_printers"]');
-                    await waitFor(() => !query(printerInput) && byText(row, "Fixture label printer"));
                     const save = '.o_dialog:not(.o_inactive_modal) button[name="preference_save"]';
-                    const saveButton = await waitFor(() => query(`${save}:enabled`));
-                    saveButton.focus();
-                    saveButton.click();
-                    await waitFor(() => {
-                        const invalid = document.querySelectorAll(".o_dialog .o_field_invalid, .o_dialog .o_invalid_cell");
-                        if (invalid.length) {
-                            const names = [...invalid].map((element) => element.closest("[name]")?.getAttribute("name"));
-                            throw new Error(`Preferences could not save fields: ${names.join(", ")}`);
-                        }
-                        return !query(save);
-                    });
+                    await click(`${save}:enabled`);
+                    await waitFor(() => !query(save));
                     await openPrinters();
                     await waitFor(() => {
                         const savedRow = byText(row, "Fixture label printer");

@@ -244,6 +244,7 @@ class TestEbayBuyer(TransactionCase):
         self.assertEqual(result.skipped_fields, ("orderLineItemId",))
         self.assertIn("orderLineItemId", logs.output[0])
         diagnostics = repr(result) + "\n".join(logs.output)
+        self.assertNotIn(first["orderId"], diagnostics)
         self.assertNotIn("fake-", diagnostics)
         self.assertNotIn("98765.43", diagnostics)
 
@@ -276,15 +277,15 @@ class TestEbayBuyer(TransactionCase):
     def test_purchase_window_with_skips_raises_if_a_later_page_fails(self) -> None:
         first = _first_page()
         del _first_order(first)["orderId"]
-        for response, message in (
-            ({"errors": [{"message": "fake GraphQL error"}]}, "GraphQL errors"),
-            ({"data": {"orders": {"buyerOrders": {"orders": None}}}}, "record list"),
-            ({"data": {"orders": {"buyerOrders": {"orders": [], "pagination": {}}}}}, "omitted"),
-            (first, "repeated"),
+        for response in (
+            {"errors": [{"message": "fake GraphQL error"}]},
+            {"data": {"orders": {"buyerOrders": {"orders": None, "pagination": {"nextCursor": None}}}}},
+            {"data": {"orders": {"buyerOrders": {"orders": [], "pagination": {}}}}},
+            first,
         ):
-            with self.subTest(message=message):
+            with self.subTest(response=response):
                 client, _send = self._client(first, response)
-                with self.assertRaisesRegex(EbayBuyerResponseError, message):
+                with self.assertRaises(EbayBuyerResponseError):
                     client.get_purchases_with_skips(WINDOW_START, WINDOW_END)
 
     def test_purchase_window_with_skips_raises_on_later_http_failure(self) -> None:

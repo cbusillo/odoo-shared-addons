@@ -29,8 +29,7 @@ import { HoneywellFirmware } from "./honeywell_firmware";
 const { DateTime } = luxon;
 
 const HONEYWELL = 0x0c2e;
-const FIRMWARE_RETRY_DELAY_MS = 5000;
-const PAIRED_SCANNER_CHECK_INTERVAL_MS = 300000;
+const FIRMWARE_RECHECK_MS = 300000;
 const SCANNER_STATION_KEY = "direct_scanner.station";
 const RECENT_SCAN_COUNT = 10;
 export const TEST_SCAN_WAIT_MS = 10000;
@@ -323,7 +322,7 @@ export class DirectScannerPlugin extends Plugin {
                         firmware.readings[kind] = reading;
                         firmware.nextCheck[kind] = kind === "base"
                             ? Infinity
-                            : Date.now() + PAIRED_SCANNER_CHECK_INTERVAL_MS;
+                            : Date.now() + FIRMWARE_RECHECK_MS;
                         this.refreshFirmwareReadings();
                         continue;
                     }
@@ -335,7 +334,7 @@ export class DirectScannerPlugin extends Plugin {
                 }
                 firmware.nextCheck[kind] = firmware.nextCheck[kind] === undefined
                     ? 0
-                    : Date.now() + FIRMWARE_RETRY_DELAY_MS;
+                    : Date.now() + FIRMWARE_RECHECK_MS;
             }
         } finally {
             firmware.checking = false;

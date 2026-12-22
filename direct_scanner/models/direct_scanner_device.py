@@ -117,7 +117,14 @@ class DirectScannerDevice(models.Model):
             ]
         )
         preferred = (company_models & matching_models) | matching_models
-        return preferred.filtered("usb_product_id")[:1] or preferred[:1]
+        exact = preferred.filtered("usb_product_id")[:1]
+        if exact:
+            return exact
+        if product_id == HONEYWELL_BASE_PRODUCT:
+            voyager = self.env.ref("direct_scanner.honeywell_voyager_1472g", raise_if_not_found=False)
+            if voyager in preferred:
+                return voyager
+        return preferred[:1]
 
     def _update_firmware_activity(self, status: str) -> None:
         self.ensure_one()

@@ -252,3 +252,6 @@ closes the activity.
 Set the minimum base and scanner firmware in **Scanner Models**. An empty
 minimum and a version in a different format produce no warning. Use Windows
 EZConfig for firmware updates.
+The station code identifies a browser profile and appears in the scanner panel.
+When a device moves between companies, a user with access to both companies can
+update its record by connecting it in the receiving company.

@@ -1,3 +1,4 @@
+import { defineMailModels } from "@mail/../tests/mail_test_helpers";
 import { animationFrame, beforeEach, expect, queryAllTexts, test } from "@odoo/hoot";
 import { Component, useProps, xml } from "@odoo/owl";
 import { addOneToLines } from "@direct_scanner/scan_lines";
@@ -88,6 +89,8 @@ class Order extends models.Model {
         list: `<list js_class="test_scanned_orders"><field name="note"/></list>`,
     };
 }
+defineMailModels();
+
 defineModels([Part, Unit, Line, Order]);
 
 /** Another product's many2one input, with its own way of taking a value. */

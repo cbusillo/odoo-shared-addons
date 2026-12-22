@@ -1,3 +1,4 @@
+import { defineMailModels } from "@mail/../tests/mail_test_helpers";
 import { Component, signal, xml } from "@odoo/owl";
 import {
     advanceTime,
@@ -40,6 +41,8 @@ const GUIDE = {
     direct: [step("HID POS mode"), step("Presentation Mode")],
     keyboard: [step("Keyboard mode")],
 };
+
+defineMailModels();
 
 beforeEach(() => {
     localStorage.removeItem("direct_scanner.model_id");
@@ -1228,7 +1231,7 @@ test("with one scanner connected, the codes offer a second one its own model and
     expect(".o_dialog button:contains(Connect scanner)").toHaveCount(1);
 });
 
-function sendFirmware(scanner, name, serial, version, betweenReports = () => {}) {
+async function sendFirmware(scanner, name, serial, version, betweenReports = () => {}) {
     const application = version ? `Software Part Number: ${version}\r\n` : "";
     const reply =
         `REVINFProduct Name: ${name}\r\nBoot Revision: BOOT\r\n` +
@@ -1240,7 +1243,7 @@ function sendFirmware(scanner, name, serial, version, betweenReports = () => {})
             codeId: 0x36,
         }));
         if (offset === 0) {
-            betweenReports();
+            await betweenReports();
         }
     }
 }
@@ -1256,23 +1259,27 @@ test("firmware reports and a split barcode can be interleaved", async () => {
     });
     await openOdoo({ scanner });
     scanner.send(honeywellReport("FAST", { continued: true }));
-    sendFirmware(scanner, "14XX Charge & Communication Base", "BASE-001", "GK000470BAA", () => {
-        scanner.scan("SCAN");
-    });
+    await sendFirmware(
+        scanner, "14XX Charge & Communication Base", "BASE-001", "GK000470BAA", async () => {
+            scanner.scan("SCAN");
+            await animationFrame();
+            expect.verifySteps(["FASTSCAN"]);
+        }
+    );
     await animationFrame();
     expect(FIRMWARE_WARNING).toHaveCount(1);
     await contains(BUTTON).click();
     expect(PANEL).toHaveText(/Scanner not checked yet/);
     await advanceTime(1600);
+    await contains(PANEL + " .o_direct_scanner_test").click();
     scanner.scan("WAKE");
-    sendFirmware(scanner, "Voyager XP 1472g Wireless Area-Imaging Scanner", "SCAN-001", "unrecognized");
+    await sendFirmware(scanner, "Voyager XP 1472g Wireless Area-Imaging Scanner", "SCAN-001", "unrecognized");
+    expect(PANEL + " .o_direct_scanner_test_result").toHaveText(/WAKE arrived straight to Odoo/);
     await animationFrame();
     expect(PANEL).toHaveText(/SCAN-001.*unrecognized/);
     expect(FIRMWARE_WARNING).toHaveCount(1);
     expect.verifySteps([
-        "FASTSCAN",
         ["base", "BASE-001", "GK000470BAA"],
-        "WAKE",
         ["scanner", "SCAN-001", "unrecognized"],
     ]);
 });
@@ -1292,7 +1299,7 @@ test("a disconnect discards a partial response and a current base has no warning
     scanner.send(honeywellReport("Serial Number: DROPPED\r\n\x06.", { symbology: "]Z0" }));
     hid.notify("connect", scanner);
     await animationFrame();
-    sendFirmware(scanner, "14XX Base", "CURRENT", "GK999999BAA");
+    await sendFirmware(scanner, "14XX Base", "CURRENT", "GK999999BAA");
     await animationFrame();
     expect(FIRMWARE_WARNING).toHaveCount(0);
     expect.verifySteps(["CURRENT"]);

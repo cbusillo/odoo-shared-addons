@@ -10,7 +10,13 @@ from urllib.request import Request
 
 from odoo.addons.ebay_connector_core.services import ebay_buyer
 from odoo.addons.ebay_connector_core.services.ebay_buyer import BUYER_SCOPES, EbayBuyerClient, EbayBuyerResponseError
-from odoo.addons.ebay_connector_core.services.ebay_client import PRODUCTION, EbayConnectionError, EbayCredentials, HttpAnswer
+from odoo.addons.ebay_connector_core.services.ebay_client import (
+    PRODUCTION,
+    EbayApiError,
+    EbayConnectionError,
+    EbayCredentials,
+    HttpAnswer,
+)
 from odoo.addons.ebay_connector_core.tests.fixtures.fake_ebay import FakeSend, answer, sent_form
 from odoo.tests import TransactionCase
 
@@ -258,14 +264,14 @@ class TestEbayBuyer(TransactionCase):
         response = _first_page()
         bad = _first_order(response)
         del bad["orderId"]
-        _buyer_page(response).update(orders=[bad, deepcopy(bad)], pagination={"nextCursor": None})
+        _buyer_page(response).update(orders=[bad, None, deepcopy(bad)], pagination={"nextCursor": None})
         client, _send = self._client(response)
 
         with self.assertLogs(ebay_buyer.__name__, "WARNING"):
             result = client.get_purchases_with_skips(WINDOW_START, WINDOW_END)
 
         self.assertEqual(result.orders, [])
-        self.assertEqual(result.skipped_fields, ("orderId", "orderId"))
+        self.assertEqual(result.skipped_fields, ("orderId", "order", "orderId"))
 
     def test_purchase_window_with_skips_raises_if_a_later_page_fails(self) -> None:
         first = _first_page()
@@ -280,6 +286,11 @@ class TestEbayBuyer(TransactionCase):
                 client, _send = self._client(first, response)
                 with self.assertRaisesRegex(EbayBuyerResponseError, message):
                     client.get_purchases_with_skips(WINDOW_START, WINDOW_END)
+
+    def test_purchase_window_with_skips_raises_on_later_http_failure(self) -> None:
+        client, _send = self._client(_first_page(), HttpAnswer(503, b""))
+        with self.assertRaises(EbayApiError):
+            client.get_purchases_with_skips(WINDOW_START, WINDOW_END)
 
     def test_purchase_window_with_skips_propagates_programming_errors(self) -> None:
         client, _send = self._client(_first_page())

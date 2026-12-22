@@ -278,7 +278,8 @@ class EbayBuyerClient(EbayOAuthClient):
         while True:
             data = self._query(BUYER_ORDERS_QUERY, page_input)
             page = _object(_object(data.get("orders")).get("buyerOrders"))
-            for order in _records(page.get("orders")):
+            records = _record_list(page.get("orders")) if skip_malformed else _records(page.get("orders"))
+            for order in records:
                 try:
                     parsed = _parse_order(order)
                 except EbayBuyerResponseError as error:
@@ -456,10 +457,14 @@ def _object(value: object, *, field_name: str = "order") -> dict[str, Any]:
     return value
 
 
-def _records(value: object, *, field_name: str = "order") -> list[dict[str, Any]]:
+def _record_list(value: object, *, field_name: str = "order") -> list[Any]:
     if not isinstance(value, list):
         raise EbayBuyerResponseError("eBay returned an incomplete buyer record list", field_name=field_name)
-    return [_object(record, field_name=field_name) for record in value]
+    return value
+
+
+def _records(value: object, *, field_name: str = "order") -> list[dict[str, Any]]:
+    return [_object(record, field_name=field_name) for record in _record_list(value, field_name=field_name)]
 
 
 def _text(value: object, *, field_name: str = "order") -> str:
@@ -596,7 +601,8 @@ def _refunds(owner: dict[str, Any]) -> tuple[BuyerRefund, ...]:
     return tuple(refunds)
 
 
-def _parse_order(order: dict[str, Any]) -> BuyerOrder:
+def _parse_order(value: object) -> BuyerOrder:
+    order = _object(value)
     number = _text(order.get("orderId"), field_name="orderId")
     lines = _records(order.get("orderLineItems"), field_name="orderLineItems")
     if not lines:

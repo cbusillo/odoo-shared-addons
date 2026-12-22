@@ -33,14 +33,16 @@ On a connected client:
   A malformed order raises an error for the whole window.
 - `get_purchases_with_skips(start, end, by_updated_date=False)` returns
   `orders` and `skipped_fields`. Each entry in `skipped_fields` names the
-  first field that prevented parsing one order. Use its length for the skip
+  first field that prevented parsing one order, or `order` for a non-object
+  entry. Use its length for the skip
   count. Skips are logged by count and field name. Page, pagination, GraphQL,
   and connection failures still raise.
   Scheduled callers can save the valid orders idempotently. If there are
   skips, report the issue and keep the checkpoint so the same range is
   retried. Move it only after resolving the skips and saving the orders.
-  The skip record omits order numbers because retrying the range also
-  recovers orders whose ID field is missing.
+  The skip record omits order numbers so the retry procedure works even when
+  the ID is missing. If a skip persists, use narrower date ranges within the
+  same checkpoint window to isolate it before investigating the field.
 - `get_orders(order_ids)` and `get_order_lines(line_ids)` fetch specific records.
   These lookups require every named record. An unavailable ID or malformed
   record raises an error.

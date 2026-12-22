@@ -1,0 +1,45 @@
+<odoo>
+    <record id="view_staff_guides_list" model="ir.ui.view">
+        <field name="name">document.page.list.staff.guides</field>
+        <field name="model">document.page</field>
+        <field name="inherit_id" ref="document_page.view_wiki_tree"/>
+        <field name="mode">primary</field>
+        <field name="arch" type="xml">
+            <list position="attributes">
+                <attribute name="create">0</attribute>
+            </list>
+        </field>
+    </record>
+
+    <record id="action_staff_guides" model="ir.actions.act_window">
+        <field name="name">Staff Training</field>
+        <field name="res_model">document.page</field>
+        <field name="view_mode">list,form</field>
+        <field name="view_id" ref="view_staff_guides_list"/>
+        <field name="domain">[('staff_guides_root_id', '!=', False), ('type', '=', 'content'), ('history_head', '!=', False)]</field>
+    </record>
+    <menuitem id="menu_staff_guides" name="Staff Training" parent="document_knowledge.menu_document_root"
+              action="action_staff_guides" sequence="1" groups="document_knowledge.group_document_user"/>
+
+    <record id="view_staff_guide_revision_fields" model="ir.ui.view">
+        <field name="name">document.page.form.staff.guides</field>
+        <field name="model">document.page</field>
+        <field name="inherit_id" ref="document_page_approval.wiki_form_inherit"/>
+        <field name="arch" type="xml">
+            <field name="is_approval_required" position="after">
+                <field name="staff_guides_root_id" invisible="1"/>
+            </field>
+            <xpath expr="//div[@invisible='not is_approval_required']" position="attributes">
+                <attribute name="invisible">not is_approval_required or (staff_guides_root_id and has_changes_pending_approval)</attribute>
+            </xpath>
+            <field name="draft_name" position="attributes">
+                <attribute name="invisible">staff_guides_root_id</attribute>
+                <attribute name="required">not staff_guides_root_id</attribute>
+            </field>
+            <field name="draft_summary" position="attributes">
+                <attribute name="invisible">staff_guides_root_id</attribute>
+                <attribute name="required">not staff_guides_root_id</attribute>
+            </field>
+        </field>
+    </record>
+</odoo>

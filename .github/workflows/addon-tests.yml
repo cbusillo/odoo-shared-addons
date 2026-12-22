@@ -55,6 +55,14 @@ jobs:
           docker run --rm --network "$MENU_TEST_NETWORK" \
             --mount "type=bind,source=$GITHUB_WORKSPACE/source,target=/opt/project/addons,readonly" \
             --entrypoint bash "$ODOO_TEST_IMAGE" /opt/project/addons/.github/scripts/check-smart-search-menu.sh
+      - name: Check adoption on existing Knowledge pages
+        env:
+          ODOO_TEST_IMAGE: ${{ steps.inputs.outputs.image }}
+          GUIDES_TEST_NETWORK: ${{ job.services.database.network }}
+        run: |
+          docker run --rm --network "$GUIDES_TEST_NETWORK" \
+            --mount "type=bind,source=$GITHUB_WORKSPACE/source,target=/opt/project/addons,readonly" \
+            --entrypoint bash "$ODOO_TEST_IMAGE" /opt/project/addons/.github/scripts/check-staff-guides-upgrade.sh
       - name: Upload addon test evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

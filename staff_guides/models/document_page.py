@@ -52,7 +52,7 @@ class DocumentPage(models.Model):
     def _create_history(self, vals: "odoo.values.document_page_history") -> "odoo.model.document_page_history":
         self.ensure_one()
         if self.staff_guides_root_id and self.history_head:
-            vals = vals | {"name": False, "summary": False}
+            vals = {**vals, "name": False, "summary": False}
         return super()._create_history(vals)
 
     def _check_staff_guides_root_input(self, values: list["odoo.values.document_page"]) -> None:

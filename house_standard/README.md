@@ -57,16 +57,19 @@ existing authorized server access. Agents never post as the House Assistant on
 production. Follow the [guarded posting recipe for Discuss and record chatter](https://github.com/cbusillo/odoo-shared-addons/issues/289#issuecomment-7321935637).
 Messages follow the database's normal mail settings.
 
-On a testing or preview lane, a staff member's first sign-in opens a direct
-chat from the House Assistant with one short opening message, so they can ask
-questions there without waiting for an agent to reach out first. The lane must
-agree in both `LAUNCHPLANE_RUNTIME_IDENTITY_JSON` and `PLATFORM_INSTANCE`:
-the stable `testing` instance on `testing`, or a preview on `preview`.
-Production, and any runtime that is not clearly testing or a preview, opens
-nothing. Only active internal users created by an OAuth sign-in
-get the chat; portal users, users an admin creates and anyone who already has
-a chat with the House Assistant get nothing new. The House Assistant stays
-archived, and a direct chat sends no email.
+On the stable testing lane, a staff member's first OAuth sign-in opens a
+direct chat with one welcome message. An agent watches those chats for
+questions. The runtime identity must identify the stable `testing` instance
+in `LAUNCHPLANE_RUNTIME_IDENTITY_JSON`, and `PLATFORM_INSTANCE` must be
+`testing`. Preview, production, and any other runtime open no welcome chat.
+Previews have no listener. Restore the preview welcome once Launchplane
+hears and answers preview chats, as tracked in
+[launchplane-next#605](https://github.com/cbusillo/launchplane-next/issues/605).
+
+Only active internal users created by OAuth sign-in get the chat. Portal
+users, users an admin creates, and people with an existing House Assistant chat
+get nothing new. The House Assistant stays archived, and direct chats send no
+email.
 
 ## Employee hierarchy
 

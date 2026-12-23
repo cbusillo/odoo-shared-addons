@@ -52,13 +52,7 @@
       "addonImage": "ghcr.io/cbusillo/odoo-docker@sha256:c31d92a4e976d591610a89ea3884e8a6c3326d79fc377a37f99983aa950cae74"
     },
     "inspection": {
-      "ide": "PyCharm",
-      "scopePreference": [
-        "changed_files",
-        "directory",
-        "whole_project"
-      ],
-      "profile": "../odoo-devkit/.idea/inspectionProfiles/Project_Default.xml",
+      "command": "inspect-python --changed",
       "prepare": "devkit_ref=$(sed -n 's|^[[:space:]]*- uses: cbusillo/odoo-devkit/\\.github/actions/addon-tests@\\([0-9a-f]\\{40\\}\\)[[:space:]]*$|\\1|p' .github/workflows/addon-tests.yml) && test -n \"$devkit_ref\" && uvx --python 3.13 --from \"git+https://github.com/cbusillo/odoo-devkit.git@$devkit_ref\" platform workspace prepare-ide"
     },
     "docsRequiredWhen": [

@@ -24,13 +24,18 @@ are in [`.github/github.json`](.github/github.json).
 - Keep tenant-specific addons in tenant repos. Promote code here only when it
   is genuinely reusable across clients.
 
-## IDE preparation
+## Local Python inspections
 
-Run the `qualityGate.inspection.prepare` command in
-[`.github/github.json`](.github/github.json) from a private checkout before
-opening it in PyCharm. It uses the addon-test workflow's Devkit revision and
-the same pinned Odoo image as CI. Docker Buildx exports the dependency source
-files without starting Odoo.
+Run `qualityGate.inspection.command` from [`.github/github.json`](.github/github.json)
+with [agent-catalog's `inspect-python`](https://github.com/cbusillo/agent-catalog/blob/main/docs/python-inspection.md)
+from this checkout. Record the result. Exit 0 means clean, 1 means findings,
+and 2 means UNKNOWN. Resolve the reported cause before counting an UNKNOWN
+run as inspection evidence.
+
+The inspector runs `qualityGate.inspection.prepare` in its private copy.
+For interactive PyCharm setup, run that prepare command in the exact checkout.
+Preparation uses the addon-test workflow's Devkit revision and pinned Odoo
+image. Docker Buildx exports the dependency source files without starting Odoo.
 
 ## Addon Inventory
 
@@ -273,11 +278,9 @@ selection.
 ## Shared style checks
 
 The lint/format commands in [`.github/github.json`](.github/github.json) use
-[Ruff and the inspection profile from devkit](https://github.com/cbusillo/odoo-devkit/blob/main/docs/tooling/style-checks.md).
+[the shared Ruff configuration](https://github.com/cbusillo/odoo-devkit/blob/main/docs/tooling/style-checks.md).
 `ruff.toml` inherits that configuration; the existing `ODOO_DEVKIT_REPO`
 override selects a task checkout. The pinned addon-test action owns CI execution.
-Use the native inspection helper's `--profile` option when the consumer checkout
-is outside the normal sibling layout.
 
 ## TLS lint
 

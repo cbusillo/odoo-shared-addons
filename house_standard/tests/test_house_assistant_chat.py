@@ -2,10 +2,9 @@ import json
 import os
 from unittest.mock import patch
 
-from odoo import Command
+from odoo import SUPERUSER_ID, Command, api
+from odoo.addons.house_standard.runtime_identity import PLATFORM_ENV, RUNTIME_ENV
 from odoo.tests import TransactionCase, tagged
-
-from ..runtime_identity import PLATFORM_ENV, RUNTIME_ENV
 
 TESTING = ({"environment_kind": "stable", "instance": "testing"}, "testing")
 PREVIEW = ({"environment_kind": "preview", "instance": "pr-342"}, "preview")
@@ -20,31 +19,39 @@ class TestHouseAssistantOpensChat(TransactionCase):
         cls.assistant = cls.env.ref("house_standard.user_house_assistant")
         cls.provider = cls.env.ref("auth_oauth.provider_openerp")
         cls.staff_template = cls.env["res.users"].create(
-            {
-                "name": "Staff sign-in template",
-                "login": "house-assistant-chat-template",
-                "active": False,
-                "group_ids": [Command.set(cls.env.ref("base.group_user").ids)],
-            }
+            [
+                {
+                    "name": "Staff sign-in template",
+                    "login": "house-assistant-chat-template",
+                    "active": False,
+                    "group_ids": [Command.set(cls.env.ref("base.group_user").ids)],
+                }
+            ]
         )
-        cls.env["ir.config_parameter"].sudo().set_str("base.template_portal_user_id", str(cls.staff_template.id))
 
-    def _on_lane(self, lane: tuple[object, str]) -> patch.dict:
+    @staticmethod
+    def _on_lane(lane: tuple[object, str]) -> patch.dict:
         identity, platform_instance = lane
         runtime = identity if isinstance(identity, str) else json.dumps(identity)
         return patch.dict(os.environ, {RUNTIME_ENV: runtime, PLATFORM_ENV: platform_instance})
 
     def _sign_in_first_time(self, login: str, **values: object) -> "odoo.model.res_users":
-        return self.env["res.users"]._create_user_from_template(
-            {
-                "name": login,
-                "login": login,
-                "oauth_provider_id": self.provider.id,
-                "oauth_uid": f"subject-{login}",
-                "active": True,
-                **values,
-            }
-        )
+        self.env.flush_all()
+        anonymous_env = api.Environment(self.env.cr, None, {})
+        template = self.staff_template.with_env(anonymous_env).with_user(SUPERUSER_ID).with_context(no_reset_password=True)
+        with patch.object(self.env.cr.transaction, "default_env", anonymous_env), self.env.cr.savepoint():
+            user = template.copy(
+                {
+                    "name": login,
+                    "login": login,
+                    "oauth_provider_id": self.provider.id,
+                    "oauth_uid": f"subject-{login}",
+                    "active": True,
+                    **values,
+                }
+            )
+            template.env.flush_all()
+            return user
 
     def _assistant_chat(self, user: "odoo.model.res_users") -> "odoo.model.discuss_channel":
         return self.env["discuss.channel"].search(
@@ -60,7 +67,8 @@ class TestHouseAssistantOpensChat(TransactionCase):
             with self.subTest(lane=name), self._on_lane(lane):
                 mail_before = self.env["mail.mail"].sudo().search_count([])
                 login = f"house-chat-{name}@example.test"
-                user = self._sign_in_first_time(login, email=login, notification_type="email")
+                with self.assertNoLogs("odoo.addons.house_standard", level="ERROR"):
+                    user = self._sign_in_first_time(login, email=login, notification_type="email")
 
                 chat = self._assistant_chat(user)
                 self.assertEqual(len(chat), 1)

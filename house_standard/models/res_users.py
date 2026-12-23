@@ -2,7 +2,7 @@ import logging
 
 from odoo import api, fields, models
 
-from ..runtime_identity import is_testing_or_preview_lane
+from ..runtime_identity import is_testing_lane
 
 _logger = logging.getLogger(__name__)
 
@@ -32,7 +32,7 @@ class ResUsers(models.Model):
     @api.model_create_multi
     def create(self, vals_list: list["odoo.values.res_users"]) -> "odoo.model.res_users":
         users = super().create(vals_list)
-        if is_testing_or_preview_lane():
+        if is_testing_lane():
             users._signed_in_staff()._open_house_assistant_chats()
         return users
 

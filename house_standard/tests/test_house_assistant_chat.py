@@ -62,22 +62,21 @@ class TestHouseAssistantOpensChat(TransactionCase):
             ]
         )
 
-    def test_first_sign_in_on_testing_or_preview_opens_one_assistant_chat_without_email(self) -> None:
-        for name, lane in (("testing", TESTING), ("preview", PREVIEW)):
-            with self.subTest(lane=name), self._on_lane(lane):
-                mail_before = self.env["mail.mail"].sudo().search_count([])
-                login = f"house-chat-{name}@example.test"
-                with self.assertNoLogs("odoo.addons.house_standard", level="ERROR"):
-                    user = self._sign_in_first_time(login, email=login, notification_type="email")
+    def test_first_sign_in_on_testing_opens_one_assistant_chat_without_email(self) -> None:
+        with self._on_lane(TESTING):
+            mail_before = self.env["mail.mail"].sudo().search_count([])
+            login = "house-chat-testing@example.test"
+            with self.assertNoLogs("odoo.addons.house_standard", level="ERROR"):
+                user = self._sign_in_first_time(login, email=login, notification_type="email")
 
-                chat = self._assistant_chat(user)
-                self.assertEqual(len(chat), 1)
-                self.assertEqual(chat.channel_member_ids.partner_id, self.assistant.partner_id | user.partner_id)
-                self.assertEqual(len(chat.message_ids), 1)
-                self.assertEqual(chat.message_ids.author_id, self.assistant.partner_id)
-                self.assertEqual(chat.message_ids.message_type, "comment")
-                self.assertFalse(chat.message_ids.notification_ids.filtered(lambda note: note.notification_type == "email"))
-                self.assertEqual(self.env["mail.mail"].sudo().search_count([]), mail_before)
+            chat = self._assistant_chat(user)
+            self.assertEqual(len(chat), 1)
+            self.assertEqual(chat.channel_member_ids.partner_id, self.assistant.partner_id | user.partner_id)
+            self.assertEqual(len(chat.message_ids), 1)
+            self.assertEqual(chat.message_ids.author_id, self.assistant.partner_id)
+            self.assertEqual(chat.message_ids.message_type, "comment")
+            self.assertFalse(chat.message_ids.notification_ids.filtered(lambda note: note.notification_type == "email"))
+            self.assertEqual(self.env["mail.mail"].sudo().search_count([]), mail_before)
 
     def test_assistant_stays_archived_without_access_after_opening_chats(self) -> None:
         with self._on_lane(TESTING):
@@ -86,12 +85,13 @@ class TestHouseAssistantOpensChat(TransactionCase):
         self.assertFalse(self.assistant.partner_id.active)
         self.assertFalse(self.assistant.group_ids)
 
-    def test_production_or_unrecognized_identity_opens_no_chat(self) -> None:
+    def test_first_sign_in_outside_testing_opens_no_chat(self) -> None:
         lanes = {
+            "preview": PREVIEW,
             "production": PRODUCTION,
             "production name": ({"environment_kind": "stable", "instance": "Production"}, "prod"),
             "preview named prod": ({"environment_kind": "preview", "instance": "prod"}, "preview"),
-            "preview named testing": ({"environment_kind": "preview", "instance": "testing"}, "preview"),
+            "preview kind with testing instance": ({"environment_kind": "preview", "instance": "testing"}, "testing"),
             "other stable lane": ({"environment_kind": "stable", "instance": "staging"}, "staging"),
             "testing identity on a production process": (TESTING[0], "prod"),
             "preview identity on a production process": (PREVIEW[0], "prod"),

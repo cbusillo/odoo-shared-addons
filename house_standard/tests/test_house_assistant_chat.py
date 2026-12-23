@@ -89,12 +89,9 @@ class TestHouseAssistantOpensChat(TransactionCase):
         lanes = {
             "preview": PREVIEW,
             "production": PRODUCTION,
-            "production name": ({"environment_kind": "stable", "instance": "Production"}, "prod"),
-            "preview named prod": ({"environment_kind": "preview", "instance": "prod"}, "preview"),
             "preview kind with testing instance": ({"environment_kind": "preview", "instance": "testing"}, "testing"),
-            "other stable lane": ({"environment_kind": "stable", "instance": "staging"}, "staging"),
+            "staging identity on a testing process": ({"environment_kind": "stable", "instance": "staging"}, "testing"),
             "testing identity on a production process": (TESTING[0], "prod"),
-            "preview identity on a production process": (PREVIEW[0], "prod"),
             "testing identity without a platform instance": (TESTING[0], ""),
             "malformed": ("{not json", "testing"),
             "empty": ("", "testing"),

@@ -5,7 +5,9 @@ Repair Timesheet. Link each mechanic's login to an employee in the repair's
 company.
 
 On a confirmed repair, tap **Start Work** and **Stop Work** in the header.
-Each mechanic has a separate timer. The Labor tab shows the mechanic,
+Each mechanic can run one timer at a time. Starting work on another repair
+stops the old timer at the same moment, including when that repair belongs
+to a different company. The Labor tab shows the mechanic,
 recorded time, and session status. Started At and Stopped At are available
 from the column picker.
 
@@ -16,3 +18,17 @@ Timesheets Approver role can correct or discard a session on the repair.
 Recorded work posts to the company's private Repair Labor project in Odoo
 Timesheets. Payroll attendance uses its own records. Labor cost is visible
 with Odoo HR access and stays blank if any posted entry has no cost.
+
+## Use from another addon
+
+Declare `repair_labor_timer` as a dependency. From a server-side workflow
+running as the mechanic, call `repair._start_repair_labor()` and
+`repair._stop_repair_labor()` on a single repair the mechanic can write.
+Start returns the mechanic's session on that repair, reusing it if it is
+already running. Stop returns the stopped session or an empty recordset if
+the mechanic has no timer running on that repair. The returned sessions
+use the caller's normal access rights.
+
+The Start Work button is limited to confirmed repairs. The server-side start
+also supports drafts and other active repairs. Finished and cancelled
+repairs cannot start a timer.

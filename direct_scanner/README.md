@@ -3,8 +3,7 @@
 Sends scans from a USB barcode scanner straight to Odoo through the browser's
 [WebHID](https://developer.mozilla.org/en-US/docs/Web/API/WebHID_API), instead
 of typing them. The scanner has to be in **HID POS** mode, which makers also
-call "USB HID Bar Code Scanner". Nothing is typed into a field, and a scan made
-while another app is in front does nothing.
+call "USB HID Bar Code Scanner". The scanner sends the label without typing it.
 
 It works in Chrome and Edge on a computer, including the installed Odoo app.
 Safari and Firefox on a computer show a short hint instead: use Chrome or Edge
@@ -32,6 +31,9 @@ Then, once on each computer and browser profile:
 The button changes to **Scanner connected**. Odoo reconnects by itself while
 the browser still allows that scanner. The browser may ask again after a swap,
 or after unplugging a scanner that reports no serial number.
+
+Use **Forget scanner** in the panel and confirm to remove this site's grant.
+To grant access again, choose **Connect scanner**.
 
 While a scanner is connected, Odoo picks its model from the scanner's USB vendor
 and product ID, and the panel shows the codes that make it type like a keyboard
@@ -67,12 +69,23 @@ add its own under **Scanner Models**.
 - **A model without HID POS** shows no setup codes. It types like a keyboard and
   works in any field.
 - **Setup codes** come from the maker's guide. Decode the guide's own barcode to
-  check each one, and keep one barcode per step. Every code is drawn as Code 128
-  with a leading FNC3, the mark that tells a scanner to program itself.
+  check each one, and keep one barcode per step. Codes use Code 128 with FNC3
+  before the value by default. The bundled Voyager reread barcode uses trailing
+  FNC3 to match Honeywell's guide.
 
 | Model | USB IDs | Straight to Odoo | Like a keyboard |
 | --- | --- | --- | --- |
-| Honeywell Voyager 1472g ([guide](https://www.posnet.com.pl/files/products_download/385/vg147x-ug1.pdf), pages 14, 15, 78 and 79) | Honeywell's vendor ID `0c2e`; Honeywell doesn't publish the product ID | USB HID Bar Code Scanner, then Presentation Mode | USB Keyboard (PC), then Manual Trigger - Normal |
+| Honeywell Voyager 1472g ([guide](https://www.posnet.com.pl/files/products_download/385/vg147x-ug1.pdf), pages 14, 15, 78 and 79) | Honeywell's vendor ID `0c2e`; Honeywell doesn't publish the product ID | USB HID Bar Code Scanner, then choose Presentation Mode or trigger only | USB Keyboard (PC), then Manual Trigger - Normal |
+
+For hands-free scanning on the Voyager 1472g, scan **Presentation Mode** and then
+**Slow down repeat reads (1 second)**. This programs Honeywell's Long Reread
+Delay (`DLYRRD1000`). In Presentation Mode the scanner waits at least one second
+before reading the same barcode again. Different barcodes can still be read
+in succession. Honeywell's factory default is Medium (750 ms).
+[Honeywell guide, printed page 84](https://inquirecontent2.ingrammicro.com/User-Manual/1064630308.pdf#page=100)
+
+If you want the trigger to control each scan instead, use **Presentation mode
+off (trigger only)**.
 
 ## What happens to a scan
 
@@ -91,19 +104,29 @@ the screen that was open when it arrived.
    someone chooses. If several records match, Odoo lists them and opens none by
    itself.
 
-The scanner panel lists the last 10 scans in this window, newest first, with
-what happened to each: used on the screen, looked up and opened, unknown, or
-refused and why. The list starts empty when the page reloads.
+A good scan is visible where it took effect, such as in a changed quantity
+or field. The scanner gives its own good-read beep. Odoo uses its standard
+warning when it can't use a scan. Honeywell devices that declare the command
+report are asked to play their programmed error buzz on the scanner. Other
+devices use the standard HID POS error beep when they support it.
+When an Odoo tab is in front, it decides how to handle the scan and other
+tabs for the same site stay silent. If no Odoo tab is focused, Odoo drops
+the scan and sends one bad beep. When you return, one warning gives the
+number of ignored scans and asks you to scan them again. Changing focus
+mid-read drops an incomplete scan.
 
-Each result also has a short sound and a colored edge around the screen: one
-high beep and green for a scan that was used or opened, two low beeps and red
-for one that was refused, unknown or failed. A question makes no sound. When
-the scanner declares the USB point-of-sale beep controls (Sound Good Read Beep
-and Sound Error Beep, as the Honeywell Voyager does), Odoo makes the scanner
-beep the same way. Scanners that don't declare them are sent nothing.
+This coordination uses Web Locks within one browser profile and Odoo site.
+Private windows, other browser profiles and other Odoo sites (including
+separate previews) handle feedback independently. Without Web Locks, each
+tab handles its own out-of-focus scans.
 
-Every accepted scan shows its code. A direct scan never reaches Odoo's own
-barcode listener, so a scanned command code can't save or discard a form.
+Expand **Last scans** below **Test scan** to see the last 10 results for this
+window, newest first. This diagnostic list starts empty on reload.
+
+When a scan offers records to open, the code and match text appear above a
+vertical list of choices. Cancel dismisses the offer.
+
+A direct scan never reaches Odoo's own barcode listener, so a scanned command code can't save or discard a form.
 
 ## Add a product's codes
 
@@ -145,11 +168,11 @@ takes one until a product's view or field asks for it.
 A form or list with one clear place for a code gets its own view. Wrap the view
 it extends with `withDirectScans` and a handler, register the result in the
 `views` registry, and set that name as the view's `js_class`. Return `false`
-when the handler can't use the code. Return a message to show it. Return
-`NOTHING_CHANGED` (from `@direct_scanner/direct_scanner_plugin`) when it took
-the code but changed nothing, for example because the record moved on; staff
-then see no "Scanned" message. Anything else, including nothing, means the scan
-was used.
+when the handler can't use the code. A success message goes in the **Last
+scans** diagnostic list. Return `NOTHING_CHANGED` (from
+`@direct_scanner/direct_scanner_plugin`) when the handler took the code but
+changed nothing. Odoo asks the worker to scan again unless the handler already
+explained what to do. Anything else, including nothing, means the scan was used.
 
 ```js
 import { withDirectScans } from "@direct_scanner/screen_scans";
@@ -218,3 +241,37 @@ without a sound, a beep or a line in the last scans.
 
 Keep the scanner's batch mode off. Stored scans would otherwise arrive later,
 on whatever screen is open by then.
+
+### Honeywell firmware
+
+Odoo asks Honeywell devices with the HID command channel for their firmware.
+The panel shows **Firmware not checked yet** until the device replies. A base
+reply identifies a separate handset to check. If it is asleep or out of range,
+the panel shows **Scanner not checked yet**. The next scan after the first miss
+can prompt another check.
+
+The panel shows each responding device's serial and application firmware.
+An exact USB model match supplies its own minimum firmware. A Voyager base
+without an exact match uses the Voyager 1472g model. Odoo displays the firmware
+of an unrecognized scanner without assigning it a minimum or a device record.
+
+An outdated device turns the scanner button red while scanning stays available.
+In **Settings → Barcode Scanners → Scanner Devices**, administrators can see the
+last browser station and user, and the activity with the EZConfig steps. The
+panel shows the installed version and the model minimum for each outdated device.
+In developer mode, open **Settings → Technical → Activities → Activity Types → Scanner
+firmware update** and set **Default User** or **Role**. The assignee needs access
+to the scanner device record. Odoo falls back to a company administrator,
+preferring one who has signed in. In Odoo's superuser mode, an administrator can
+reassign the activity to another person who can see the device record.
+
+Connecting the same device at another station updates its record. A later read
+at or above the model minimum
+closes the activity.
+
+Set the minimum base and scanner firmware in **Scanner Models**. An empty
+minimum and a version in a different format produce no warning. Use Windows
+EZConfig for firmware updates.
+The station code identifies a browser profile and appears in the scanner panel.
+When a device moves between companies, a user with access to both companies can
+update its record by connecting it in the receiving company.

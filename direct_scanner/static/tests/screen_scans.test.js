@@ -1,3 +1,4 @@
+import { defineMailModels } from "@mail/../tests/mail_test_helpers";
 import { animationFrame, beforeEach, expect, queryAllTexts, test } from "@odoo/hoot";
 import { Component, useProps, xml } from "@odoo/owl";
 import { addOneToLines } from "@direct_scanner/scan_lines";
@@ -88,6 +89,8 @@ class Order extends models.Model {
         list: `<list js_class="test_scanned_orders"><field name="note"/></list>`,
     };
 }
+defineMailModels();
+
 defineModels([Part, Unit, Line, Order]);
 
 /** Another product's many2one input, with its own way of taking a value. */
@@ -178,7 +181,7 @@ test("a part on the order gets 1 more, and typing in another field carries on", 
     await contains("[name=note] input").edit("half", { confirm: false });
     await scan("KEYBOARD");
     expect(lines()).toEqual(["Keyboard Piece 6.00"]);
-    expect(".o_notification:contains(Keyboard: 6)").toHaveCount(1);
+    expect(".o_notification").toHaveCount(0);
     expect("[name=note] input").toHaveValue("half");
     expect("[name=note] input").toBeFocused();
     expect.verifySteps([]);
@@ -225,7 +228,7 @@ test("an empty part field with the cursor takes the part instead of the lines", 
     await contains("[name=part_id] input").click();
     await scan("KEYBOARD");
     expect("[name=part_id] input").toHaveValue("Keyboard");
-    expect(".o_notification:contains(Scanned KEYBOARD)").toHaveCount(1);
+    expect(".o_notification").toHaveCount(0);
     expect(lines()).toEqual(["Keyboard Piece 5.00"]);
     await scan("KEYBOARD");
     expect("[name=part_id] input").toHaveValue("Keyboard");
@@ -360,9 +363,14 @@ test("a form and a part field that don't take scans leave the code to the lookup
 test.tags("desktop");
 test("a list made to take scans gets them, and leaves other codes to the lookup", async () => {
     onRpc("has_group", () => true);
+    onRpc("direct.scanner", "setup_guides", () => []);
     const scan = await openOrder(undefined, { view: [false, "list"] });
     await scan("KEYBOARD");
-    expect(".o_notification:contains(KEYBOARD in 4 orders of order)").toHaveCount(1);
+    expect(".o_notification").toHaveCount(0);
+    await contains(".o_menu_systray .o_direct_scanner").click();
+    await contains(".o_direct_scanner_recent summary").click();
+    expect(".o_direct_scanner_recent").toHaveText(/KEYBOARD in 4 orders of order/);
+    await contains(".o_menu_systray .o_direct_scanner").click();
     await scan("1G07C02");
     expect.verifySteps(["find 1G07C02"]);
 });

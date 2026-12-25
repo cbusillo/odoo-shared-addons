@@ -1,0 +1,20 @@
+.o_environment_testing .o_main_navbar {
+    --EnvironmentNavBar-background: #a51d2d;
+}
+
+.o_environment_nonproduction .o_main_navbar {
+    --EnvironmentNavBar-background: #9a4100;
+}
+
+.o_environment_testing .o_main_navbar,
+.o_environment_nonproduction .o_main_navbar {
+    --NavBar-brand-color: #fff;
+    --NavBar-entry-color: #fff;
+    --NavBar-entry-color--hover: #fff;
+    --NavBar-entry-color--active: #fff;
+    --NavBar-entry-backgroundColor: var(--EnvironmentNavBar-background);
+    --NavBar-entry-backgroundColor--hover: rgba(0, 0, 0, 0.15);
+    --NavBar-entry-backgroundColor--focus: var(--NavBar-entry-backgroundColor--hover);
+    --NavBar-entry-backgroundColor--active: rgba(0, 0, 0, 0.25);
+    background: var(--EnvironmentNavBar-background);
+}

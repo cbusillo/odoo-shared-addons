@@ -63,21 +63,35 @@ export class FakeScanner extends EventTarget {
     // A scanner that replies answers every report Odoo sends it, like the
     // Honeywell base that looped on its own beep replies. The cap keeps a
     // looping build from hanging the test.
-    constructor({ canBeep = false, replies = false } = {}) {
+    constructor({ canBeep = false, canRazz = false, replies = false } = {}) {
         super();
         this.replies = replies;
         if (canBeep) {
             this.collections[0].outputReports = [HONEYWELL_TRIGGER_REPORT];
         }
+        if (canRazz) {
+            this.collections[0].outputReports = [
+                ...(this.collections[0].outputReports || []),
+                { reportId: 0xfd, items: [field([], 8, 63)] },
+            ];
+        }
     }
 
     async sendReport(reportId, data) {
         this.sent.push([reportId, [...data]]);
-        this.reply(`${reportId}:${[...data]}`);
+        const command =
+            reportId === 0xfd
+                ? new TextDecoder().decode(data.subarray(4, data[0] + 1))
+                : `${reportId}:${[...data]}`;
+        this.reply(command);
     }
 
     async open() {
         this.opened = true;
+    }
+
+    async forget() {
+        this.opened = false;
     }
 
     async sendFeatureReport(reportId, data) {
@@ -134,6 +148,15 @@ export function useFakeHid({ allowed = [], choices = [], enabled = true, hasWebH
     const hid = Object.assign(new FakeHid(), { allowed, choices });
     const focus = { inOdoo: true };
     patchWithCleanup(navigator, { hid: hasWebHid ? hid : undefined });
+    const request = navigator.locks.request.bind(navigator.locks);
+    patchWithCleanup(navigator.locks, {
+        request(name, ...args) {
+            if (name.startsWith("direct_scanner.")) {
+                return Promise.reject(new DOMException("Web Locks unavailable", "NotSupportedError"));
+            }
+            return request(name, ...args);
+        },
+    });
     patchWithCleanup(document, { hasFocus: () => focus.inOdoo });
     patchWithCleanup(session, { direct_scanner_enabled: enabled });
     return { hid, focus };

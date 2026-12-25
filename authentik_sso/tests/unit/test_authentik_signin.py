@@ -12,9 +12,11 @@ from odoo.tools import mute_logger
 from ...models import res_users as res_users_module
 from ...models.authentik_config import (
     AUTHENTIK_CALLBACK_MODE_PARAM,
+    AUTHENTIK_CALLBACK_MODES,
     AUTHENTIK_NONCE_SESSION_KEY,
     EXISTING_USER_MODE,
     PROVISION_MODE,
+    PROVISION_ONCE_MODE,
 )
 from ..common_imports import common
 from ..fixtures.base import UnitTestCase
@@ -63,11 +65,15 @@ class TestAuthentikSignin(UnitTestCase):
         # Uninvited signup stays closed; Authentik users must still be created.
         self.env["ir.config_parameter"].sudo().set_str("auth_signup.invitation_scope", "b2b")
 
-    def _signin(self, validation: dict[str, object], *, access_token: str = "token-1", token: str | None = None) -> str | None:
+    def _signin(
+        self, validation: dict[str, object], *, access_token: str = "token-1", token: str | None = None, signup_tz: str | None = None
+    ) -> str | None:
         params = {"access_token": access_token, "state": json.dumps({"t": token})}
         self.env.flush_all()
-        anonymous_env = api.Environment(self.env.cr, None, {})
-        anonymous_env = anonymous_env(context={"host_id": self.env.ref("base.default_website").id})
+        context: dict[str, int | str] = {"host_id": self.env.ref("base.default_website").id}
+        if signup_tz:
+            context["signup_tz"] = signup_tz
+        anonymous_env = api.Environment(self.env.cr, None, context)
         with patch.object(self.env.cr.transaction, "default_env", anonymous_env):
             login = anonymous_env["res.users"].with_user(SUPERUSER_ID)._auth_oauth_signin(self.provider.id, validation, params)
             anonymous_env.cr.flush()
@@ -80,17 +86,58 @@ class TestAuthentikSignin(UnitTestCase):
                 "login": "existing.staff@example.test",
                 "oauth_provider_id": self.provider.id,
                 "oauth_uid": "sub-existing",
+                "tz": "Asia/Tokyo",
             }
         )
 
         login = self._signin(
             {"sub": "sub-existing", "email": "existing.staff@example.test", "groups": ["Engineering"]},
             access_token="token-existing",
+            signup_tz="Europe/Rome",
         )
 
         self.assertEqual(login, user.login)
         self.assertEqual(user.sudo().oauth_access_token, "token-existing")
         self.assertIn(user, self.engineering_group.user_ids)
+        self.assertEqual(user.tz, "Asia/Tokyo")
+
+    def test_new_staff_timezone_prefers_browser_then_template_then_company(self) -> None:
+        template = self.env.ref("authentik_sso.authentik_template_user")
+        template.company_id.tz = "Pacific/Auckland"
+
+        for subject, browser_tz, template_tz in (
+            ("browser", "Asia/Tokyo", "Europe/Rome"),
+            ("template", None, "Europe/Rome"),
+            ("company", None, False),
+        ):
+            with self.subTest(source=subject):
+                template.tz = template_tz
+                login = self._signin({"sub": subject, "email": f"{subject}@example.test"}, signup_tz=browser_tz)
+                user = self.Users.search([("login", "=", login)])
+                self.assertEqual(user.tz, browser_tz or template_tz or template.company_id.tz)
+
+    def test_new_staff_uses_odoo_default_if_company_timezone_was_cleared(self) -> None:
+        template = self.env.ref("authentik_sso.authentik_template_user")
+        template.tz = False
+        template.company_id.tz = False
+
+        login = self._signin({"sub": "no-configured-tz", "email": "no-configured-tz@example.test"})
+        user = self.Users.search([("login", "=", login)])
+
+        self.assertTrue(user.tz)
+        self.assertFalse(template.company_id.tz)
+
+    def test_invited_staff_keeps_their_contacts_timezone_without_a_cookie(self) -> None:
+        address = "invited-staff@example.test"
+        partner = self.env["res.partner"].create({"name": "Invited Staff", "email": address, "tz": "Asia/Tokyo"})
+        self.env.ref("authentik_sso.authentik_template_user").tz = "Europe/Rome"
+        partner.signup_prepare()
+
+        login = self._signin({"sub": "invited-staff", "email": address}, token=partner._generate_signup_token())
+        user = self.Users.search([("login", "=", login)])
+
+        self.assertEqual(user.partner_id, partner)
+        self.assertEqual(user.tz, "Asia/Tokyo")
 
     def test_repeat_signin_keeps_the_first_session_without_keeping_the_old_oauth_credential(self) -> None:
         claims = {"sub": "second-device", "email": "second-device@example.test", "groups": ["Engineering"]}
@@ -146,6 +193,67 @@ class TestAuthentikSignin(UnitTestCase):
         self.assertFalse(user.share)
         self.assertTrue(user.has_group("base.group_user"))
         self.assertIn(user, self.engineering_group.user_ids)
+
+    def test_provision_once_grants_mapped_groups_only_at_account_creation(self) -> None:
+        self.env["authentik.sso.config"].apply_from_values(
+            {"callback_mode": PROVISION_ONCE_MODE, "base_url": "https://auth.example.test", "client_id": SITE_CLIENT_ID}
+        )
+        address = "provision-once@example.test"
+        claims: dict[str, object] = {"sub": "provision-once", "email": address, "groups": ["Engineering"]}
+        self.assertEqual(self._signin(claims, signup_tz="Asia/Tokyo"), address)
+        user = self.Users.search([("login", "=", address)])
+        self.assertEqual((user.oauth_provider_id, user.oauth_uid, user.tz), (self.provider, claims["sub"], "Asia/Tokyo"))
+        self.assertIn(self.engineering_group, user.group_ids)
+
+        local_group = self.env["res.groups"].create({"name": "Locally Assigned"})
+        self.AuthentikMapping.create({"authentik_group": "Local Choice", "odoo_groups": [Command.link(local_group.id)]})
+        user.write({"group_ids": [Command.unlink(self.engineering_group.id), Command.link(local_group.id)]})
+        groups = (user.group_ids, user.all_group_ids)
+        session = user._compute_session_token("first-browser")
+
+        self.assertEqual(self._signin(claims), address)
+        self.assertEqual((user.group_ids, user.all_group_ids), groups)
+        refreshed_credential = "returning-staff"
+        self.assertEqual(self._signin({**claims, "groups": []}, access_token=refreshed_credential), address)
+        self.assertEqual((user.group_ids, user.all_group_ids), groups)
+        self.assertEqual(user.sudo().oauth_access_token, refreshed_credential)
+        self.assertEqual(user._compute_session_token("first-browser"), session)
+
+    def test_provision_once_never_replaces_groups_after_exclusive_signup(self) -> None:
+        mapping = self._exclusive_mapping()
+        address = "exclusive-once@example.test"
+        claims: dict[str, object] = {"sub": "exclusive-once", "email": address, "groups": ["Restricted"]}
+
+        with patch.object(type(self.Users), "_authentik_callback_mode", PROVISION_ONCE_MODE):
+            self.assertEqual(self._signin(claims), address)
+            user = self.Users.search([("login", "=", address)])
+            self._assert_exclusive_backend(user, mapping)
+            user.write({"group_ids": [Command.link(self.engineering_group.id)]})
+            groups = (user.group_ids, user.all_group_ids)
+            for provider_groups in (["Restricted"], ["Engineering"], []):
+                with self.subTest(provider_groups=provider_groups):
+                    self.assertEqual(self._signin({**claims, "groups": provider_groups}), address)
+                    self.assertEqual((user.group_ids, user.all_group_ids), groups)
+
+    def test_provision_once_preserves_locally_set_portal_groups(self) -> None:
+        address = "portal-once@example.test"
+        claims: dict[str, object] = {"sub": "portal-once", "email": address, "groups": ["Clients"]}
+        with patch.object(type(self.Users), "_authentik_callback_mode", PROVISION_ONCE_MODE):
+            self.assertEqual(self._signin(claims), address)
+            portal = self.Users.search([("login", "=", address)])
+            self.assertEqual(portal.group_ids, self.portal_group)
+            portal.group_ids = self.env.ref("base.group_portal")
+            groups = portal.group_ids
+            self.assertEqual(self._signin(claims), address)
+            self.assertEqual(portal.group_ids, groups)
+
+    def test_provision_once_refuses_reset_tokens_for_existing_accounts(self) -> None:
+        user = self.Users.create({"name": "Local Staff", "login": "reset-once@example.test"})
+        user.partner_id.signup_prepare("reset")
+        claims: dict[str, object] = {"sub": "reset-once", "email": user.login, "groups": ["Engineering"]}
+        with patch.object(type(self.Users), "_authentik_callback_mode", PROVISION_ONCE_MODE):
+            self._assert_callback_refused(claims, user.partner_id._generate_signup_token())
+        self.assertEqual(user.partner_id.signup_type, "reset")
 
     def _exclusive_mapping(self) -> "odoo.model.authentik_sso_group_mapping":
         group = self.env["res.groups"].create({"name": "Restricted Backend"})
@@ -257,12 +365,15 @@ class TestAuthentikSignin(UnitTestCase):
         address = "client@example.test"
         claims = {"id": "client-subject", "preferred_username": address, "groups": ["CLIENTS", "Unmapped"]}
         staff_action = self.env["ir.actions.act_window"].create({"name": "Staff Home", "res_model": "res.partner"})
-        self.env.ref("authentik_sso.authentik_template_user").action_id = staff_action.id
+        staff_template = self.env.ref("authentik_sso.authentik_template_user")
+        staff_template.write({"action_id": staff_action.id, "tz": "Europe/Rome"})
+        staff_template.company_id.tz = "Pacific/Auckland"
 
         self.assertEqual(self._signin(claims), address)
         user = self.Users.search([("login", "=", address)])
         self.assertEqual((user.oauth_provider_id, user.oauth_uid), (self.provider, "client-subject"))
         self.assertEqual(user.action_id, self.env.ref("base.template_portal_user_id").action_id)
+        self.assertFalse(user.tz)
         self.assertEqual(user.group_ids, self.portal_group)
         self.assertTrue(user.has_group("base.group_portal"))
         self.assertFalse(user.has_group("base.group_user"))
@@ -302,7 +413,7 @@ class TestAuthentikSignin(UnitTestCase):
         self._signin(staff_claims)
 
         settings = self.env["ir.config_parameter"].sudo()
-        for mode in (PROVISION_MODE, EXISTING_USER_MODE):
+        for mode in AUTHENTIK_CALLBACK_MODES:
             settings.set_str(AUTHENTIK_CALLBACK_MODE_PARAM, mode)
             with self.subTest(mode=mode):
                 self._assert_callback_refused({**portal_claims, "groups": ["Engineering"]})
@@ -364,7 +475,7 @@ class TestAuthentikSignin(UnitTestCase):
         self.assertIsNone(login)
         self.assertFalse(self.Users.search([("login", "=", "unknown@example.test")]))
 
-    @mute_logger("odoo.addons.authentik_sso.models.res_users")
+    @mute_logger("odoo.addons.authentik_sso.models.res_users", "odoo.sql_db")
     def test_existing_local_user_is_not_linked_by_email(self) -> None:
         local_user = self.Users.create({"name": "Local Staff", "login": "local.staff@example.test"})
 
@@ -743,8 +854,12 @@ class TestAuthentikSignin(UnitTestCase):
             user.write({"oauth_provider_id": False, "oauth_uid": False})
 
     def test_invalid_stored_callback_mode_refuses_before_writes(self) -> None:
-        self.env["ir.config_parameter"].sudo().set_str("authentik_sso.callback_mode", "unknown")
+        self.env["ir.config_parameter"].sudo().set_str(AUTHENTIK_CALLBACK_MODE_PARAM, "unknown")
         self._assert_callback_refused({"sub": "new", "email": "new@example.test", "email_verified": True})
+
+    def test_invalid_declared_callback_mode_refuses_before_writes(self) -> None:
+        with patch.object(type(self.Users), "_authentik_callback_mode", "unknown"):
+            self._assert_callback_refused({"sub": "new", "email": "new@example.test", "email_verified": True})
 
     def test_validated_callback_links_only_after_provider_accepts(self) -> None:
         self._select_existing_users()

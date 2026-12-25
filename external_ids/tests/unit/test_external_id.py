@@ -1,3 +1,4 @@
+from odoo import fields
 from odoo.tools import mute_logger
 
 from ..common_imports import common
@@ -38,6 +39,22 @@ class TestExternalId(UnitTestCase):
         self.assertEqual(external_id.res_id, fixture_record.id)
         self.assertEqual(external_id.external_id, "123456789012345678")
         self.assertTrue(external_id.active)
+
+    def test_name_search_applies_odoo_domain(self) -> None:
+        record = self.FixtureRecord.create({"name": "Search target"})
+        external_id = ExternalIdFactory.create(
+            self.env,
+            res_model=record._name,
+            res_id=record.id,
+            system_id=self.sample_system.id,
+            external_id="123456789012345678",
+        )
+        domain = fields.Domain("id", "=", external_id.id)
+        self.assertEqual(
+            self.ExternalId.name_search(name="sample:1234", domain=domain),
+            [(external_id.id, external_id.display_name)],
+        )
+        self.assertFalse(self.ExternalId.name_search(name="sample:1234", domain=~domain))
 
     def test_compute_reference(self) -> None:
         fixture_record = self.FixtureRecord.create({"name": "Test Record"})

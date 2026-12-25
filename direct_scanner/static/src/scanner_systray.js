@@ -12,6 +12,7 @@ import {
     xml,
 } from "@odoo/owl";
 import { isMobileOS } from "@web/core/browser/feature_detection";
+import { ConfirmationDialog } from "@web/core/confirmation_dialog/confirmation_dialog";
 import { Dialog } from "@web/core/dialog/dialog";
 import { DialogPlugin } from "@web/core/dialog/dialog_plugin";
 import { Dropdown } from "@web/core/dropdown/dropdown";
@@ -41,6 +42,13 @@ function recognizesExactly(guide, device) {
     return isMadeBy(guide, device) && guide.usb_product_id === device.productId;
 }
 
+// Bases of different models differ by what the browser reports: their name and USB ids.
+/** @param {{ productName: string, vendorId: number, productId: number }} device */
+function describeDevice({ productName, vendorId, productId }) {
+    const ids = [vendorId, productId].map((id) => id.toString(16).padStart(4, "0")).join(":");
+    return `${productName || _t("scanner")} (${ids})`;
+}
+
 function recognizesMaker(guide, device) {
     return isMadeBy(guide, device) && guide.usb_product_id === null;
 }
@@ -56,6 +64,8 @@ class ScannerPanel extends Component {
     setup() {
         this.scanner = usePlugin(DirectScannerPlugin);
         this.orm = usePlugin(ORM);
+        this.dialog = usePlugin(DialogPlugin);
+        this.notification = usePlugin(NotificationPlugin);
         this.hasWebHid = canUseDirectScanner();
         this.mode = this.props.mode || (this.isConnected ? "keyboard" : "direct");
         this.state = proxy({ guides: [], chosenId: null, test: null });
@@ -78,8 +88,23 @@ class ScannerPanel extends Component {
         if (!this.isConnected) {
             return _t("No scanner connected");
         }
-        const names = this.scanner.scanners().map((device) => device.productName);
-        return _t("Connected: %s", names.filter(Boolean).join(", ") || _t("scanner"));
+        return _t("Connected: %s", this.scanner.scanners().map(describeDevice).join(", "));
+    }
+
+    firmwareLabel(reading) {
+        if (!reading.serial) {
+            return reading.kind === "scanner" ? _t("Scanner not checked yet") : _t("Firmware not checked yet");
+        }
+        const kind = reading.kind === "base" ? _t("Base") : _t("Scanner");
+        const version = reading.version || _t("Unknown firmware");
+        const values = { device: kind, serial: reading.serial, version, minimum: reading.minimum };
+        if (reading.status === "outdated") {
+            return _t(
+                "%(device)s %(serial)s · %(version)s, needs %(minimum)s or newer · Update with EZConfig",
+                values
+            );
+        }
+        return _t("%(device)s %(serial)s · %(version)s", values);
     }
 
     get companyGuides() {
@@ -120,6 +145,33 @@ class ScannerPanel extends Component {
 
     remember(id) {
         localStorage.setItem(CHOSEN_MODEL_KEY, String(id));
+    }
+
+    async forgetScanner() {
+        const device = await this.scanner.scannerToForget();
+        if (!device) {
+            this.notification.add(_t("This site has no available scanner to forget."), {
+                type: "info",
+            });
+            return;
+        }
+        if (typeof device.forget !== "function") {
+            this.notification.add(
+                _t("Remove this scanner in the browser's site settings."),
+                { type: "info" }
+            );
+            return;
+        }
+        this.dialog.add(ConfirmationDialog, {
+            body: _t(
+                "Forget %s for this site? To use it here again, click Connect scanner.",
+                describeDevice(device)
+            ),
+            confirmLabel: _t("Forget scanner"),
+            confirm: () => this.scanner.forgetDevice(device),
+            cancel: () => {},
+            cancelLabel: _t("Cancel"),
+        });
     }
 
     async testScan() {
@@ -272,7 +324,24 @@ export class ScannerSystray extends Component {
         return this.scanner.scanners().length > 0;
     }
 
+    get needsFirmwareUpdate() {
+        return Boolean(this.outdatedFirmware.length);
+    }
+
+    get outdatedFirmware() {
+        return this.scanner.firmwareReadings().filter(({ status }) => status === "outdated");
+    }
+
     get label() {
+        if (this.needsFirmwareUpdate) {
+            if (this.outdatedFirmware.length === 1 && !this.ui.isSmall()) {
+                const [{ kind }] = this.outdatedFirmware;
+                return kind === "base"
+                    ? _t("Base firmware update needed")
+                    : _t("Scanner firmware update needed");
+            }
+            return _t("Firmware update needed");
+        }
         if (!canUseDirectScanner()) {
             return _t("Scanner");
         }

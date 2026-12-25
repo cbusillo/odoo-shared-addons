@@ -1,6 +1,6 @@
 {
     "name": "External IDs Management",
-    "version": "20.0.1.0.3",
+    "version": "20.0.1.0.4",
     "category": "Technical",
     "summary": "Generic substrate for external-system record identity and links.",
     "description": """

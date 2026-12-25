@@ -107,7 +107,9 @@ class PrintNodeRouting(models.AbstractModel):
 
     def _check_actor(self) -> None:
         if self.env.uid == SUPERUSER_ID or not self.env.user._is_internal() or self.env.context.get("cron_id"):
-            raise AccessError(self.env._("Printing needs the signed-in person. Open My printers in your own account."))
+            raise AccessError(
+                self.env._("Printing needs the signed-in person. Sign in to your own account and open My Preferences → Printers.")
+            )
         if request and request.params.get("method") in ("onchange", "onchange_batch"):
             raise UserError(self.env._("Save the record before printing. Nothing was submitted."))
 
@@ -135,7 +137,7 @@ class PrintNodeRouting(models.AbstractModel):
         if not preference:
             raise UserError(
                 self.env._(
-                    "No printer set for %(width)s × %(height)s mm. Open My printers to choose one.",
+                    "No printer set for %(width)s × %(height)s mm. Choose one in My Preferences → Printers.",
                     width=f"{width / 10:g}",
                     height=f"{height / 10:g}",
                 )
@@ -161,7 +163,8 @@ class PrintNodeRouting(models.AbstractModel):
         except (Rejected, Unconfirmed) as error:
             raise UserError(
                 self.env._(
-                    "Cannot reach %(printer)s. Nothing was submitted. Check My printers and try again.", printer=selected.name
+                    "Cannot reach %(printer)s. Nothing was submitted. Check My Preferences → Printers and try again.",
+                    printer=selected.name,
                 )
             ) from error
         if printer.get("state") != "online" or printer.get("computer", {}).get("state") != "connected":
@@ -184,8 +187,9 @@ class PrintNodeRouting(models.AbstractModel):
 
     def _matching_paper(self, printer: dict, paperformat: "odoo.model.report_paperformat") -> str:
         size = physical_size(paperformat)
+        printed_size = size[::-1] if paperformat.print_page_width > paperformat.print_page_height else size
         papers = (printer.get("capabilities") or {}).get("papers") or {}
-        matches = []
+        matches: list[tuple[bool, float, bool, str]] = []
         for name, dimensions in papers.items():
             named_size = cups_paper_size(name)
             inferred = named_size is not None and (dimensions is None or dimensions == [None, None])
@@ -195,9 +199,10 @@ class PrintNodeRouting(models.AbstractModel):
                 continue
             difference = max(abs(a - b) for a, b in zip(sorted(dimensions), size, strict=True))
             if difference <= PAPER_TOLERANCE_TENTHS_MM:
-                matches.append((inferred, difference, name))
+                rotated = any(abs(a - b) > PAPER_TOLERANCE_TENTHS_MM for a, b in zip(dimensions, printed_size, strict=True))
+                matches.append((inferred, difference, rotated, name))
         if matches:
-            return min(matches)[2]
+            return min(matches)[-1]
         raise UserError(
             self.env._(
                 "%(printer)s has no matching %(width)s × %(height)s mm paper size. Nothing was submitted.",

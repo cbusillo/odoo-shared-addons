@@ -2,10 +2,10 @@
     <t t-name="direct_scanner.ScannerSystray">
         <Dropdown menuClass="'o_direct_scanner_panel p-3'">
             <button class="o_nav_entry o_direct_scanner"
-                    t-att-class="{ 'o_direct_scanner_connected': this.isConnected }"
+                    t-att-class="{ 'o_direct_scanner_connected': this.isConnected, 'o_direct_scanner_firmware_warning': this.needsFirmwareUpdate }"
                     t-att-aria-label="this.label">
                 <i class="oi" data-icon="barcode" role="img" aria-hidden="true"/>
-                <span t-if="!this.ui.isSmall()" class="ms-1" t-out="this.label"/>
+                <span t-if="!this.ui.isSmall() || this.needsFirmwareUpdate" class="ms-1" t-out="this.label"/>
             </button>
             <t t-set-slot="content">
                 <ScannerPanel/>
@@ -17,6 +17,14 @@
         <div t-if="!this.hasWebHid" class="o_direct_scanner_browser_hint">Use Chrome or Edge for direct scanning. Keyboard scanning still works.</div>
         <t t-else="">
             <div class="fw-bold mb-2" t-out="this.status"/>
+            <ul t-if="this.scanner.firmwareReadings().length" class="list-unstyled small mb-2">
+                <li t-foreach="this.scanner.firmwareReadings()" t-as="reading" t-key="reading_index"
+                    t-att-class="{ 'text-danger fw-bold': reading.status === 'outdated' }">
+                    <span t-out="this.firmwareLabel(reading)"/>
+                </li>
+            </ul>
+            <div t-if="this.scanner.firmwareReadings().length &amp;&amp;this.scanner.firmwareStation()"
+                 class="small text-muted mb-2">Station <span t-out="this.scanner.firmwareStation()"/></div>
             <select t-if="this.state.guides.length > 1" class="form-select mb-2" aria-label="Scanner model"
                     t-on-change="(ev) => this.chooseModel(ev)">
                 <option t-foreach="this.companyGuides" t-as="guide" t-key="guide.id" t-att-value="guide.id"
@@ -29,13 +37,18 @@
             <div t-elif="this.state.guides.length" class="text-muted mb-2" t-out="this.state.guides[0].name"/>
             <div t-else="" class="mb-2">An administrator can add scanner models in Settings, under Barcode Scanners.</div>
             <div t-if="this.typesLikeKeyboard" class="mb-2">This scanner types like a keyboard. It works in any field without setup.</div>
-            <t t-elif="this.steps.length">
-                <div class="mb-2" t-out="this.intro"/>
-                <figure t-foreach="this.steps" t-as="step" t-key="step.id" class="mb-3">
-                    <figcaption t-out="`${step_index + 1}. ${step.name}`"/>
-                    <img class="o_direct_scanner_code" t-att-src="step.image" t-att-alt="step.name"/>
-                </figure>
+            <t t-elif="this.mode === 'keyboard'">
+                <details t-if="this.steps.length" name="direct-scanner-code-group" class="o_direct_scanner_keyboard_codes mb-2">
+                    <summary class="fw-bold">Switch to keyboard mode</summary>
+                    <t t-call="direct_scanner.SetupCodes"/>
+                </details>
+                <details t-if="this.chosenGuide?.direct.length" name="direct-scanner-code-group" class="o_direct_scanner_settings_codes mb-2">
+                    <summary class="fw-bold">Change scanner settings</summary>
+                    <t t-call="direct_scanner.SetupCodes"
+                       t-call-context="{ isSettings: true, steps: this.chosenGuide.direct }"/>
+                </details>
             </t>
+            <t t-elif="this.steps.length" t-call="direct_scanner.SetupCodes"/>
             <button t-if="this.mode === 'direct'" class="btn btn-primary w-100" t-on-click="() => this.scanner.connect()">Connect scanner</button>
             <t t-if="this.isConnected">
                 <button class="o_direct_scanner_test btn btn-secondary w-100" t-att-disabled="this.state.test?.isWaiting"
@@ -44,10 +57,8 @@
                      t-att-class="{ 'text-success': this.state.test.isGood, 'text-danger': this.state.test.isGood === false }"
                      t-out="this.state.test.message"/>
             </t>
-            <a t-if="this.chosenGuide" class="o_direct_scanner_card btn btn-link w-100 mt-1" target="_blank"
-               t-att-href="`/report/pdf/direct_scanner.setup_card/${this.chosenGuide.id}`">Print setup card</a>
-            <div t-if="this.scanner.recentScans().length" class="o_direct_scanner_recent border-top mt-3 pt-2">
-                <div class="fw-bold mb-1">Last scans</div>
+            <details t-if="this.scanner.recentScans().length" class="o_direct_scanner_recent border-top mt-3 pt-2">
+                <summary class="fw-bold mb-1">Last scans</summary>
                 <ol class="list-unstyled small mb-0">
                     <li t-foreach="this.scanner.recentScans()" t-as="scan" t-key="scan.id" class="mb-1">
                         <span class="text-muted me-1" t-out="this.timeOf(scan)"/>
@@ -55,7 +66,18 @@
                         <span class="o_direct_scanner_outcome" t-out="scan.outcome"/>
                     </li>
                 </ol>
-            </div>
+            </details>
+            <a t-if="this.chosenGuide" class="o_direct_scanner_card btn btn-link w-100 mt-1" target="_blank"
+               t-att-href="`/report/pdf/direct_scanner.setup_card/${this.chosenGuide.id}`">Print setup card</a>
+            <button class="o_direct_scanner_forget btn btn-link w-100 mt-1" t-on-click="() => this.forgetScanner()">Forget scanner</button>
         </t>
+    </t>
+    <t t-name="direct_scanner.SetupCodes">
+        <div t-if="isSettings" class="mb-2">Choose a setting. For hands-free scanning, enable presentation mode before setting the repeat-read delay.</div>
+        <div t-else="" class="mb-2" t-out="this.intro"/>
+        <figure t-foreach="isSettings ? steps : this.steps" t-as="step" t-key="step.id" class="mb-3">
+            <figcaption t-out="isSettings ? step.name : `${step_index + 1}. ${step.name}`"/>
+            <img class="o_direct_scanner_code" t-att-src="step.image" t-att-alt="step.name"/>
+        </figure>
     </t>
 </templates>

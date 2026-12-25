@@ -1,6 +1,6 @@
 {
     "name": "Environment Banner",
-    "version": "20.0.0.1",
+    "version": "20.0.0.3",
     "category": "Technical",
     "summary": "Show a non-production banner in the backend",
     "description": """
@@ -11,11 +11,12 @@ Display a backend banner for non-production environments.
     "depends": [
         "web",
     ],
-    "data": [],
+    "data": ["views/webclient_templates.xml"],
     "assets": {
         "web.assets_backend": [
             "environment_banner/static/src/js/*.js",
             "environment_banner/static/src/xml/*.xml",
+            "environment_banner/static/src/scss/*.scss",
         ],
     },
     "installable": True,

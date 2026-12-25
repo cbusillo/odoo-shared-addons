@@ -24,17 +24,27 @@ are in [`.github/github.json`](.github/github.json).
 - Keep tenant-specific addons in tenant repos. Promote code here only when it
   is genuinely reusable across clients.
 
-## IDE preparation
+## Local Python inspections
 
-Run the `qualityGate.inspection.prepare` command in
-[`.github/github.json`](.github/github.json) from a private checkout before
-opening it in PyCharm. It uses the addon-test workflow's Devkit revision and
-the same pinned Odoo image as CI. Docker Buildx exports the dependency source
-files without starting Odoo.
+Run `qualityGate.inspection.command` from [`.github/github.json`](.github/github.json)
+with [agent-catalog's `inspect-python`](https://github.com/cbusillo/agent-catalog/blob/main/docs/python-inspection.md)
+from this checkout. Record the result. Exit 0 means clean, 1 means findings,
+and 2 means UNKNOWN. Resolve the reported cause before counting an UNKNOWN
+run as inspection evidence.
+
+The inspector runs `qualityGate.inspection.prepare` in its private copy.
+For interactive PyCharm setup, run that prepare command in the exact checkout.
+Preparation uses the addon-test workflow's Devkit revision and pinned Odoo
+image. Docker Buildx exports the dependency source files without starting Odoo.
 
 ## Addon Inventory
 
+- [`purchase_vendor_quote`](purchase_vendor_quote/README.md) lets vendors quote prices from the emailed RFQ link on participating tenants.
+- `purchase_rfq_privacy` keeps electronic order files and portal sidebar totals off RFQs until confirmation. It uses the quotation report for unconfirmed orders in the portal and auto-installs with Purchase UBL BIS 3. Include it in the release’s add-on installation list if Purchase UBL BIS 3 is already installed.
+
 - [`repair_labor_timer`](repair_labor_timer/README.md) records actual repair time from the repair order.
+
+- [`urdu_language`](urdu_language/README.md) makes Urdu available for activation in Odoo.
 
 - [`website_consent_analytics`](website_consent_analytics/README.md) loads GA4 after native optional-cookie consent on selected websites.
 
@@ -75,6 +85,10 @@ files without starting Odoo.
   follow the staff provisioning rules. Switching between Portal and Internal
   requires an administrator to reconcile Odoo access before sign-in.
 
+  On first staff provisioning, Odoo uses a valid browser timezone when one is
+  available. Otherwise, the new user receives the staff template's timezone or
+  the timezone of their assigned company.
+
   Set `callback_mode` to `existing_user` to link a verified email to the login
   or email of one active internal user. First linking trusts the provider to
   verify the current address and the Odoo account's login and email to identify
@@ -97,22 +111,33 @@ files without starting Odoo.
   Other OAuth providers retain native signup, invitation, and portal-template
   behavior.
 
+  Set `callback_mode` or the product's `_authentik_callback_mode` to
+  `provision_once` to create accounts with the same initial groups as
+  `provision`. Returning linked accounts keep the groups their administrator
+  assigns in Odoo, including accounts created with an exclusive backend role.
+  Linked portal users still require an explicit portal mapping at sign-in.
+  Start Authentik users with their first Authentik sign-in. Accounts created in
+  Odoo need their own Odoo sign-in. Use Odoo's invitation and password reset
+  flows directly. Selecting `provision` again resumes group sync on sign-in.
+  Exclusive roles replace the account's groups on sign-in in either other mode.
+
   For a restricted backend role, declare the product's Odoo group and its
   custom implied groups as light groups through Odoo's
   `res.groups._get_light_group_xmlids()`. Declare an active
   `authentik.sso.group.mapping` with `authentik_group` set to the explicit
   Authentik group name, `odoo_groups` set to the product role, and
   `exclusive_internal` set to true (Exclusive Backend Role in the mapping form).
-  On each Authentik sign-in the account receives exactly those direct groups
-  plus `base.group_user`. Odoo still applies their native implications.
+  The role assigns exactly those direct groups plus `base.group_user`.
+  Odoo still applies their native implications. `provision` and `existing_user`
+  apply the role on each sign-in. `provision_once` applies it at account creation.
   Exclusive mappings take precedence over ordinary staff mappings. Entering the
   role uses Odoo's configured default home action. An empty
   or conflicting exclusive mapping, or one implying Regular User, Portal, or
   Public, refuses sign-in.
 
   In `existing_user` mode the account must still already exist as an internal
-  user. After an account takes an exclusive role, return to staff requires an
-  explicit nonempty staff mapping. That mapping supplies the new groups.
+  user. With `provision` or `existing_user`, returning from an exclusive role
+  to staff requires an explicit nonempty staff mapping that supplies the new groups.
   Missing and unmatched claims cannot return the account to staff defaults.
   The product owns its menus, model permissions, and record rules for the role.
 
@@ -162,7 +187,9 @@ files without starting Odoo.
   device information when raw User-Agent telemetry is unavailable.
 - `environment_banner`: backend banner for identifying non-production
   environments.
-- `external_ids`: generic external-system identity and URL-link management.
+- `ebay_connector_core`: shared eBay identity, OAuth connection, and seller read client.
+- `external_ids`: generic external-system identity and URL-link management
+  under Settings → Technical in developer mode.
 - `hr_employee_name_extended`: structured employee-name fields and formatting.
 - [`house_standard`](house_standard/README.md): installs the house backend
   standard from the base image (MuK's Community backend theme and OCA's
@@ -171,6 +198,11 @@ files without starting Odoo.
   a choice of Light, Dark, or Follow the device.
 - [`house_standard_hr`](house_standard/README.md#employee-hierarchy): styles the
   native employee hierarchy when Employees and House Standard are installed.
+- `house_standard_smart_searches`: moves Smart Searches to Settings → Technical
+  in developer mode. Odoo auto-installs the bridge when installing the second of
+  House Standard and OCA Smart Searches. If a database already has both addons
+  when this bridge first becomes available, include it in that release's addon
+  installation list.
 - [`launchplane_settings`](launchplane_settings/README.md): adapter for applying
   Launchplane-managed instance settings inside Odoo, with a pure installed
   payload projection for verified readers.
@@ -184,6 +216,8 @@ files without starting Odoo.
 - [`project_todo_autosave`](project_todo_autosave/README.md): saves personal To-Do checklist ticks and notes while editing.
 - [`product_numbering`](product_numbering/README.md): collision-aware product
   references and optional matching barcodes using OCA Product Sequence.
+- [`staff_guides`](staff_guides/README.md) adds a staff training menu and approval workflow for product-owned Knowledge guides.
+
 - `test_support`: shared fixtures, helpers and base cases, including vendor, purchase order, picking and quant factories that build through Odoo's own flows; carrier-factory callers declare `delivery` themselves.
 - `transaction_utilities`: transaction and cron runtime-budget helpers.
 
@@ -246,25 +280,27 @@ selection.
 ## Shared style checks
 
 The lint/format commands in [`.github/github.json`](.github/github.json) use
-[Ruff and the inspection profile from devkit](https://github.com/cbusillo/odoo-devkit/blob/main/docs/tooling/style-checks.md).
+[the shared Ruff configuration](https://github.com/cbusillo/odoo-devkit/blob/main/docs/tooling/style-checks.md).
 `ruff.toml` inherits that configuration; the existing `ODOO_DEVKIT_REPO`
 override selects a task checkout. The pinned addon-test action owns CI execution.
-Use the native inspection helper's `--profile` option when the consumer checkout
-is outside the normal sibling layout.
 
 ## TLS lint
 
 Run the `qualityGate.lint.tls` command in `.github/github.json` before a PR.
-The TLS lint workflow runs the five Ruff TLS rules plus the catalog's pinned
-checker for hand-built verification disabling on PRs, main and train branches.
-Update the checker pin through a source PR after reviewing its catalog change.
+The TLS lint workflow runs five Ruff TLS rules and the repository's SSL-context
+check on PRs, main and train branches. The local check scans tracked Python for
+`check_hostname` assignments to `False` and `verify_mode` assignments to
+`CERT_NONE`. Ruff findings fail the job even when a Ruff suppression is present.
+Run the regression tests with the workflow's
+[Test TLS checker step](.github/workflows/tls-lint.yml).
 
 The shared SSL helper keeps verification enabled unless a site explicitly
 disables it. Its single annotated exception records the approved private-path
 Fishbowl compatibility decision; call sites need no duplicate comments. New
-exceptions need a plain reason at their choke point and a permanent decision
-link when applicable. A bare ignore is insufficient. These lint commands parse
-source and do not connect to a tenant, alter settings or release an addon.
+SSL-context exceptions need an `insecure-tls:` comment with a plain reason at
+their choke point and a permanent decision link when applicable. These lint
+commands parse source without connecting to a tenant, altering settings or
+releasing an addon.
 
 ## Translation lint
 

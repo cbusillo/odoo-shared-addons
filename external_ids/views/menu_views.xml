@@ -1,12 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <odoo>
-    <!-- Main Menu -->
     <menuitem
             id="menu_external_ids_root"
             name="External IDs"
+            parent="base.menu_custom"
             sequence="50"
-            groups="base.group_system"
-            web_icon="external_ids,static/description/icon.png"/>
+            groups="base.group_system"/>
 
     <!-- Configuration Menu -->
     <menuitem

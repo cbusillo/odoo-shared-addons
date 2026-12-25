@@ -1,0 +1,11 @@
+<odoo noupdate="1">
+    <record id="test_training_category" model="document.page">
+        <field name="name">Training</field>
+        <field name="type">category</field>
+    </record>
+    <record id="test_training_guide" model="document.page">
+        <field name="name">Guide A</field>
+        <field name="parent_id" ref="test_training_category"/>
+        <field name="content" type="html"><p>Original guide</p></field>
+    </record>
+</odoo>

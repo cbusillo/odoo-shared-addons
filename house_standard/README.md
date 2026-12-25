@@ -90,6 +90,6 @@ registrations, unfinished two-factor setup, and browser session records from
 installed addons. Audit requests, entries and change lines stay available.
 
 Calendar events and attendees stay available to staff. Copied invitation
-tokens and native Discuss join links bound to those tokens are cleared.
+tokens and copied native Discuss join links are cleared.
 Custom meeting links are kept. Where Authentik SSO is installed, its own
 neutralizer clears the saved Authentik session key while keeping the user.

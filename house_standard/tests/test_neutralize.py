@@ -110,7 +110,7 @@ class TestHouseNeutralize(TransactionCase):
         if "calendar.event" not in self.env:
             self.skipTest("calendar is not installed")
         events = self.env["calendar.event"].with_context(dont_notify=True)
-        event, custom_event = events.create(
+        event, custom_event, event_with_copied_link = events.create(
             [
                 {
                     "name": "Fixture Meeting",
@@ -125,7 +125,17 @@ class TestHouseNeutralize(TransactionCase):
                     "stop": "2030-01-01 12:00:00",
                     "videocall_location": "https://meet.example.test/fixture",
                 },
+                {
+                    "name": "Fixture Meeting with Copied Link",
+                    "start": "2030-01-01 12:00:00",
+                    "stop": "2030-01-01 13:00:00",
+                },
             ]
+        )
+        self.env.flush_all()
+        self.env.cr.execute(
+            "UPDATE calendar_event SET access_token = NULL, videocall_location = %s WHERE id = %s",
+            ("https://source.example.test/calendar/join_videocall/another-meeting-token", event_with_copied_link.id),
         )
         attendees = event.attendee_ids
         self.assertTrue(attendees)
@@ -139,6 +149,7 @@ class TestHouseNeutralize(TransactionCase):
             self.assertFalse(event.videocall_location)
             self.assertFalse(custom_event.access_token)
             self.assertEqual(custom_event.videocall_location, "https://meet.example.test/fixture")
+            self.assertFalse(event_with_copied_link.videocall_location)
             self.assertEqual(event.attendee_ids, attendees)
             self.assertFalse(any(attendees.mapped("access_token")))
         with Form(event, view="calendar.view_calendar_event_form") as meeting:

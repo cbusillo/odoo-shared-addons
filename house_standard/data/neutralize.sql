@@ -18,13 +18,9 @@ BEGIN
         DELETE FROM auditlog_http_session;
     END IF;
     IF to_regclass('calendar_event') IS NOT NULL THEN
-        UPDATE calendar_event
-        SET videocall_location = CASE
-                WHEN substring(videocall_location FROM '/calendar/join_videocall/([^/]+)$') = access_token THEN NULL
-                ELSE videocall_location
-            END,
-            access_token = NULL
-        WHERE access_token IS NOT NULL;
+        UPDATE calendar_event SET videocall_location = NULL
+        WHERE strpos(videocall_location, '/calendar/join_videocall/') > 0;
+        UPDATE calendar_event SET access_token = NULL WHERE access_token IS NOT NULL;
         UPDATE calendar_attendee SET access_token = NULL WHERE access_token IS NOT NULL;
     END IF;
 END;

@@ -1,8 +1,13 @@
 import logging
 from datetime import date, datetime
+from typing import TYPE_CHECKING, Self
 
 from odoo import api, fields, models
-from odoo.exceptions import AccessError, UserError
+from odoo.exceptions import AccessError, ConcurrencyError, UserError
+from psycopg2 import IntegrityError
+
+if TYPE_CHECKING:
+    import odoo
 
 _logger = logging.getLogger(__name__)
 
@@ -43,9 +48,22 @@ class RepairLaborSession(models.Model):
             else:
                 session.state = "running"
 
-    def _stop(self) -> None:
+    def _switch_to_repair(self, repair: "odoo.model.repair_order", employee: "odoo.model.hr_employee", at: datetime) -> Self:
+        try:
+            with self.env.cr.savepoint():
+                if self:
+                    self._stop(at)
+                    self.flush_recordset(["stopped_at"])
+                return self.create(
+                    {"repair_order_id": repair.id, "employee_id": employee.id, "user_id": self.env.uid, "started_at": at}
+                )
+        except IntegrityError as error:
+            if error.diag.constraint_name != self._one_running_per_user.full_name(self):
+                raise
+            raise ConcurrencyError from error
+
+    def _stop(self, stopped_at: datetime) -> None:
         self.ensure_one()
-        stopped_at = fields.Datetime.now()
         hours = (stopped_at - self.started_at).total_seconds() / 3600
         self.stopped_at = stopped_at
         if not hours:

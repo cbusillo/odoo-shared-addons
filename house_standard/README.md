@@ -59,9 +59,8 @@ Messages follow the database's normal mail settings.
 
 On the stable testing lane, a staff member's first OAuth sign-in opens a
 direct chat with one welcome message. An agent watches those chats for
-questions. The runtime identity must identify the stable `testing` instance
-in `LAUNCHPLANE_RUNTIME_IDENTITY_JSON`, and `PLATFORM_INSTANCE` must be
-`testing`. Preview, production, and any other runtime open no welcome chat.
+questions. Only an exact `PLATFORM_INSTANCE` value of `testing` opens a
+welcome chat. Production, previews and missing or unknown values do not.
 Previews have no listener. Restore the preview welcome once Launchplane
 hears and answers preview chats, as tracked in
 [launchplane-next#605](https://github.com/cbusillo/launchplane-next/issues/605).

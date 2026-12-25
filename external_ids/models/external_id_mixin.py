@@ -260,6 +260,7 @@ class ExternalIdMixin(models.AbstractModel):
                    domain="[('res_model', '=', '{cls._name}')]"
                    context="{{'default_res_model': '{cls._name}', 'default_res_id': id}}">
                 <list editable="bottom">
+                    <field name="res_model" column_invisible="True"/>
                     <field name="system_id"/>
                     <field name="resource"/>
                     <field name="external_id"/>

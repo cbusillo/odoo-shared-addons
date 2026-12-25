@@ -273,9 +273,13 @@ cp -R authentik_sso "$ADDON_TEST_ROOT/"
 
 Copy each selected owned addon into that new directory; do not point the root
 at one addon's directory, use host symlinks, or reuse stale copies after editing.
-The support root supplies dependencies from the current worktree. CI selects
-the full repository root. [Test rules](AGENTS.md#tests) own safety-module
-selection.
+The local support root supplies dependencies from the current worktree. When
+selecting `house_standard` locally, also copy the manifest-only
+[House Standard test addon](.github/addon-test-support/house_standard_test_dependencies)
+into `ADDON_TEST_ROOT`. It installs Audit Log, Passkeys, TOTP, Calendar, and CRM
+for the neutralization tests. CI selects the full repository root and installs
+the test addon through its support root. [Test rules](AGENTS.md#tests) own
+safety-module selection.
 
 ## Shared style checks
 

@@ -45,8 +45,6 @@ class TestHouseNeutralize(TransactionCase):
             self.assertEqual(attachment.raw.content, b"Fixture attachment")
 
     def test_neutralize_removes_passkeys(self) -> None:
-        if "auth.passkey.key" not in self.env:
-            self.skipTest("auth_passkey is not installed")
         key = self.env["auth.passkey.key"].create({"name": "Fixture Key", "credential_identifier": "fixture-key"})
         self.env.cr.execute("UPDATE auth_passkey_key SET public_key = %s WHERE id = %s", ("fixture-public-key", key.id))
 
@@ -55,8 +53,6 @@ class TestHouseNeutralize(TransactionCase):
             self.assertFalse(key.exists())
 
     def test_neutralize_removes_unfinished_totp_setup(self) -> None:
-        if "auth_totp.wizard" not in self.env:
-            self.skipTest("auth_totp is not installed")
         wizard = self.env["auth_totp.wizard"].create({"user_id": self.env.user.id, "secret": "JBSWY3DPEHPK3PXP"})
 
         for _ in range(2):
@@ -65,8 +61,6 @@ class TestHouseNeutralize(TransactionCase):
 
     # noinspection PyUnresolvedReferences
     def test_neutralize_preserves_audit_history(self) -> None:
-        if "auditlog.http.session" not in self.env:
-            self.skipTest("auditlog is not installed")
         session = self.env["auditlog.http.session"].create({"name": "fixture-session", "user_id": self.env.user.id})
         request_log = self.env["auditlog.http.request"].create({"name": "/fixture", "http_session_id": session.id})
         entry = self.env["auditlog.log"].create(
@@ -97,8 +91,6 @@ class TestHouseNeutralize(TransactionCase):
 
     # noinspection PyUnresolvedReferences
     def test_neutralize_preserves_leads(self) -> None:
-        if "crm.lead" not in self.env:
-            self.skipTest("crm is not installed")
         lead = self.env["crm.lead"].create({"name": "Fixture Lead"})
 
         for _ in range(2):
@@ -107,8 +99,6 @@ class TestHouseNeutralize(TransactionCase):
 
     # noinspection PyUnresolvedReferences
     def test_neutralize_preserves_editable_meetings_and_attendees(self) -> None:
-        if "calendar.event" not in self.env:
-            self.skipTest("calendar is not installed")
         events = self.env["calendar.event"].with_context(dont_notify=True)
         event, custom_event, event_with_copied_link = events.create(
             [

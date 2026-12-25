@@ -42,7 +42,7 @@ class TestHouseNeutralize(TransactionCase):
             self.assertEqual(message.res_id, channel.id)
             self.assertIn("Fixture Message", message.body)
             self.assertEqual(message.attachment_ids, attachment)
-            self.assertEqual(attachment.raw, b"Fixture attachment")
+            self.assertEqual(attachment.raw.content, b"Fixture attachment")
 
     def test_neutralize_removes_passkeys(self) -> None:
         if "auth.passkey.key" not in self.env:

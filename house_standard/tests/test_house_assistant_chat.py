@@ -1,14 +1,8 @@
-import json
 import os
 from unittest.mock import patch
 
 from odoo import SUPERUSER_ID, Command, api
-from odoo.addons.house_standard.runtime_identity import PLATFORM_ENV, RUNTIME_ENV
 from odoo.tests import TransactionCase, tagged
-
-TESTING = ({"environment_kind": "stable", "instance": "testing"}, "testing")
-PREVIEW = ({"environment_kind": "preview", "instance": "pr-342"}, "preview")
-PRODUCTION = ({"environment_kind": "stable", "instance": "prod"}, "prod")
 
 
 @tagged("-at_install", "post_install")
@@ -28,12 +22,6 @@ class TestHouseAssistantOpensChat(TransactionCase):
                 }
             ]
         )
-
-    @staticmethod
-    def _on_lane(lane: tuple[object, str]) -> patch.dict:
-        identity, platform_instance = lane
-        runtime = identity if isinstance(identity, str) else json.dumps(identity)
-        return patch.dict(os.environ, {RUNTIME_ENV: runtime, PLATFORM_ENV: platform_instance})
 
     def _sign_in_first_time(self, login: str, **values: object) -> "odoo.model.res_users":
         self.env.flush_all()
@@ -63,7 +51,7 @@ class TestHouseAssistantOpensChat(TransactionCase):
         )
 
     def test_first_sign_in_on_testing_opens_one_assistant_chat_without_email(self) -> None:
-        with self._on_lane(TESTING):
+        with patch.dict(os.environ, PLATFORM_INSTANCE="testing"):
             mail_before = self.env["mail.mail"].sudo().search_count([])
             login = "house-chat-testing@example.test"
             with self.assertNoLogs("odoo.addons.house_standard", level="ERROR"):
@@ -79,30 +67,24 @@ class TestHouseAssistantOpensChat(TransactionCase):
             self.assertEqual(self.env["mail.mail"].sudo().search_count([]), mail_before)
 
     def test_assistant_stays_archived_without_access_after_opening_chats(self) -> None:
-        with self._on_lane(TESTING):
+        with patch.dict(os.environ, PLATFORM_INSTANCE="testing"):
             self._sign_in_first_time("house-chat-archived@example.test")
         self.assertFalse(self.assistant.active)
         self.assertFalse(self.assistant.partner_id.active)
         self.assertFalse(self.assistant.group_ids)
 
     def test_first_sign_in_outside_testing_opens_no_chat(self) -> None:
-        lanes = {
-            "preview": PREVIEW,
-            "production": PRODUCTION,
-            "preview kind with testing instance": ({"environment_kind": "preview", "instance": "testing"}, "testing"),
-            "staging identity on a testing process": ({"environment_kind": "stable", "instance": "staging"}, "testing"),
-            "testing identity on a production process": (TESTING[0], "prod"),
-            "testing identity without a platform instance": (TESTING[0], ""),
-            "malformed": ("{not json", "testing"),
-            "empty": ("", "testing"),
-        }
-        for index, (name, lane) in enumerate(lanes.items()):
-            with self.subTest(lane=name), self._on_lane(lane):
+        for index, lane in enumerate(("preview", "prod", "staging", " testing ", "", None)):
+            with self.subTest(lane=lane), patch.dict(os.environ):
+                if lane is None:
+                    os.environ.pop("PLATFORM_INSTANCE", None)
+                else:
+                    os.environ["PLATFORM_INSTANCE"] = lane
                 user = self._sign_in_first_time(f"house-chat-none-{index}@example.test")
                 self.assertFalse(self._assistant_chat(user))
 
     def test_portal_and_admin_created_users_get_nothing(self) -> None:
-        with self._on_lane(TESTING):
+        with patch.dict(os.environ, PLATFORM_INSTANCE="testing"):
             portal = self.env["res.users"].create(
                 {
                     "name": "Portal signer",
@@ -121,7 +103,7 @@ class TestHouseAssistantOpensChat(TransactionCase):
         chats = self.env["discuss.channel"].with_user(self.assistant).sudo()
         chat = chats._get_or_create_chat(partner.ids)
         chat.message_post(author_id=self.assistant.partner_id.id, body="Earlier", message_type="comment")
-        with self._on_lane(TESTING):
+        with patch.dict(os.environ, PLATFORM_INSTANCE="testing"):
             user = self._sign_in_first_time("house-chat-existing@example.test", partner_id=partner.id)
         self.assertEqual(self._assistant_chat(user), chat)
         self.assertEqual(len(chat.message_ids), 1)

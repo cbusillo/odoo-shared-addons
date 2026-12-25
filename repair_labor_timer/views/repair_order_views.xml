@@ -1,0 +1,39 @@
+<odoo>
+    <record id="view_repair_order_form_labor" model="ir.ui.view">
+        <field name="name">repair.order.form.labor</field>
+        <field name="model">repair.order</field>
+        <field name="inherit_id" ref="repair_timesheet.repair_order_form_view_timesheet_inherit"/>
+        <field name="arch" type="xml">
+            <xpath expr="//header/button[1]" position="before">
+                <field name="repair_labor_running" invisible="1"/>
+                <button name="action_start_repair_labor" type="object" string="Start Work" class="btn-primary"
+                        invisible="repair_labor_running or state != 'confirmed'"/>
+                <button name="action_stop_repair_labor" type="object" string="Stop Work" class="btn-primary"
+                        invisible="not repair_labor_running"/>
+            </xpath>
+            <xpath expr="//page[field[@name='timesheet_ids']]" position="replace">
+                <page name="repair_labor" string="Labor">
+                    <group>
+                        <field name="repair_labor_cost_known" groups="hr.group_hr_user" invisible="1"/>
+                        <field name="repair_labor_currency_id" invisible="1"/>
+                        <field name="timesheet_total_hours" string="Actual Labor" widget="float_time" invisible="not timesheet_total_hours"/>
+                        <field name="repair_labor_cost" groups="hr.group_hr_user" invisible="not repair_labor_cost_known"/>
+                    </group>
+                    <field name="repair_labor_session_ids" readonly="1">
+                        <list create="0" delete="0" no_open="1">
+                            <field name="user_id" string="Mechanic" width="[88px]"/>
+                            <field name="duration_hours" string="Time" widget="float_time" width="[50px,74px]"
+                                   invisible="state != 'recorded'"/>
+                            <field name="state" string="Status" widget="badge" width="[68px,94px]"
+                                   decoration-warning="state == 'held'"/>
+                            <field name="started_at" optional="hide"/>
+                            <field name="stopped_at" optional="hide"/>
+                            <button name="action_correct" type="object" string="Correct" icon="edit"
+                                    groups="hr_timesheet.group_hr_timesheet_approver" invisible="state == 'discarded'"/>
+                        </list>
+                    </field>
+                </page>
+            </xpath>
+        </field>
+    </record>
+</odoo>

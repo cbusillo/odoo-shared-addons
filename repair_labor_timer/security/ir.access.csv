@@ -1,0 +1,4 @@
+id,name,model_id:id,group_id:id,operation,domain
+access_repair_labor_session,Repair Labor Session,model_repair_labor_session,stock.group_stock_user,r,
+repair_labor_session_company,Repair labor company,model_repair_labor_session,,crud,"[('company_id', 'in', company_ids)]"
+access_repair_labor_correction,Repair Labor Correction,model_repair_labor_correction,hr_timesheet.group_hr_timesheet_approver,crud,

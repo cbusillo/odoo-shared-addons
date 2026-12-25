@@ -42,6 +42,8 @@ image. Docker Buildx exports the dependency source files without starting Odoo.
 - [`purchase_vendor_quote`](purchase_vendor_quote/README.md) lets vendors quote prices from the emailed RFQ link on participating tenants.
 - `purchase_rfq_privacy` keeps electronic order files and portal sidebar totals off RFQs until confirmation. It uses the quotation report for unconfirmed orders in the portal and auto-installs with Purchase UBL BIS 3. Include it in the release’s add-on installation list if Purchase UBL BIS 3 is already installed.
 
+- [`repair_labor_timer`](repair_labor_timer/README.md) records actual repair time from the repair order.
+
 - [`urdu_language`](urdu_language/README.md) makes Urdu available for activation in Odoo.
 
 - [`website_consent_analytics`](website_consent_analytics/README.md) loads GA4 after native optional-cookie consent on selected websites.

@@ -28,7 +28,7 @@
                                    decoration-warning="state == 'held'"/>
                             <field name="started_at" optional="hide"/>
                             <field name="stopped_at" optional="hide"/>
-                            <button name="action_correct" type="object" string="Correct" icon="fa-pencil"
+                            <button name="action_correct" type="object" string="Correct" icon="edit"
                                     groups="hr_timesheet.group_hr_timesheet_approver" invisible="state == 'discarded'"/>
                         </list>
                     </field>

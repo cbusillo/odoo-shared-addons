@@ -35,6 +35,7 @@ jobs:
         with:
           command-metadata: source/.github/github.json
           addons-root: source
+          support-root: source/.github/addon-test-support
           image: ${{ steps.inputs.outputs.image }}
           output: ${{ runner.temp }}/addon-tests
           parallel-workers: '2'

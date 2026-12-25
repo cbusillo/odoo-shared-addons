@@ -199,6 +199,27 @@ class TestRepairLabor(TransactionCase):
         self.assertEqual(session.state, "recorded")
         self.assertFalse(draft._stop_repair_labor())
 
+    def test_stopping_an_old_session_leaves_newer_timers_running(self) -> None:
+        original_repair = self.repair_as_mechanic
+        other_repair = self.env["repair.order"].create({"state": "confirmed"}).with_user(self.mechanic)
+        original_session = original_repair._start_repair_labor()
+        other_session = other_repair._start_repair_labor()
+        original_stop = original_session.stopped_at
+
+        self.assertTrue(original_stop)
+        self.assertFalse(original_repair._stop_repair_labor(session=original_session))
+        self.assertFalse(other_session.stopped_at)
+
+        replacement = original_repair._start_repair_labor()
+        self.assertNotEqual(original_session, replacement)
+        with patch.object(fields.Datetime, "now", return_value=fields.Datetime.add(original_stop, hours=1)):
+            self.assertFalse(original_repair._stop_repair_labor(session=original_session))
+            self.assertEqual(original_session.stopped_at, original_stop)
+            self.assertFalse(replacement.stopped_at)
+            self.assertEqual(original_repair._stop_repair_labor(session=replacement), replacement)
+            self.assertTrue(replacement.stopped_at)
+            self.assertFalse(original_repair._stop_repair_labor(session=replacement))
+
     def test_workflow_cannot_start_a_finished_or_cancelled_repair(self) -> None:
         for state in ("done", "cancel"):
             repair = self.env["repair.order"].create({"state": state}).with_user(self.mechanic)

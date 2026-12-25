@@ -96,11 +96,11 @@ class RepairOrder(models.Model):
         started_at = fields.Datetime.now()
         return running._switch_to_repair(self, employee, started_at).with_env(self.env)
 
-    def _stop_repair_labor(self) -> "odoo.model.repair_labor_session":
+    def _stop_repair_labor(self, *, session: "odoo.model.repair_labor_session | None" = None) -> "odoo.model.repair_labor_session":
         self.ensure_one()
         self.check_access("write")
         running = self._running_repair_labor()
-        if running.repair_order_id.id != self.id:
+        if running.repair_order_id.id != self.id or (session is not None and session != running):
             return self.env["repair.labor.session"]
         running._stop(fields.Datetime.now())
         return running.with_env(self.env)

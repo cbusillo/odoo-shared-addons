@@ -29,6 +29,11 @@ already running. Stop returns the stopped session or an empty recordset if
 the mechanic has no timer running on that repair. The returned sessions
 use the caller's normal access rights.
 
+When a workflow saves the session it started, pass that record to
+`repair._stop_repair_labor(session=session)`. If that session has already
+stopped, the call returns an empty recordset and leaves any newer timer
+running, including a new timer on the same repair.
+
 The Start Work button is limited to confirmed repairs. The server-side start
 also supports drafts and other active repairs. Finished and cancelled
 repairs cannot start a timer.

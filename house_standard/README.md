@@ -81,3 +81,14 @@ The companion installs automatically when House Standard and Employees are
 installed together or either is newly installed alongside the other. On an
 existing database with both installed, install `house_standard_hr` once
 through the product's normal module installation path.
+
+## Neutralized copies
+
+Odoo's database neutralizer ends copied Discuss calls and clears passkey
+registrations, unfinished two-factor setup, and browser session records from
+installed addons. Audit requests, entries and change lines stay available.
+
+Calendar events and attendees stay available to staff. Copied invitation
+tokens and copied native Discuss join links are cleared.
+Custom meeting links are kept. Where Authentik SSO is installed, its own
+neutralizer clears the saved Authentik session key while keeping the user.

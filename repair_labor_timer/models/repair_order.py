@@ -1,5 +1,10 @@
+from typing import TYPE_CHECKING
+
 from odoo import api, fields, models
 from odoo.exceptions import UserError
+
+if TYPE_CHECKING:
+    import odoo
 
 
 class RepairOrder(models.Model):
@@ -54,12 +59,27 @@ class RepairOrder(models.Model):
         self.check_access("write")
         if self.state != "confirmed":
             raise UserError(self.env._("Confirm the repair before starting work."))
-        session_model = self.env["repair.labor.session"].with_context({}).sudo()
-        running = session_model.search([("user_id", "=", self.env.uid), ("stopped_at", "=", False)], limit=1)
-        if running.repair_order_id == self:
-            return
-        if running:
-            raise UserError(self.env._("Stop your timer on %(repair)s first.", repair=running.repair_order_id.display_name))
+        self._start_repair_labor()
+
+    def action_stop_repair_labor(self) -> None:
+        self._stop_repair_labor()
+
+    def _running_repair_labor(self) -> "odoo.model.repair_labor_session":
+        return (
+            self.env["repair.labor.session"]
+            .with_context({})
+            .sudo()
+            .search([("user_id", "=", self.env.uid), ("stopped_at", "=", False)], limit=1)
+        )
+
+    def _start_repair_labor(self) -> "odoo.model.repair_labor_session":
+        self.ensure_one()
+        self.check_access("write")
+        if self.state in ("done", "cancel"):
+            raise UserError(self.env._("Work cannot start on a finished or cancelled repair."))
+        running = self._running_repair_labor()
+        if running.repair_order_id.id == self.id:
+            return running.with_env(self.env)
         employee = (
             self.env["hr.employee"]
             .sudo()
@@ -73,22 +93,14 @@ class RepairOrder(models.Model):
         )
         if not employee:
             raise UserError(self.env._("Link your user to an employee in this company before starting work."))
-        session_model.create(
-            {
-                "repair_order_id": self.id,
-                "employee_id": employee.id,
-                "user_id": self.env.uid,
-                "started_at": fields.Datetime.now(),
-            }
-        )
+        started_at = fields.Datetime.now()
+        return running._switch_to_repair(self, employee, started_at).with_env(self.env)
 
-    def action_stop_repair_labor(self) -> None:
+    def _stop_repair_labor(self, *, session: "odoo.model.repair_labor_session | None" = None) -> "odoo.model.repair_labor_session":
         self.ensure_one()
         self.check_access("write")
-        session = (
-            self.repair_labor_session_ids.with_context({})
-            .sudo()
-            .filtered(lambda line: line.user_id.id == self.env.uid and not line.stopped_at)
-        )
-        if session:
-            session._stop()
+        running = self._running_repair_labor()
+        if running.repair_order_id.id != self.id or (session is not None and session != running):
+            return self.env["repair.labor.session"]
+        running._stop(fields.Datetime.now())
+        return running.with_env(self.env)

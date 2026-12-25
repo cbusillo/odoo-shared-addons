@@ -14,6 +14,7 @@ class ResCompany(models.Model):
                 self.env["project.project"]
                 .sudo()
                 .with_company(company)
+                .with_context(mail_create_nosubscribe=True)
                 .create(
                     {
                         "name": self.env._("Repair Labor"),

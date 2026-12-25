@@ -20,7 +20,7 @@
                         <field name="repair_labor_cost" groups="hr.group_hr_user" invisible="not repair_labor_cost_known"/>
                     </group>
                     <field name="repair_labor_session_ids" readonly="1">
-                        <list create="0" delete="0" open_form_view="0">
+                        <list create="0" delete="0" no_open="1">
                             <field name="user_id" string="Mechanic" width="[88px]"/>
                             <field name="duration_hours" string="Time" widget="float_time" width="[50px,74px]"
                                    invisible="state != 'recorded'"/>

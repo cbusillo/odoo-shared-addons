@@ -6,6 +6,8 @@
             <form>
                 <group>
                     <field name="session_id" invisible="1"/>
+                    <field name="started_at"/>
+                    <field name="stopped_at" invisible="not stopped_at"/>
                     <field name="hours" widget="float_time"/>
                 </group>
                 <footer>

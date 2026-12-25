@@ -9,6 +9,8 @@ class RepairLaborCorrection(models.TransientModel):
     _description = "Correct Repair Labor"
 
     session_id = fields.Many2one("repair.labor.session", required=True)
+    started_at = fields.Datetime(related="session_id.started_at", compute_sudo=False)
+    stopped_at = fields.Datetime(related="session_id.stopped_at", compute_sudo=False)
     hours = fields.Float(string="Actual Labor")
 
     def _session_to_correct(self) -> "odoo.model.repair_labor_session":

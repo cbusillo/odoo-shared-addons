@@ -43,6 +43,7 @@ class TestRepairLabor(TransactionCase):
         self.assertTrue(self.repair.with_user(self.second_mechanic).repair_labor_running)
         self.repair.with_user(self.second_mechanic).action_stop_repair_labor()
         self.assertEqual(len(self.repair.timesheet_ids), 2)
+        self.assertFalse(self.repair.company_id.repair_labor_project_id.message_partner_ids)
         self.assertEqual(self.repair.timesheet_ids.employee_id.user_id, self.mechanic | self.second_mechanic)
         self.assertAlmostEqual(self.repair_as_mechanic.timesheet_total_hours, 2, places=2)
         self.assertAlmostEqual(self.repair.repair_labor_cost, 100, places=1)

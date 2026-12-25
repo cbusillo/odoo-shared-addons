@@ -12,7 +12,8 @@ the injected fields and relational subviews in the metadata returned by
 external-ID views.
 
 Tests cover the effective inherited architecture, client field metadata,
-cache reuse, opt-out, non-form views, and browser access to the tab and count
-button. Run them through the shared addon-CI runner linked in the repository
-README. Tenant-specific part forms should also be checked in that tenant's
-preview with synthetic records.
+cache reuse, opt-out, and non-form views. The browser test adds an ID on the
+tab, saves the parent, and opens the saved ID list with the count button. Run
+the tests through the shared addon-CI runner linked in the repository README.
+Tenant-specific part forms should also be checked in that tenant's preview
+with synthetic records.

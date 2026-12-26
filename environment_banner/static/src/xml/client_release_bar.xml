@@ -1,0 +1,42 @@
+<templates xml:space="preserve">
+    <t t-name="environment_banner.ClientReleaseBar">
+        <div t-if="this.state.release" role="status" class="o_client_release_bar d-print-none bg-view border-bottom flex-shrink-0">
+            <div class="border-start border-3 border-primary px-2 px-md-3 py-2 d-flex align-items-center gap-2">
+                <t t-if="this.state.release.stage === 'ready'">
+                    <strong class="text-truncate flex-shrink-0">
+                        <t t-if="this.state.release.says === 'New version ready'">New version<span class="d-none d-md-inline"> ready</span></t>
+                        <t t-else="" t-out="this.state.release.says"/>
+                    </strong>
+                    <Dropdown t-if="this.listed" state="this.menu" bottomSheet="false" menuClass="'o_client_release_changes'">
+                        <button type="button" class="o-dropdown-caret btn btn-sm btn-link px-1 text-nowrap" t-out="this.count"/>
+                        <t t-set-slot="content">
+                            <t t-foreach="this.state.release.changes" t-as="change" t-key="change_index">
+                                <span class="dropdown-item-text">
+                                    <a t-if="change.href" role="menuitem" class="o-navigable d-block text-decoration-underline"
+                                       t-att-href="change.href" t-on-click="() => this.menu.close()" t-out="change.text"/>
+                                    <t t-else="" t-out="change.text"/>
+                                </span>
+                            </t>
+                        </t>
+                    </Dropdown>
+                    <t t-elif="this.state.release.changes.length">
+                        <t t-set="only" t-value="this.state.release.changes[0]"/>
+                        <a t-if="only.href" class="text-truncate text-decoration-underline" t-att-href="only.href" t-out="only.text"/>
+                        <span t-else="" class="text-truncate" t-out="only.text"/>
+                    </t>
+                    <div t-if="this.state.release.href" class="d-flex flex-shrink-0 gap-2 ms-auto">
+                        <button type="button" class="btn btn-sm btn-primary px-2 px-md-3" t-on-click="openReview">Accept</button>
+                        <button type="button" class="btn btn-sm btn-secondary px-2 px-md-3" t-on-click="openReview">Reject</button>
+                    </div>
+                </t>
+                <t t-else="">
+                    <strong class="text-truncate" t-out="this.status"/>
+                    <button t-if="this.finished" type="button" class="btn-close flex-shrink-0 ms-auto" aria-label="Close" t-on-click="close"/>
+                </t>
+            </div>
+        </div>
+    </t>
+    <t t-name="environment_banner.WebClientReleaseBar" t-inherit="web.WebClient" t-inherit-mode="extension">
+        <xpath expr="//NavBar" position="before"><ClientReleaseBar/></xpath>
+    </t>
+</templates>

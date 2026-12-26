@@ -1,0 +1,15 @@
+<odoo>
+    <template id="review_arrival" name="Open Testing">
+        <html lang="en">
+            <head>
+                <meta charset="utf-8"/>
+                <meta name="viewport" content="width=device-width, initial-scale=1"/>
+                <title>Open Testing</title>
+                <script type="module" src="/environment_banner/static/review_arrival.js"/>
+            </head>
+            <body>
+                <a href="/odoo">Open Testing</a>
+            </body>
+        </html>
+    </template>
+</odoo>

@@ -23,3 +23,22 @@ artwork and add the lane to the app name. A missing lane reads
 
 Installed apps may refresh their branding on the browser's schedule.
 Uninstall and reinstall the app to pick up the new branding immediately.
+
+## Client release reviews
+
+On the exact `testing` lane, Launchplane can send a Client to
+`/environment_banner/review#pass=<pass>&to=<path>`. The arrival page works
+before sign-in. It stores the pass in this browser, clears the fragment, and
+continues to a same-origin destination or `/odoo`. The route returns 404 in
+other lanes.
+
+Set `LAUNCHPLANE_ORIGIN` on Testing to the Launchplane HTTPS origin, such as
+`https://launchplane.example.com`. With a pass, the Odoo backend reads
+`/client-bar` there using the Authorization header and no cookies. It checks
+when the tab regains focus and polls while a release is going live. Temporary
+failures hide the bar and keep the pass for a later check. An ended review
+clears the pass.
+
+The first change list for a review opens automatically. Closing a finished
+release keeps it closed in that browser. Accept and Reject open the same
+review in Launchplane, where the Client signs in and makes the decision.

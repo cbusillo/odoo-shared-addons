@@ -34,8 +34,8 @@ class TestReleaseReview(HttpCase):
                             frame.src = "/environment_banner/review#" + fragment;
                         });
                         const url = new URL(frame.contentWindow.location.href);
-                        const destination = url.searchParams.get("redirect") || url.pathname + url.search;
-                        if (destination !== expected || url.hash || url.href.includes("example-pass")) {
+                        const destination = new URL(url.searchParams.get("redirect") || url.href, location.origin);
+                        if (destination.origin !== location.origin || destination.pathname + destination.search !== expected || url.hash || url.href.includes("example-pass")) {
                             throw new Error("Arrival did not reach the expected clean login destination");
                         }
                         if (localStorage.getItem("environment_banner.review_pass") !== "example-pass") {
@@ -101,7 +101,7 @@ class TestReleaseReview(HttpCase):
 
                     const opened = [];
                     window.open = (...args) => opened.push(args);
-                    for (const button of bar().querySelectorAll("button:not(.o-dropdown-caret)")) {
+                    for (const button of bar().querySelectorAll(".btn-primary, .btn-secondary")) {
                         button.click();
                     }
                     check(opened.length === 2 && opened.every(([url, target, features]) =>
@@ -124,7 +124,10 @@ class TestReleaseReview(HttpCase):
                     answer = {...ready, stage: "going", says: "Going live now", changes: []};
                     focus();
                     await wait(() => bar()?.textContent.includes("Going live now"));
-                    answer = {...answer, stage: "live", says: "Live since", at: "2026-12-26T23:00:00+00:00"};
+                    const going = answer;
+                    answer = {...going, version: 2};
+                    await wait(() => !bar());
+                    answer = {...going, stage: "live", says: "Live since", at: "2026-12-26T23:00:00+00:00"};
                     await wait(() => bar()?.textContent.includes("Live since"));
                     bar().querySelector(".btn-close").click();
                     await wait(() => !bar());

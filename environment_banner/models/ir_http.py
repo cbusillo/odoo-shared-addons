@@ -9,7 +9,7 @@ if TYPE_CHECKING:
     import odoo
 
 PWA_ICON_PATH = "/environment_banner/pwa-icon"
-HTTPS_ORIGIN = re.compile(r"https://(?:[a-zA-Z0-9.-]+|\[[0-9a-fA-F:.]+\])(?::[0-9]+)?")
+HTTPS_ORIGIN = re.compile(r"https://(?:[a-zA-Z0-9.-]+|\[[0-9a-fA-F:.]+])(?::[0-9]+)?")
 
 
 class IrHttp(models.AbstractModel):
@@ -31,10 +31,10 @@ class IrHttp(models.AbstractModel):
         if not HTTPS_ORIGIN.fullmatch(origin):
             return None
         try:
-            port = urlsplit(origin).port
+            _port = urlsplit(origin).port
         except ValueError:
             return None
-        return origin if port != 0 else None
+        return origin
 
     @api.model
     def session_info(self) -> dict:

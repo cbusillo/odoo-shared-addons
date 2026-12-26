@@ -1,4 +1,4 @@
-import { Component, onMounted, onWillDestroy, proxy, useEffect, useExternalListener } from "@odoo/owl";
+import { Component, onMounted, onWillDestroy, proxy, useListener, useOnChange } from "@odoo/owl";
 import { _t } from "@web/core/l10n/translation";
 import { Dropdown } from "@web/core/dropdown/dropdown";
 import { useDropdownState } from "@web/core/dropdown/dropdown_hooks";
@@ -12,6 +12,11 @@ const { DateTime } = luxon;
 const REVIEW_ORIGIN = session.environment_banner?.review_origin;
 const REQUEST_TIMEOUT = 4000;
 const GOING_INTERVAL = 3000;
+const LOCAL_TIME = new Intl.DateTimeFormat(undefined, { timeStyle: "short" });
+const LOCAL_DATE_TIME = new Intl.DateTimeFormat(undefined, {
+    dateStyle: "medium",
+    timeStyle: "short",
+});
 const STAGES = new Set(["ready", "scheduled", "waiting", "going", "live", "failed"]);
 
 function decodeRelease(answer) {
@@ -22,7 +27,12 @@ function decodeRelease(answer) {
     if (stage === "ended" && Object.keys(answer).length === 2) {
         return { stage };
     }
-    if (!STAGES.has(stage) || typeof says !== "string" || !says || typeof reviewWindow !== "string") {
+    if (
+        !STAGES.has(stage) ||
+        typeof says !== "string" ||
+        !says ||
+        typeof reviewWindow !== "string"
+    ) {
         return null;
     }
     const timed = stage === "scheduled" || stage === "live";
@@ -30,16 +40,28 @@ function decodeRelease(answer) {
     if (timed ? !time?.isValid : at !== null) {
         return null;
     }
-    if (!Array.isArray(changes) || (stage !== "ready" && changes.length) ||
-        !changes.every((change) => typeof change?.text === "string" &&
-            (change.path === null || typeof change.path === "string"))) {
+    if (
+        !Array.isArray(changes) ||
+        (stage !== "ready" && changes.length) ||
+        !changes.every(
+            (change) =>
+                typeof change?.text === "string" &&
+                (change.path === null || typeof change.path === "string"),
+        )
+    ) {
         return null;
     }
     const href = urlOnOrigin(reviewWindow, REVIEW_ORIGIN, false);
     return {
-        stage, says, time, href,
+        stage,
+        says,
+        time: time?.toMillis(),
+        href,
         key: `environment_banner.review:${href || reviewWindow}`,
-        changes: changes.map(({ text, path }) => ({ text, href: urlOnOrigin(path, window.location.origin) })),
+        changes: changes.map(({ text, path }) => ({
+            text,
+            href: urlOnOrigin(path, window.location.origin),
+        })),
     };
 }
 
@@ -65,21 +87,21 @@ async function fetchRelease(pass, controller) {
 class ClientReleaseBar extends Component {
     static template = "environment_banner.ClientReleaseBar";
     static components = { Dropdown };
-    static props = {};
+
+    ui = useService("ui");
+    menu = useDropdownState();
+    state = proxy({ release: null });
 
     setup() {
-        this.ui = useService("ui");
-        this.menu = useDropdownState();
-        this.state = proxy({ release: null });
         if (!REVIEW_ORIGIN) {
             return;
         }
-        onMounted(() => this.refresh());
-        useExternalListener(window, "focus", () => this.refresh());
-        useExternalListener(window, "storage", (event) => {
+        onMounted(() => void this.refresh());
+        useListener(window, "focus", () => void this.refresh());
+        useListener(window, "storage", (event) => {
             if (event.key === PASS_KEY || event.key === null) {
                 this.state.release = null;
-                this.refresh();
+                void this.refresh();
             } else if (event.key === this.state.release?.key && event.newValue === "closed") {
                 this.state.release = null;
             }
@@ -89,19 +111,28 @@ class ClientReleaseBar extends Component {
             this.request?.abort();
             this.request = null;
         });
-        useEffect((key) => {
-            if (key && !reviewStorage(key) && this.seen !== key) {
-                this.seen = key;
-                reviewStorage(key, "seen");
-                this.menu.open();
-            }
-        }, () => [this.listed && this.state.release.key]);
+        useOnChange(
+            () => [this.listed && this.release.key],
+            (key) => {
+                if (key && !reviewStorage(key) && this.seen !== key) {
+                    this.seen = key;
+                    reviewStorage(key, "seen");
+                    this.menu.open();
+                }
+            },
+        );
+    }
+
+    get release() {
+        return this.state.release;
     }
 
     get listed() {
-        const release = this.state.release;
-        return release?.stage === "ready" &&
-            (release.changes.length > 1 || (release.changes.length === 1 && this.ui.isSmall));
+        const release = this.release;
+        return (
+            release?.stage === "ready" &&
+            (release.changes.length > 1 || (release.changes.length === 1 && this.ui.isSmall))
+        );
     }
 
     get count() {
@@ -115,13 +146,20 @@ class ClientReleaseBar extends Component {
 
     get status() {
         const { says, time } = this.state.release;
-        return time ? `${says} ${time.toLocal().toLocaleString(DateTime.TIME_SIMPLE)}` : says;
+        if (time === undefined) {
+            return says;
+        }
+        const today = new Date(time).toDateString() === new Date().toDateString();
+        return `${says} ${(today ? LOCAL_TIME : LOCAL_DATE_TIME).format(time)}`;
     }
 
     async refresh() {
         window.clearTimeout(this.timer);
         this.request?.abort();
         const pass = reviewStorage(PASS_KEY);
+        if (this.goingPass !== pass) {
+            this.goingPass = null;
+        }
         if (!pass) {
             this.request = null;
             this.state.release = null;
@@ -134,6 +172,9 @@ class ClientReleaseBar extends Component {
             return;
         }
         this.request = null;
+        if (release) {
+            this.goingPass = release.stage === "going" ? pass : null;
+        }
         if (release?.stage === "ended") {
             reviewStorage(PASS_KEY, null);
             this.state.release = null;
@@ -143,8 +184,8 @@ class ClientReleaseBar extends Component {
             this.menu.close();
         }
         this.state.release = release && reviewStorage(release.key) !== "closed" ? release : null;
-        if (release?.stage === "going") {
-            this.timer = window.setTimeout(() => this.refresh(), GOING_INTERVAL);
+        if (this.goingPass === pass) {
+            this.timer = window.setTimeout(() => void this.refresh(), GOING_INTERVAL);
         }
     }
 

@@ -7,7 +7,12 @@ export function urlOnOrigin(value, origin, allowRelative = true) {
     try {
         const base = new URL(origin);
         const url = new URL(value, allowRelative ? base : undefined);
-        if (url.protocol === base.protocol && url.origin === base.origin && !url.username && !url.password) {
+        if (
+            url.protocol === base.protocol &&
+            url.origin === base.origin &&
+            !url.username &&
+            !url.password
+        ) {
             return url.href;
         }
     } catch {

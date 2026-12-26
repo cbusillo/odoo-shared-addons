@@ -185,8 +185,8 @@ image. Docker Buildx exports the dependency source files without starting Odoo.
   records.
 - [`device_history`](device_history/README.md): preserve historical parsed
   device information when raw User-Agent telemetry is unavailable.
-- [`environment_banner`](environment_banner/README.md): Client release reviews on Testing and a backend warning for non-production
-  environments.
+- [`environment_banner`](environment_banner/README.md): Client release reviews on Testing
+  and a backend warning for non-production environments.
 - `ebay_connector_core`: shared eBay identity, OAuth connection, and seller read client.
 - `external_ids`: generic external-system identity and URL-link management
   under Settings → Technical in developer mode.

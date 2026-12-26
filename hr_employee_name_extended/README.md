@@ -34,7 +34,8 @@ the current Settings format, including a custom pattern. Changing Settings alone
   Employees created after Settings was saved as western or asian store that format explicitly; an unset
   setting leaves new employees on System Default. Selecting
   System Default on a record recomposes its name when saved. Changing Settings alone does not rename employees.
-- Menu: HR → Configuration → Recompute Employee Names (no developer mode needed).
+- Menu: Settings → Technical → Recompute Employee Names, for HR managers who can open Settings in developer mode.
+  Other HR managers can run it from the Actions menu on the Employees list.
 
 ## Usage
 

@@ -22,7 +22,8 @@ Admin Tools
 
 - Server Action `action_recompute_employee_names` calls
   `env['hr.employee']._action_recompute_names()`.
-- Menu: HR > Configuration > Recompute Employee Names.
+- Menu: Settings > Technical > Recompute Employee Names. The Employees list's
+  Actions menu also has it.
 
 Usage Notes
 

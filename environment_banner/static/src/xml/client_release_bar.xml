@@ -24,9 +24,9 @@
                         <a t-if="only.href" class="text-truncate text-decoration-underline" t-att-href="only.href" t-out="only.text"/>
                         <span t-else="" class="text-truncate" t-out="only.text"/>
                     </t>
-                    <div t-if="this.release.href" class="d-flex flex-shrink-0 gap-2 ms-auto">
-                        <button type="button" class="btn btn-sm btn-primary px-2 px-md-3" t-on-click="() => this.openReview()">Accept</button>
-                        <button type="button" class="btn btn-sm btn-secondary px-2 px-md-3" t-on-click="() => this.openReview()">Reject</button>
+                    <div t-if="this.release.accept and this.release.reject" class="d-flex flex-shrink-0 gap-2 ms-auto">
+                        <button type="button" class="btn btn-sm btn-primary px-2 px-md-3" t-on-click="() => this.openReview('accept')">Accept</button>
+                        <button type="button" class="btn btn-sm btn-secondary px-2 px-md-3" t-on-click="() => this.openReview('reject')">Reject</button>
                     </div>
                 </t>
                 <t t-else="">

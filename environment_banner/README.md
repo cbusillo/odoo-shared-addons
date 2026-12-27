@@ -40,5 +40,7 @@ failures hide the bar and keep the pass for a later check. An ended review
 clears the pass.
 
 The first change list for a review opens automatically. Closing a finished
-release keeps it closed in that browser. Accept and Reject open the same
-review in Launchplane, where the Client signs in and makes the decision.
+release keeps it closed in that browser. Accept and Reject each open their
+own Launchplane address for the review. Both buttons appear only when the
+release is ready and both addresses are on the configured Launchplane origin.
+The Client signs in and makes the decision in Launchplane.

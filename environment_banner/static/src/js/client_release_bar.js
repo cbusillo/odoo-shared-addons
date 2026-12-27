@@ -12,6 +12,7 @@ const { DateTime } = luxon;
 const REVIEW_ORIGIN = session.environment_banner?.review_origin;
 const REQUEST_TIMEOUT = 4000;
 const GOING_INTERVAL = 3000;
+const REVIEW_WINDOW_FEATURES = "noopener,noreferrer,width=480,height=420";
 const LOCAL_TIME = new Intl.DateTimeFormat(undefined, { timeStyle: "short" });
 const LOCAL_DATE_TIME = new Intl.DateTimeFormat(undefined, {
     dateStyle: "medium",
@@ -23,7 +24,7 @@ function decodeRelease(answer) {
     if (answer?.version !== 1) {
         return null;
     }
-    const { stage, says, at, changes, window: reviewWindow } = answer;
+    const { stage, says, at, changes, review, accept, reject } = answer;
     if (stage === "ended" && Object.keys(answer).length === 2) {
         return { stage };
     }
@@ -31,7 +32,16 @@ function decodeRelease(answer) {
         !STAGES.has(stage) ||
         typeof says !== "string" ||
         !says ||
-        typeof reviewWindow !== "string"
+        !Number.isSafeInteger(review) ||
+        review < 0
+    ) {
+        return null;
+    }
+    const ready = stage === "ready";
+    if (
+        ready
+            ? typeof accept !== "string" || typeof reject !== "string"
+            : accept !== null || reject !== null
     ) {
         return null;
     }
@@ -42,7 +52,7 @@ function decodeRelease(answer) {
     }
     if (
         !Array.isArray(changes) ||
-        (stage !== "ready" && changes.length) ||
+        (!ready && changes.length) ||
         !changes.every(
             (change) =>
                 typeof change?.text === "string" &&
@@ -51,13 +61,13 @@ function decodeRelease(answer) {
     ) {
         return null;
     }
-    const href = urlOnOrigin(reviewWindow, REVIEW_ORIGIN, false);
     return {
         stage,
         says,
         time: time?.toMillis(),
-        href,
-        key: `environment_banner.review:${href || reviewWindow}`,
+        accept: urlOnOrigin(accept, REVIEW_ORIGIN, false),
+        reject: urlOnOrigin(reject, REVIEW_ORIGIN, false),
+        key: `environment_banner.review:${review}`,
         changes: changes.map(({ text, path }) => ({
             text,
             href: urlOnOrigin(path, window.location.origin),
@@ -189,8 +199,11 @@ class ClientReleaseBar extends Component {
         }
     }
 
-    openReview() {
-        window.open(this.state.release.href, "_blank", "noopener,noreferrer");
+    openReview(action) {
+        const release = this.release;
+        if (release?.accept && release.reject) {
+            window.open(release[action], "_blank", REVIEW_WINDOW_FEATURES);
+        }
     }
 
     close() {

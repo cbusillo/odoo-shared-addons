@@ -81,7 +81,9 @@ class TestReleaseReview(HttpCase):
                             {text: "Open the Apps screen", path: "/odoo/apps"},
                             {text: "Other site", path: "//other.example"},
                         ],
-                        window: "https://launchplane.example/release-reviews/42",
+                        review: 42,
+                        accept: "https://launchplane.example/release-reviews/42/accept",
+                        reject: "https://launchplane.example/release-reviews/42/reject",
                     };
                     window.fetch = (url, options) => {
                         if (String(url) !== "https://launchplane.example/client-bar") {
@@ -104,29 +106,55 @@ class TestReleaseReview(HttpCase):
                     document.querySelector(".o_main_navbar").click();
                     await wait(() => !find(".o_client_release_changes"));
 
+                    const actionButtons = () => Array.from(bar()?.querySelectorAll(".btn-primary, .btn-secondary") || []);
                     const opened = [];
                     window.open = (...args) => opened.push(args);
-                    for (const button of bar().querySelectorAll(".btn-primary, .btn-secondary")) {
-                        button.click();
+                    for (const [label, address] of [["Accept", answer.accept], ["Reject", answer.reject]]) {
+                        actionButtons().find((button) => button.textContent === label).click();
+                        check(opened.length === 1, label + " did not open exactly one window");
+                        const [url, target, features] = opened.pop();
+                        check(url === address && target === "_blank" &&
+                            features === "noopener,noreferrer,width=480,height=420",
+                            label + " did not directly open its protected Launchplane window");
                     }
-                    check(opened.length === 2 && opened.every(([url, target, features]) =>
-                        url === answer.window && target === "_blank" && features.includes("noopener")),
-                        "Review actions did not directly open the protected Launchplane window");
 
                     const ready = answer;
-                    answer = {...ready, window: "https://other.example/release-reviews/42"};
-                    focus();
-                    await wait(() => bar().querySelectorAll("button").length === 1);
-                    answer = {...ready, version: 2};
-                    focus();
-                    await wait(() => !bar());
-                    check(localStorage.getItem(passKey), "Temporary failure discarded the pass");
-                    answer = ready;
-                    focus();
-                    await wait(bar);
-                    check(!find(".o_client_release_changes"), "Seen list reopened");
+                    for (const [action, address] of [
+                        ["accept", "https://other.example/release-reviews/42/accept"],
+                        ["reject", "javascript:void(0)"],
+                    ]) {
+                        answer = {...ready, [action]: address};
+                        focus();
+                        await wait(() => bar() && !actionButtons().length);
+                        check(bar().textContent.includes("New version"), "Invalid address hid the whole release");
+                        answer = ready;
+                        focus();
+                        await wait(() => actionButtons().length === 2);
+                    }
+                    const legacy = {
+                        version: 1, stage: ready.stage, says: ready.says, at: ready.at,
+                        changes: ready.changes, window: "https://launchplane.example/release-reviews/42",
+                    };
+                    for (const malformed of [{...ready, version: 2}, legacy]) {
+                        answer = malformed;
+                        focus();
+                        await wait(() => !bar());
+                        check(localStorage.getItem(passKey), "Temporary failure discarded the pass");
 
-                    answer = {...ready, stage: "going", says: "Going live now", changes: []};
+                        answer = {
+                            ...ready,
+                            accept: ready.accept + "?source=testing",
+                            reject: ready.reject + "?source=testing",
+                        };
+                        focus();
+                        await wait(() => actionButtons().length === 2);
+                        check(!find(".o_client_release_changes"), "Changed addresses reopened a seen review list");
+                    }
+
+                    answer = {
+                        ...ready, stage: "going", says: "Going live now",
+                        changes: [], accept: null, reject: null,
+                    };
                     focus();
                     await wait(() => bar()?.textContent.includes("Going live now"));
                     const going = answer;
@@ -139,6 +167,9 @@ class TestReleaseReview(HttpCase):
                     focus();
                     await new Promise((resolve) => setTimeout(resolve, 100));
                     check(!bar(), "Closed release returned on focus");
+                    answer = {...answer, review: 43};
+                    focus();
+                    await wait(() => bar()?.textContent.includes("Live since"));
 
                     answer = {version: 1, stage: "ended"};
                     focus();

@@ -43,6 +43,9 @@ The Director's decision on [#419](https://github.com/cbusillo/odoo-shared-addons
 - Prove it on a product before it lands: that product's draft PR pins this
   repository's branch commit, so the product's preview runs it on real data.
   Then land it here, and the product takes it through its normal pin update.
+- Keep `main` ready for every product to take, because products pin it whole. A
+  change that still needs a hands-on test stays in its pull request until it
+  passes. A test of a device nobody uses yet holds only that device.
 - Never copy shared code into a product, not even as a temporary prototype.
 - A product seat that needs shared work files the issue here. If the
   shared-layers seat hasn't picked it up within 30 minutes, the product seat

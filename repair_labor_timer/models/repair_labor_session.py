@@ -115,9 +115,9 @@ class RepairLaborSession(models.Model):
             self.stopped_at = fields.Datetime.now()
 
     def _discard(self) -> None:
-        timesheet = self.timesheet_id
-        self.write({"discarded": True, "timesheet_id": False})
-        timesheet.unlink()
+        if self.timesheet_id:
+            raise UserError(self.env._("This time is already recorded. Correct its hours instead."))
+        self.discarded = True
 
     def _check_correction_access(self) -> None:
         self.ensure_one()

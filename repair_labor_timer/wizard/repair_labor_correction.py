@@ -1,7 +1,11 @@
 from math import isfinite
+from typing import TYPE_CHECKING
 
 from odoo import fields, models
 from odoo.exceptions import UserError
+
+if TYPE_CHECKING:
+    import odoo
 
 
 class RepairLaborCorrection(models.TransientModel):
@@ -11,6 +15,7 @@ class RepairLaborCorrection(models.TransientModel):
     session_id = fields.Many2one("repair.labor.session", required=True)
     started_at = fields.Datetime(related="session_id.started_at", compute_sudo=False)
     stopped_at = fields.Datetime(related="session_id.stopped_at", compute_sudo=False)
+    session_state = fields.Selection(related="session_id.state", compute_sudo=False)
     hours = fields.Float(string="Actual Labor")
 
     def _session_to_correct(self) -> "odoo.model.repair_labor_session":
@@ -23,7 +28,7 @@ class RepairLaborCorrection(models.TransientModel):
 
     def action_record(self) -> dict:
         session = self._session_to_correct()
-        if not isfinite(self.hours) or self.hours <= 0:
+        if not isfinite(self.hours) or self.hours < 0 or not (self.hours or session.timesheet_id):
             raise UserError(self.env._("Enter a positive duration."))
         session._record_timesheet(self.hours)
         return {"type": "ir.actions.act_window_close"}

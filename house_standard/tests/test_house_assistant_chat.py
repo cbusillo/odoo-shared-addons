@@ -1,8 +1,12 @@
 import os
+from typing import TYPE_CHECKING
 from unittest.mock import patch
 
 from odoo import SUPERUSER_ID, Command, api
 from odoo.tests import TransactionCase, tagged
+
+if TYPE_CHECKING:
+    import odoo
 
 
 @tagged("-at_install", "post_install")
@@ -25,6 +29,7 @@ class TestHouseAssistantOpensChat(TransactionCase):
 
     def _sign_in_first_time(self, login: str, **values: object) -> "odoo.model.res_users":
         self.env.flush_all()
+        # noinspection PyTypeChecker
         anonymous_env = api.Environment(self.env.cr, None, {})
         template = self.staff_template.with_env(anonymous_env).with_user(SUPERUSER_ID).with_context(no_reset_password=True)
         with patch.object(self.env.cr.transaction, "default_env", anonymous_env), self.env.cr.savepoint():
@@ -51,7 +56,7 @@ class TestHouseAssistantOpensChat(TransactionCase):
         )
 
     def test_first_sign_in_on_testing_opens_one_assistant_chat_without_email(self) -> None:
-        with patch.dict(os.environ, PLATFORM_INSTANCE="testing"):
+        with patch.dict(os.environ, PLATFORM_INSTANCE="testing", LAUNCHPLANE_ORIGIN=""):
             mail_before = self.env["mail.mail"].sudo().search_count([])
             login = "house-chat-testing@example.test"
             with self.assertNoLogs("odoo.addons.house_standard", level="ERROR"):
@@ -67,7 +72,7 @@ class TestHouseAssistantOpensChat(TransactionCase):
             self.assertEqual(self.env["mail.mail"].sudo().search_count([]), mail_before)
 
     def test_assistant_stays_archived_without_access_after_opening_chats(self) -> None:
-        with patch.dict(os.environ, PLATFORM_INSTANCE="testing"):
+        with patch.dict(os.environ, PLATFORM_INSTANCE="testing", LAUNCHPLANE_ORIGIN=""):
             self._sign_in_first_time("house-chat-archived@example.test")
         self.assertFalse(self.assistant.active)
         self.assertFalse(self.assistant.partner_id.active)
@@ -75,7 +80,7 @@ class TestHouseAssistantOpensChat(TransactionCase):
 
     def test_first_sign_in_outside_testing_opens_no_chat(self) -> None:
         for index, lane in enumerate(("preview", "prod", "staging", " testing ", "", None)):
-            with self.subTest(lane=lane), patch.dict(os.environ):
+            with self.subTest(lane=lane), patch.dict(os.environ, LAUNCHPLANE_ORIGIN=""):
                 if lane is None:
                     os.environ.pop("PLATFORM_INSTANCE", None)
                 else:
@@ -84,26 +89,29 @@ class TestHouseAssistantOpensChat(TransactionCase):
                 self.assertFalse(self._assistant_chat(user))
 
     def test_portal_and_admin_created_users_get_nothing(self) -> None:
-        with patch.dict(os.environ, PLATFORM_INSTANCE="testing"):
-            portal = self.env["res.users"].create(
-                {
-                    "name": "Portal signer",
-                    "login": "house-chat-portal@example.test",
-                    "oauth_provider_id": self.provider.id,
-                    "oauth_uid": "subject-portal",
-                    "group_ids": [Command.set(self.env.ref("base.group_portal").ids)],
-                }
+        with patch.dict(os.environ, PLATFORM_INSTANCE="testing", LAUNCHPLANE_ORIGIN=""):
+            portal, admin_created = self.env["res.users"].create(
+                [
+                    {
+                        "name": "Portal signer",
+                        "login": "house-chat-portal@example.test",
+                        "oauth_provider_id": self.provider.id,
+                        "oauth_uid": "subject-portal",
+                        "group_ids": [Command.set(self.env.ref("base.group_portal").ids)],
+                    },
+                    {"name": "Made by admin", "login": "house-chat-admin-made"},
+                ]
             )
-            admin_created = self.env["res.users"].create({"name": "Made by admin", "login": "house-chat-admin-made"})
         self.assertFalse(self._assistant_chat(portal))
         self.assertFalse(self._assistant_chat(admin_created))
 
     def test_user_who_already_has_assistant_chat_gets_nothing_new(self) -> None:
         partner = self.env["res.partner"].create({"name": "Already chatting"})
         chats = self.env["discuss.channel"].with_user(self.assistant).sudo()
-        chat = chats._get_or_create_chat(partner.ids)
+        # noinspection PyTypeChecker
+        chat: "odoo.model.discuss_channel" = chats._get_or_create_chat(partner.ids)
         chat.message_post(author_id=self.assistant.partner_id.id, body="Earlier", message_type="comment")
-        with patch.dict(os.environ, PLATFORM_INSTANCE="testing"):
+        with patch.dict(os.environ, PLATFORM_INSTANCE="testing", LAUNCHPLANE_ORIGIN=""):
             user = self._sign_in_first_time("house-chat-existing@example.test", partner_id=partner.id)
         self.assertEqual(self._assistant_chat(user), chat)
         self.assertEqual(len(chat.message_ids), 1)

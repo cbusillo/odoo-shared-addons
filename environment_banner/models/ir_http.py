@@ -1,15 +1,13 @@
 import os
-import re
 from typing import TYPE_CHECKING
-from urllib.parse import urlsplit
 
 from odoo import api, models
+from odoo.addons.environment_banner.launchplane_origin import launchplane_origin
 
 if TYPE_CHECKING:
     import odoo
 
 PWA_ICON_PATH = "/environment_banner/pwa-icon"
-HTTPS_ORIGIN = re.compile(r"https://(?:[a-zA-Z0-9.-]+|\[[0-9a-fA-F:.]+])(?::[0-9]+)?")
 
 
 class IrHttp(models.AbstractModel):
@@ -27,14 +25,7 @@ class IrHttp(models.AbstractModel):
     def _release_review_origin(self) -> str | None:
         if not self._is_release_review_testing():
             return None
-        origin = os.environ.get("LAUNCHPLANE_ORIGIN", "")
-        if not HTTPS_ORIGIN.fullmatch(origin):
-            return None
-        try:
-            _port = urlsplit(origin).port
-        except ValueError:
-            return None
-        return origin
+        return launchplane_origin()
 
     @api.model
     def session_info(self) -> dict:

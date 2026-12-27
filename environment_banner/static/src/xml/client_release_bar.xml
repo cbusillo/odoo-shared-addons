@@ -10,7 +10,7 @@
                     <Dropdown t-if="this.listed" state="this.menu" bottomSheet="false" menuClass="'o_client_release_changes'">
                         <button type="button" class="o-dropdown-caret btn btn-sm btn-link px-1 text-nowrap" t-out="this.count"/>
                         <t t-set-slot="content">
-                            <t t-foreach="this.release.changes" t-as="change" t-key="change_index">
+                            <t t-foreach="this.release ? this.release.changes : []" t-as="change" t-key="change_index">
                                 <span class="dropdown-item-text">
                                     <a t-if="change.href" role="menuitem" class="o-navigable d-block text-decoration-underline"
                                        t-att-href="change.href" t-on-click="() => this.menu.close()" t-out="change.text"/>

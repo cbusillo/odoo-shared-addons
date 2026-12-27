@@ -103,6 +103,9 @@ class TestReleaseReview(HttpCase):
                         "Change text was interpreted as markup");
                     check(list.querySelectorAll("a").length === 1 &&
                         list.querySelector("a").pathname === "/odoo/apps", "Unsafe change link");
+                    window.dispatchEvent(new StorageEvent("storage", {key: passKey, newValue: "example-pass"}));
+                    await wait(() => !bar());
+                    await wait(() => bar() && !find(".o_client_release_changes"));
                     document.querySelector(".o_main_navbar").click();
                     await wait(() => !find(".o_client_release_changes"));
 

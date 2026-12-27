@@ -55,7 +55,7 @@ class TestReleaseReview(HttpCase):
     def test_review_bar_recovers_and_keeps_finished_release_closed(self) -> None:
         with patch.dict(os.environ, {"PLATFORM_INSTANCE": "testing", "LAUNCHPLANE_ORIGIN": "https://launchplane.example"}):
             self.browser_js(
-                "/odoo",
+                "/odoo/apps",
                 """
                 (async () => {
                     const passKey = "environment_banner.review_pass";

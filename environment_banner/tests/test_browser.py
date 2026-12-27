@@ -11,11 +11,15 @@ class TestEnvironmentBannerBrowser(HttpCase):
         for lane, prefix, navbar_color in (
             ("preview", "PREVIEW", "rgb(154, 65, 0)"),
             ("testing", "TESTING", "rgb(165, 29, 45)"),
+            ("testing ", "TESTING", "rgb(165, 29, 45)"),
             ("unknown", "UNKNOWN", "rgb(154, 65, 0)"),
             ("", "NON-PRODUCTION", "rgb(154, 65, 0)"),
             ("prod", "", None),
         ):
-            with self.subTest(lane=lane), patch.dict(os.environ, {"PLATFORM_INSTANCE": lane}):
+            with (
+                self.subTest(lane=lane),
+                patch.dict(os.environ, {"PLATFORM_INSTANCE": lane, "LAUNCHPLANE_ORIGIN": "https://launchplane.example"}),
+            ):
                 self.browser_js(
                     "/odoo/apps",
                     f"""
@@ -49,6 +53,24 @@ class TestEnvironmentBannerBrowser(HttpCase):
                                 bounds.bottom > window.innerHeight) {{
                                 throw new Error("The banner is outside the visible page");
                             }}
+                        }}
+                        if ({json.dumps(lane != "testing")}) {{
+                            const passKey = "environment_banner.review_pass";
+                            localStorage.setItem(passKey, "example-pass");
+                            const nativeFetch = window.fetch;
+                            let asked = false;
+                            window.fetch = (url, options) => {{
+                                if (String(url) === "https://launchplane.example/client-bar") {{
+                                    asked = true;
+                                    return Promise.resolve(Response.json({{ version: 1, stage: "ended" }}));
+                                }}
+                                return nativeFetch(url, options);
+                            }};
+                            window.dispatchEvent(new Event("focus"));
+                            if (asked || document.querySelector(".o_client_release_bar")) {{
+                                throw new Error("Release review enabled outside the exact Testing lane");
+                            }}
+                            localStorage.removeItem(passKey);
                         }}
                         console.log("test successful");
                     }})();

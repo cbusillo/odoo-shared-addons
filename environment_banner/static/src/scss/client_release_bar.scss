@@ -1,0 +1,10 @@
+.o_client_release_changes {
+    max-width: unquote("min(32rem, calc(100vw - 1rem))");
+    max-height: unquote("min(60vh, 28rem)");
+    overflow-y: auto;
+
+    .dropdown-item-text {
+        white-space: normal;
+        overflow-wrap: anywhere;
+    }
+}

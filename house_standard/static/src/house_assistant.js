@@ -27,13 +27,15 @@ registry.category("services").add("house_assistant", {
         if (!origin) {
             return;
         }
+        /** The chat works without a ring, so a failed check never shows the person an error. */
+        const ask = (route) => rpc(route, {}, { silent: true }).catch(() => false);
         async function ring() {
             if (!(await isListening(origin))) {
-                await rpc("/house_standard/assistant/unavailable");
+                await ask("/house_standard/assistant/unavailable");
             }
         }
         busService.subscribe("house_standard/assistant_waiting", ring);
-        rpc("/house_standard/assistant/waiting").then((waiting) => {
+        ask("/house_standard/assistant/waiting").then((waiting) => {
             if (waiting) {
                 return ring();
             }

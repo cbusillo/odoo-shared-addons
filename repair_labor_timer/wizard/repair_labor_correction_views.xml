@@ -12,7 +12,8 @@
                 </group>
                 <footer>
                     <button name="action_record" type="object" string="Record" class="btn-primary"/>
-                    <button name="action_discard" type="object" string="Discard" class="btn-secondary"/>
+                    <button name="action_discard" type="object" string="Discard" class="btn-secondary"
+                            invisible="session_state == 'recorded'"/>
                     <button special="cancel" string="Cancel" class="btn-secondary"/>
                 </footer>
             </form>

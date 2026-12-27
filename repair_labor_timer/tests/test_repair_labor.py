@@ -77,6 +77,23 @@ class TestRepairLabor(TransactionCase):
         self.assertEqual(len(self.repair.timesheet_ids), 1)
         self.assertEqual(self.repair.timesheet_total_hours, 0.75)
 
+    def test_posted_time_is_corrected_to_zero_instead_of_discarded(self) -> None:
+        self.repair_as_mechanic.action_start_repair_labor()
+        session = self.repair.repair_labor_session_ids
+        session.started_at = fields.Datetime.subtract(fields.Datetime.now(), hours=1)
+        self.repair_as_mechanic.action_stop_repair_labor()
+        timesheet = session.timesheet_id
+        correction = self.env["repair.labor.correction"].with_user(self.approver).create({"session_id": session.id})
+        with self.assertRaises(UserError):
+            correction.action_discard()
+        self.assertEqual(session.timesheet_id, timesheet)
+        self.assertEqual(self.repair.timesheet_total_hours, 1)
+        correction.hours = 0
+        correction.action_record()
+        self.assertEqual(session.timesheet_id, timesheet)
+        self.assertEqual(session.state, "recorded")
+        self.assertFalse(self.repair.timesheet_total_hours)
+
     def test_short_overnight_timer_is_held_and_approver_can_discard(self) -> None:
         with patch.object(fields.Datetime, "now", return_value=fields.Datetime.to_datetime("2026-11-03 05:30:00")):
             self.repair_as_mechanic.action_start_repair_labor()
@@ -86,6 +103,8 @@ class TestRepairLabor(TransactionCase):
         self.assertEqual(session.state, "held")
         self.assertFalse(self.repair.timesheet_ids)
         correction = self.env["repair.labor.correction"].with_user(self.approver).create({"session_id": session.id})
+        with self.assertRaises(UserError):
+            correction.action_record()
         correction.action_discard()
         self.assertEqual(session.state, "discarded")
         self.assertFalse(self.repair.timesheet_ids)

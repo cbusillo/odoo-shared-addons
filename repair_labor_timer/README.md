@@ -14,6 +14,8 @@ from the column picker.
 Sessions that cross midnight in the mechanic's time zone, run longer than
 eight hours, or fail posting are held. A user with repair access and the
 Timesheets Approver role can correct or discard a session on the repair.
+Recorded time can be corrected, down to zero, but not discarded, so its
+timesheet entry always stays.
 
 Recorded work posts to the company's private Repair Labor project in Odoo
 Timesheets. Payroll attendance uses its own records. Labor cost is visible

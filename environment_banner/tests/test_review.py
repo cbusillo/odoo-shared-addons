@@ -74,6 +74,7 @@ class TestReleaseReview(HttpCase):
                     const focus = () => window.dispatchEvent(new Event("focus"));
                     const nativeFetch = window.fetch;
                     let calls = 0;
+                    let held;
                     let answer = {
                         version: 1, stage: "ready", says: "New version ready", at: null,
                         changes: [
@@ -92,7 +93,7 @@ class TestReleaseReview(HttpCase):
                         calls++;
                         check(options.headers.Authorization === "Bearer example-pass" &&
                             options.credentials === "omit", "Review request lost its browser-only authorization");
-                        return Promise.resolve(Response.json(answer));
+                        return Promise.resolve(held).then(() => Response.json(answer));
                     };
                     check(!bar() && !calls, "Release visible without an arrival pass");
                     localStorage.setItem(passKey, "example-pass");
@@ -103,6 +104,12 @@ class TestReleaseReview(HttpCase):
                         "Change text was interpreted as markup");
                     check(list.querySelectorAll("a").length === 1 &&
                         list.querySelector("a").pathname === "/odoo/apps", "Unsafe change link");
+                    let answerSecondTab;
+                    held = new Promise((resolve) => { answerSecondTab = resolve; });
+                    window.dispatchEvent(new StorageEvent("storage", {key: passKey, newValue: "example-pass"}));
+                    await wait(() => !bar());
+                    answerSecondTab();
+                    await wait(() => bar() && !find(".o_client_release_changes"));
                     document.querySelector(".o_main_navbar").click();
                     await wait(() => !find(".o_client_release_changes"));
 

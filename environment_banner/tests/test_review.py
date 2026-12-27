@@ -35,7 +35,12 @@ class TestReleaseReview(HttpCase):
                         });
                         const url = new URL(frame.contentWindow.location.href);
                         const destination = new URL(url.searchParams.get("redirect") || url.href, location.origin);
-                        if (destination.origin !== location.origin || destination.pathname + destination.search !== expected || url.hash || url.href.includes("example-pass")) {
+                        if (
+                            destination.origin !== location.origin ||
+                            destination.pathname + destination.search !== expected ||
+                            url.hash ||
+                            url.href.includes("example-pass")
+                        ) {
                             throw new Error("Arrival did not reach the expected clean login destination");
                         }
                         if (localStorage.getItem("environment_banner.review_pass") !== "example-pass") {

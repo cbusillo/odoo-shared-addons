@@ -121,7 +121,6 @@ class TestEmployeeName(common.TransactionCase):
         emp = self.Employee.create({"first_name": "William", "last_name": "Gates", "nick_name": "Bill"})
         staff = new_test_user(self.env, login="name.staff", groups="base.group_user")
         self.env.invalidate_all()
-        # Odoo's own flows, such as Calendar's work locations, search employees as staff.
         employee = self.Employee.with_user(staff).search([("id", "=", emp.id)])
 
         self.assertEqual((employee.name, employee.display_name), ("William Gates", "William Gates"))

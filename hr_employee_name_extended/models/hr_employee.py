@@ -8,8 +8,6 @@ class HrEmployee(models.Model):
     _name = "hr.employee"
     _inherit = "hr.employee"
 
-    # Odoo refuses staff without HR rights the whole employee when a field is
-    # missing from hr.employee.public and has no group.
     first_name = fields.Char(index=True, tracking=True, groups="hr.group_hr_user")
     last_name = fields.Char(index=True, tracking=True, groups="hr.group_hr_user")
     nick_name = fields.Char(index=True, tracking=True, groups="hr.group_hr_user")

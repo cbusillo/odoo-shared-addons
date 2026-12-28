@@ -111,13 +111,15 @@ report are asked to play their programmed error buzz on the scanner. Other
 devices use the standard HID POS error beep when they support it.
 When an Odoo tab is in front, it decides how to handle the scan and other
 tabs for the same site stay silent. If no Odoo tab is focused, Odoo drops
-the scan and sends one bad beep. When you return, one warning gives the
+the scan. The first one it drops sends one bad beep, and later ones are silent
+until you return to Odoo. When you return, one warning gives the
 number of ignored scans and asks you to scan them again. Changing focus
 mid-read drops an incomplete scan.
 
 This coordination uses Web Locks within one browser profile and Odoo site.
 Private windows, other browser profiles and other Odoo sites (including
-separate previews) handle feedback independently. Without Web Locks, each
+separate previews) handle feedback independently, so each may send one bad
+beep while it isn't in front. Without Web Locks, each
 tab handles its own out-of-focus scans.
 
 Expand **Last scans** below **Test scan** to see the last 10 results for this

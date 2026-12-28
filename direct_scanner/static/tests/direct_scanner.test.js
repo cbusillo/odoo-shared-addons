@@ -456,7 +456,7 @@ test("a partial scan cut off by focus loss never reaches a screen or lookup", as
     expect.verifySteps(["1G07C02"]);
 });
 
-test("background scans beep immediately and leave one count on return, without replay", async () => {
+test("scans out of focus beep once, so a window beside the front one can't keep a scanner busy", async () => {
     const { focus, scanner } = await openOdoo({
         scanner: new FakeScanner({ canBeep: true, replies: true }),
     });
@@ -466,7 +466,7 @@ test("background scans beep immediately and leave one count on return, without r
     window.dispatchEvent(new Event("blur"));
     scanner.scan("BACKGROUND1");
     scanner.scan("BACKGROUND2");
-    expect(scanner.sent).toEqual([HONEYWELL_ERROR_BEEP, HONEYWELL_ERROR_BEEP]);
+    expect(scanner.sent).toEqual([HONEYWELL_ERROR_BEEP]);
     await animationFrame();
     expect(".o_notification").toHaveCount(0);
     scanner.send(honeywellReport("BACKGROUND3", { continued: true }));
@@ -487,12 +487,14 @@ test("background scans beep immediately and leave one count on return, without r
     scanner.send(honeywellReport("PA", { continued: true }));
     await scanAndSettle(scanner, "RT");
     expect.verifySteps(["screen PART"]);
-    expect(scanner.sent).toEqual([
-        HONEYWELL_ERROR_BEEP,
-        HONEYWELL_ERROR_BEEP,
-        HONEYWELL_ERROR_BEEP,
-    ]);
+    expect(scanner.sent).toEqual([HONEYWELL_ERROR_BEEP, HONEYWELL_ERROR_BEEP]);
     expect(".o_notification").toHaveCount(1);
+
+    focus.inOdoo = false;
+    window.dispatchEvent(new Event("blur"));
+    scanner.scan("BACKGROUND4");
+    await animationFrame();
+    expect(scanner.sent).toHaveLength(3);
 });
 
 test("a scan during the last one's lookup waits its turn", async () => {

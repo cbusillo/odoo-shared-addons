@@ -159,7 +159,7 @@ class ScannerTabFeedback {
                     if (lock && owner === this.backgroundLocks.get(name)) {
                         const count = Number(localStorage.getItem(IGNORED_SCANS_KEY)) || 0;
                         localStorage.setItem(IGNORED_SCANS_KEY, String(count + 1));
-                        report(false);
+                        report(false, count);
                     }
                 });
             } catch {
@@ -608,13 +608,15 @@ export class DirectScannerPlugin extends Plugin {
             return;
         }
         if (refusal === REFUSED.background) {
-            this.tabFeedback.refuseInBackground(connection.device, (countInThisTab) => {
+            this.tabFeedback.refuseInBackground(connection.device, (countInThisTab, ignoredBefore = this.ignoredScans) => {
                 this.remember(connection, "", IGNORED_IN_BACKGROUND);
                 this.ignoredScans += Number(countInThisTab);
                 if (countInThisTab && document.hasFocus()) {
                     this.showIgnoredScans();
                 }
-                this.beepError(connection);
+                if (!ignoredBefore) {
+                    this.beepError(connection);
+                }
             });
             return;
         }

@@ -5,6 +5,7 @@ import { useDropdownState } from "@web/core/dropdown/dropdown_hooks";
 import { useService } from "@web/core/utils/hooks";
 import { patch } from "@web/core/utils/patch";
 import { session } from "@web/session";
+import { clearUncommittedChanges } from "@web/webclient/actions/action_plugin";
 import { WebClient } from "@web/webclient/webclient";
 import { PASS_KEY, reviewStorage, urlOnOrigin } from "./review_urls";
 
@@ -12,13 +13,12 @@ const { DateTime } = luxon;
 const REVIEW_ORIGIN = session.environment_banner?.review_origin;
 const REQUEST_TIMEOUT = 4000;
 const GOING_INTERVAL = 3000;
-const REVIEW_WINDOW_FEATURES = "noopener,noreferrer,width=480,height=420";
 const LOCAL_TIME = new Intl.DateTimeFormat(undefined, { timeStyle: "short" });
 const LOCAL_DATE_TIME = new Intl.DateTimeFormat(undefined, {
     dateStyle: "medium",
     timeStyle: "short",
 });
-const STAGES = new Set(["ready", "scheduled", "waiting", "going", "live", "failed"]);
+const STAGES = new Set(["ready", "scheduled", "waiting", "going", "live", "failed", "rejected"]);
 
 function decodeRelease(answer) {
     if (answer?.version !== 1) {
@@ -94,6 +94,11 @@ async function fetchRelease(pass, controller) {
     }
 }
 
+// Odoo changes the address just after it opens a screen or saves a new record.
+function addressSettles() {
+    return new Promise((resolve) => window.setTimeout(resolve));
+}
+
 class ClientReleaseBar extends Component {
     static template = "environment_banner.ClientReleaseBar";
     static components = { Dropdown };
@@ -113,6 +118,12 @@ class ClientReleaseBar extends Component {
                 this.state.release = null;
                 void this.refresh();
             } else if (event.key === this.state.release?.key && event.newValue === "closed") {
+                this.state.release = null;
+            }
+        });
+        useListener(this.env.bus, "ACTION_MANAGER:UI-UPDATED", async () => {
+            await addressSettles();
+            if (this.release?.stage === "rejected" && window.location.pathname !== this.thankedOn) {
                 this.state.release = null;
             }
         });
@@ -151,7 +162,7 @@ class ClientReleaseBar extends Component {
     }
 
     get finished() {
-        return ["live", "failed"].includes(this.state.release?.stage);
+        return ["live", "failed", "rejected"].includes(this.state.release?.stage);
     }
 
     get status() {
@@ -172,7 +183,9 @@ class ClientReleaseBar extends Component {
         }
         if (!pass) {
             this.request = null;
-            this.state.release = null;
+            if (this.release?.stage !== "rejected") {
+                this.state.release = null;
+            }
             return;
         }
         const request = new AbortController();
@@ -190,6 +203,11 @@ class ClientReleaseBar extends Component {
             this.state.release = null;
             return;
         }
+        // The thanks for a Reject is said once: it stays on this page and shows on no other.
+        if (release?.stage === "rejected") {
+            reviewStorage(PASS_KEY, null);
+            this.thankedOn = window.location.pathname;
+        }
         if (this.state.release?.key !== release?.key) {
             this.menu.close();
         }
@@ -199,11 +217,22 @@ class ClientReleaseBar extends Component {
         }
     }
 
-    openReview(action) {
+    async openReview(action) {
         const release = this.release;
-        if (release?.accept && release.reject) {
-            window.open(release[action], "_blank", REVIEW_WINDOW_FEATURES);
+        if (!release?.accept || !release.reject || this.leaving) {
+            return;
         }
+        // As when leaving a form in Odoo: it saves first, and stays if it can't. A second press waits for that.
+        this.leaving = true;
+        const canLeave = await clearUncommittedChanges(this.env.bus).finally(() => (this.leaving = false));
+        if (!canLeave) {
+            return;
+        }
+        await addressSettles();
+        const { pathname, search, hash } = window.location;
+        const review = new URL(release[action]);
+        review.searchParams.set("to", pathname + search + hash);
+        window.location.assign(review.href);
     }
 
     close() {

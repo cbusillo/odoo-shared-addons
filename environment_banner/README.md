@@ -40,7 +40,10 @@ failures hide the bar and keep the pass for a later check. An ended review
 clears the pass.
 
 The first change list for a review opens automatically. Closing a finished
-release keeps it closed in that browser. Accept and Reject each open their
-own Launchplane address for the review. Both buttons appear only when the
-release is ready and both addresses are on the configured Launchplane origin.
-The Client signs in and makes the decision in Launchplane.
+release keeps it closed in that browser. Accept and Reject save the open form
+as Odoo does, then take the same tab to their own Launchplane address with the
+current path, so Launchplane can bring the Client back. A form that can't be
+saved keeps the Client on the page. Both buttons appear only when the release
+is ready and both addresses are on the configured Launchplane origin. The
+Client signs in and makes the decision in Launchplane. After a Reject, the bar
+says thanks until the Client leaves that page.

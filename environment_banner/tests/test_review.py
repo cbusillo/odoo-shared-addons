@@ -83,8 +83,8 @@ class TestReleaseReview(HttpCase):
                             {text: "Other site", path: "//other.example"},
                         ],
                         review: 42,
-                        accept: "https://launchplane.example/release-reviews/42/accept",
-                        reject: "https://launchplane.example/release-reviews/42/reject",
+                        accept: "https://launchplane.example/release-reviews/42/accept?to=",
+                        reject: "https://launchplane.example/release-reviews/42/reject?to=",
                     };
                     window.fetch = (url, options) => {
                         if (String(url) !== "https://launchplane.example/client-bar") {
@@ -114,15 +114,29 @@ class TestReleaseReview(HttpCase):
                     await wait(() => !find(".o_client_release_changes"));
 
                     const actionButtons = () => Array.from(bar()?.querySelectorAll(".btn-primary, .btn-secondary") || []);
-                    const opened = [];
-                    window.open = (...args) => opened.push(args);
+                    const press = (label) => actionButtons().find((button) => button.textContent === label).click();
+                    const left = [];
+                    navigation.addEventListener("navigate", (event) => {
+                        if (new URL(event.destination.url).origin !== location.origin) {
+                            left.push(event.destination.url);
+                            event.preventDefault();
+                        }
+                    });
+                    const formBus = odoo.__WOWL_DEBUG__.root.env.bus;
+                    let askedForm = 0;
+                    const unsaved = ({ detail }) => detail.push(async () => { askedForm++; return false; });
+                    formBus.addEventListener("CLEAR-UNCOMMITTED-CHANGES", unsaved);
+                    press("Accept");
+                    await wait(() => askedForm);
+                    await new Promise((resolve) => setTimeout(resolve, 100));
+                    check(!left.length, "Left a form that could not be saved");
+                    formBus.removeEventListener("CLEAR-UNCOMMITTED-CHANGES", unsaved);
                     for (const [label, address] of [["Accept", answer.accept], ["Reject", answer.reject]]) {
-                        actionButtons().find((button) => button.textContent === label).click();
-                        check(opened.length === 1, label + " did not open exactly one window");
-                        const [url, target, features] = opened.pop();
-                        check(url === address && target === "_blank" &&
-                            features === "noopener,noreferrer,width=480,height=420",
-                            label + " did not directly open its protected Launchplane window");
+                        press(label);
+                        await wait(() => left.length);
+                        const here = location.pathname + location.search + location.hash;
+                        check(left.length === 1 && left.pop() === address + encodeURIComponent(here),
+                            label + " did not open its Launchplane address with the way back");
                     }
 
                     const ready = answer;
@@ -150,8 +164,8 @@ class TestReleaseReview(HttpCase):
 
                         answer = {
                             ...ready,
-                            accept: ready.accept + "?source=testing",
-                            reject: ready.reject + "?source=testing",
+                            accept: ready.accept + "&source=testing",
+                            reject: ready.reject + "&source=testing",
                         };
                         focus();
                         await wait(() => actionButtons().length === 2);
@@ -178,6 +192,18 @@ class TestReleaseReview(HttpCase):
                     focus();
                     await wait(() => bar()?.textContent.includes("Live since"));
 
+                    answer = {...going, stage: "rejected", says: "Thanks, we got your answer.", review: 44};
+                    focus();
+                    await wait(() => bar()?.textContent.includes("Thanks, we got your answer."));
+                    check(!localStorage.getItem(passKey), "Rejected release kept the pass");
+                    focus();
+                    await new Promise((resolve) => setTimeout(resolve, 100));
+                    check(bar(), "Thanks disappeared before the Client left the page");
+                    history.replaceState(history.state, "", "/odoo/another-screen");
+                    formBus.trigger("ACTION_MANAGER:UI-UPDATED");
+                    await wait(() => !bar());
+
+                    localStorage.setItem(passKey, "example-pass");
                     answer = {version: 1, stage: "ended"};
                     focus();
                     await wait(() => !localStorage.getItem(passKey));

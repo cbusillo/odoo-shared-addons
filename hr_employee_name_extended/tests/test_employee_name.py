@@ -1,4 +1,5 @@
-from odoo.exceptions import ValidationError
+from odoo.exceptions import AccessError, ValidationError
+from odoo.tests.common import new_test_user
 
 from .common_imports import common
 
@@ -115,3 +116,22 @@ class TestEmployeeName(common.TransactionCase):
         for index, employee in enumerate(employees):
             self.assertEqual(employee.name, f"First{index} Bulk")
             self.assertEqual(employee.resource_id.name, f"First{index} Bulk")
+
+    def test_staff_without_hr_rights_can_read_employees_but_not_name_parts(self) -> None:
+        emp = self.Employee.create({"first_name": "William", "last_name": "Gates", "nick_name": "Bill"})
+        staff = new_test_user(self.env, login="name.staff", groups="base.group_user")
+        self.env.invalidate_all()
+        employee = self.Employee.with_user(staff).search([("id", "=", emp.id)])
+
+        self.assertEqual((employee.name, employee.display_name), ("William Gates", "William Gates"))
+        for name_part in ("first_name", "last_name", "nick_name", "name_format"):
+            with self.subTest(name_part=name_part), self.assertRaises(AccessError):
+                employee.read([name_part])
+
+    def test_staff_without_hr_rights_pick_an_employee_by_name(self) -> None:
+        emp = self.Employee.create({"first_name": "William", "last_name": "Gates", "nick_name": "Bill"})
+        staff = new_test_user(self.env, login="name.staff", groups="base.group_user")
+        employees = self.Employee.with_user(staff)
+
+        self.assertEqual(employees.name_search("Gates", domain=[("id", "=", emp.id)]), [(emp.id, "William Gates")])
+        self.assertFalse(employees.name_search("Bill", domain=[("id", "=", emp.id)]))

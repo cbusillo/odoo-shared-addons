@@ -8,9 +8,9 @@ class HrEmployee(models.Model):
     _name = "hr.employee"
     _inherit = "hr.employee"
 
-    first_name = fields.Char(index=True, tracking=True)
-    last_name = fields.Char(index=True, tracking=True)
-    nick_name = fields.Char(index=True, tracking=True)
+    first_name = fields.Char(index=True, tracking=True, groups="hr.group_hr_user")
+    last_name = fields.Char(index=True, tracking=True, groups="hr.group_hr_user")
+    nick_name = fields.Char(index=True, tracking=True, groups="hr.group_hr_user")
 
     name_format = fields.Selection(
         selection=[
@@ -20,6 +20,7 @@ class HrEmployee(models.Model):
         ],
         default="",
         help="Optional per-employee override for name order.",
+        groups="hr.group_hr_user",
     )
 
     # Odoo 19 keeps ``name`` related to ``resource_id.name``. A related field
@@ -110,7 +111,7 @@ class HrEmployee(models.Model):
     @api.depends("nick_name", "first_name")
     def _compute_display_name(self) -> None:
         super()._compute_display_name()
-        if not self.browse().has_access("read"):
+        if not self.has_field_access(self._fields["nick_name"], "read"):
             return
         for rec in self:
             nick = (rec.nick_name or "").strip()
@@ -144,7 +145,7 @@ class HrEmployee(models.Model):
         search_domain = fields.Domain.AND([domain or fields.Domain.TRUE, args or fields.Domain.TRUE])
         if name:
             fields_to_search = ("name", "first_name", "last_name", "nick_name")
-            or_domain = [(f, operator, name) for f in fields_to_search]
+            or_domain = [(f, operator, name) for f in fields_to_search if self.has_field_access(self._fields[f], "read")]
             search_domain &= fields.Domain.OR([[condition] for condition in or_domain])
         recs = self.search(search_domain, limit=limit)
         return [(rec.id, rec.display_name or rec.name) for rec in recs]

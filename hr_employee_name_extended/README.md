@@ -14,6 +14,8 @@ Structured first/last/nickname fields for `hr.employee` with locale-aware format
   Settings also supports a custom pattern
 - Search across `name`, `first_name`, `last_name`, `nick_name`
 - `display_name` shows the nickname followed by the formatted name in parentheses when the nickname differs from the first name
+- The name parts and `name_format` are for HR officers only. Staff without HR rights see and search `name`, without
+  the nickname
 - No cross-model side effects by default; partner/users sync remains opt-in via context (`allow_employee_sync`).
   Renaming a user without it leaves the employee's name unchanged
 

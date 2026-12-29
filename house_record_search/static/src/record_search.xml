@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-name="house_record_search.AppGrid" t-inherit="house_standard.AppGrid" t-inherit-mode="extension">
+        <xpath expr="//nav[hasclass('o_house_app_grid_apps')]" position="before">
+            <RecordSearchBox/>
+        </xpath>
+    </t>
+    <t t-name="house_record_search.RecordSearchBox">
+        <form class="o_house_record_search mx-auto px-3 pt-4" role="search" t-on-submit.prevent="this.openRecordSearch">
+            <div class="input-group">
+                <input type="search" class="form-control" name="recordSearch" maxlength="256"
+                       placeholder="Search records or menus…" aria-label="Search records or menus"/>
+                <button type="submit" class="btn btn-primary">Search</button>
+            </div>
+        </form>
+    </t>
+    <t t-name="house_record_search.CommandPalette" t-inherit="web.CommandPalette" t-inherit-mode="extension">
+        <xpath expr="//i[@t-if='this.state.isLoading']" position="attributes">
+            <attribute name="t-if">this.state.isLoading or this.state.recordSearchPending</attribute>
+        </xpath>
+        <xpath expr="//div[@id='o_command_empty']" position="after">
+            <div t-if="this.state.recordSearchFailed" class="px-4 py-2 text-muted" role="status">
+                Some record results are unavailable.
+            </div>
+        </xpath>
+        <xpath expr="//div[@id='o_command_empty']" position="attributes">
+            <attribute name="t-if">!this.state.commands.length and !this.state.isLoading and !this.state.recordSearchPending and !this.state.recordSearchFailed</attribute>
+        </xpath>
+    </t>
+</templates>

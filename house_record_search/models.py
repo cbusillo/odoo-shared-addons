@@ -23,6 +23,8 @@ class SearchKind:
     contains_fields: tuple[str, ...] = ()
     closed: Domain = field(default_factory=lambda: Domain.FALSE)
     closed_label: str = ""
+    icon: str = "search"
+    detail_fields: tuple[str, ...] = ()
 
 
 def _number_domain(field_name: str, digits: str) -> Domain:
@@ -64,6 +66,30 @@ def _partial_matches(records: BaseModel, kind: SearchKind, term: str, domain: Do
     return records.browse(ids)._filtered_access("read")
 
 
+def _read_details(records: BaseModel, kind: SearchKind) -> dict[int, dict]:
+    fields = records.fields_get(kind.detail_fields, attributes=("type", "relation")) if kind.detail_fields else {}
+    readable = {name: info for name, info in fields.items() if info["type"] in ("char", "many2one")}
+    rows = records.read(["display_name", *readable], load="")
+    for name, info in readable.items():
+        if info["type"] != "many2one":
+            continue
+        related = records.env[info["relation"]]
+        labels = {}
+        if related.has_access("read"):
+            ids = {row[name] for row in rows if row[name]}
+            visible = related.browse(ids)._filtered_access("read")
+            labels = {row["id"]: row["display_name"] for row in visible.read(["display_name"])}
+        for row in rows:
+            row[name] = labels.get(row[name], "")
+    return {
+        row["id"]: {
+            "name": row["display_name"],
+            "detail": next((row[name] for name in kind.detail_fields if row.get(name)), ""),
+        }
+        for row in rows
+    }
+
+
 class RecordSearch(models.AbstractModel):
     _name = "house.record.search"
     _description = "House Record Search"
@@ -78,6 +104,8 @@ class RecordSearch(models.AbstractModel):
                 number_fields=("ref",),
                 closed=Domain([("active", "=", False)]),
                 closed_label=self.env._("Archived"),
+                icon="person",
+                detail_fields=("city", "parent_id"),
             ),
             "products": SearchKind(
                 "product.product",
@@ -87,6 +115,7 @@ class RecordSearch(models.AbstractModel):
                 number_fields=("default_code", "barcode"),
                 closed=Domain([("active", "=", False)]),
                 closed_label=self.env._("Archived"),
+                icon="inventory_2",
             ),
             "orders": SearchKind(
                 "sale.order",
@@ -97,6 +126,8 @@ class RecordSearch(models.AbstractModel):
                 contains_fields=("client_order_ref",),
                 closed=Domain("state", "=", "cancel") | Domain([("invoicing_closed", "=", True)]),
                 closed_label=self.env._("Closed"),
+                icon="receipt_long",
+                detail_fields=("partner_id",),
             ),
         }
 
@@ -117,6 +148,7 @@ class RecordSearch(models.AbstractModel):
         records = self.env[kind.model].with_context(active_test=False)
         exact = _exact_domain(kind, term)
         hits = []
+        found = records.browse()
         for domain, limit, status in (
             (~kind.closed, OPEN_LIMIT, ""),
             (kind.closed, CLOSED_LIMIT, kind.closed_label or self.env._("Closed")),
@@ -129,11 +161,16 @@ class RecordSearch(models.AbstractModel):
                 scope = domain & Domain("id", "not in", matches.ids)
                 remainder = _partial_matches(records, kind, term, scope, remaining)
             for is_exact, batch in ((True, matches), (False, remainder)):
-                hits.extend(
-                    {"id": row["id"], "name": row["display_name"], "exact": is_exact, "status": status}
-                    for row in batch.read(["display_name"])
-                )
-        return {"model": kind.model, "label": kind.label, "sequence": kind.sequence, "hits": hits}
+                found |= batch
+                hits.extend({"id": record_id, "exact": is_exact, "status": status} for record_id in batch.ids)
+        details = _read_details(found, kind) if found else {}
+        return {
+            "model": kind.model,
+            "label": kind.label,
+            "sequence": kind.sequence,
+            "icon": kind.icon,
+            "hits": [hit | details[hit["id"]] for hit in hits],
+        }
 
 
 class IrHttp(models.AbstractModel):
@@ -141,5 +178,8 @@ class IrHttp(models.AbstractModel):
 
     def session_info(self) -> dict:
         info = super().session_info()
-        info["house_record_search_kinds"] = list(self.env["house.record.search"]._readable_kinds())
+        kinds = self.env["house.record.search"]._readable_kinds()
+        info["house_record_search_kinds"] = {
+            key: kind.label for key, kind in sorted(kinds.items(), key=lambda item: item[1].sequence)
+        }
         return info

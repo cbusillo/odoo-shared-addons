@@ -1,11 +1,11 @@
 import "@web/webclient/menus/menu_providers";
-import { onWillDestroy } from "@odoo/owl";
-import { CommandPalette } from "@web/core/commands/command_palette";
+import { Component, onWillDestroy, t, useOnChange, useProps } from "@odoo/owl";
+import { CommandPalette, defaultCommandItemProps } from "@web/core/commands/command_palette";
 import { _t } from "@web/core/l10n/translation";
 import { rpc } from "@web/core/network/rpc";
 import { registry } from "@web/core/registry";
 import { user } from "@web/core/user";
-import { useService } from "@web/core/utils/hooks";
+import { useAutofocus, useService } from "@web/core/utils/hooks";
 import { patch } from "@web/core/utils/patch";
 import { fuzzyLookup } from "@web/core/utils/search";
 import { session } from "@web/session";
@@ -14,8 +14,50 @@ const providers = registry.category("command_provider");
 const setup = registry.category("command_setup");
 const RECORD_RESULTS = "house_record_results";
 const DEBOUNCE_DELAY = 150;
-const kinds = session.house_record_search_kinds || [];
+const labels = session.house_record_search_kinds || {};
+const kinds = Object.keys(labels);
+const MAX_PLACEHOLDER_KINDS = 3;
+export const searchPlaceholder = kinds.length
+    ? _t("Search %(kinds)s…", {
+          kinds: new Intl.ListFormat(user.lang, { type: "unit", style: "short" }).format(
+              kinds.slice(0, MAX_PLACEHOLDER_KINDS).map((kind) => String(labels[kind])),
+          ),
+      })
+    : _t("Search menus…");
 const searches = new WeakMap();
+
+export class RecordCommandItem extends Component {
+    static template = "house_record_search.RecordCommandItem";
+    props = useProps({
+        ...defaultCommandItemProps,
+        detail: t.string(),
+        status: t.string(),
+        kindIcon: t.string(),
+    });
+}
+
+function alignPalette(root) {
+    const panel = root.closest(".o_command_palette");
+    panel.classList.add("o_house_record_palette");
+    const page = document.querySelector(".o_web_client > .o_action_manager");
+    const sidebar = document.getElementById("mk_apps_sidebar");
+    if (!page || !sidebar) {
+        return;
+    }
+    const align = () => {
+        const { left, right } = page.getBoundingClientRect();
+        const offset = sidebar.offsetWidth ? (left + right - window.innerWidth) / 2 : 0;
+        const trigger = page.querySelector(".o_house_record_search button");
+        const top = offset && trigger?.getBoundingClientRect().top;
+        panel.style.translate = offset ? `${offset}px 0` : "";
+        panel.style.top = top > 0 ? `${top}px` : "";
+    };
+    align();
+    const observer = new ResizeObserver(align);
+    observer.observe(page);
+    observer.observe(sidebar);
+    return observer;
+}
 
 function openRecords(action, result, { id, term }) {
     action.doAction({
@@ -43,16 +85,16 @@ function recordGroups(results, term) {
             const category = `house_record_${kind}`;
             const hits = result.hits.toSorted((a, b) => rankOf(a) - rankOf(b));
             const records = hits.map((hit) => ({
-                name: hit.status
-                    ? _t("%(name)s · %(status)s", { name: hit.name, status: hit.status })
-                    : hit.name,
+                name: hit.name,
+                Component: RecordCommandItem,
+                props: { detail: hit.detail, status: hit.status, kindIcon: result.icon },
                 action: () => openRecords(action, result, { id: hit.id }),
                 className: "o_house_record_hit",
                 recordKey: `${kind}:${hit.id}`,
                 category,
             }));
             const showAll = {
-                name: _t("Show all %(kind)s", { kind: result.label }),
+                name: _t("Show all"),
                 action: () => openRecords(action, result, { term }),
                 className: "o_house_record_show_all",
                 recordKey: kind,
@@ -90,7 +132,7 @@ if (kinds.length) {
         {
             ...setup.get("default"),
             emptyMessage: _t("No records or menus found"),
-            placeholder: _t("Search records or menus…"),
+            placeholder: searchPlaceholder,
             debounceDelay: DEBOUNCE_DELAY,
         },
         { force: true },
@@ -135,7 +177,36 @@ function rememberSelection(palette) {
 patch(CommandPalette.prototype, {
     setup() {
         super.setup();
+        const homeSearch = this.props.config.houseHomeSearch;
+        if (homeSearch) {
+            useAutofocus({ ref: this.inputRef, mobile: true });
+            useOnChange(
+                () => [this.inputRef()],
+                (input) => {
+                    if (input && homeSearch.pending !== null) {
+                        if (input.value !== homeSearch.pending) {
+                            this.debounceSearch(homeSearch.pending);
+                        }
+                        homeSearch.pending = null;
+                    }
+                },
+            );
+        }
+        let observer;
+        useOnChange(
+            () => [this.root()],
+            (root) => {
+                observer?.disconnect();
+                if (
+                    root &&
+                    this.props.config.providers.includes(providers.get("house_record_search", null))
+                ) {
+                    observer = alignPalette(root);
+                }
+            },
+        );
         onWillDestroy(() => {
+            observer?.disconnect();
             searches.delete(this);
         });
     },

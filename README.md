@@ -315,6 +315,8 @@ class RecordSearch(models.AbstractModel):
             15,
             exact_fields=("name", "reference"),
             number_fields=("reference",),
+            detail_fields=("location_id",),
+            icon="inventory_2",
         )
         return kinds
 ```
@@ -322,7 +324,9 @@ class RecordSearch(models.AbstractModel):
 Use a `closed` Odoo domain and a translated `closed_label` to include and
 mark older records. Set `exact_fields` for literal matches and `number_fields`
 for identifiers with a numeric suffix. These fields supplement the model's
-normal name search.
+normal name search. Set `detail_fields` to an ordered tuple of character or
+many-to-one fields. The first readable, nonempty value is shown beside the
+name. `icon` takes an Odoo icon name.
 
 For a focused local run, select `house_record_search` and copy
 `.github/addon-test-support/house_record_search_test_dependencies` into

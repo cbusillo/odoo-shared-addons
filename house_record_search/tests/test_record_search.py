@@ -26,14 +26,29 @@ class TestRecordSearch(TransactionCase):
             groups="base.group_user",
             company_ids=[Command.set([self.env.company.id, company.id])],
         )
-        self.env["res.partner"].create({"name": "Visible Search Result"})
+        self.env["res.partner"].create({"name": "Visible Search Result", "city": "Test City"})
         self.env["res.partner"].create({"name": "Hidden Search Result", "company_id": company.id})
         search = self.env["house.record.search"].with_user(user).with_context(allowed_company_ids=[user.company_id.id])
         self.assertNotIn("orders", search._readable_kinds())
         self.assertEqual(search._find("orders", "123"), {})
         self.assertEqual(search._find("contacts", "Se"), {})
-        names = [hit["name"] for hit in search._find("contacts", "Search Result")["hits"]]
-        self.assertEqual(names, ["Visible Search Result"])
+        hits = search._find("contacts", "Search Result")["hits"]
+        self.assertEqual([(hit["name"], hit["detail"]) for hit in hits], [("Visible Search Result", "Test City")])
+
+    def test_details_omit_a_parent_hidden_by_record_rules(self) -> None:
+        parent = self.env["res.partner"].create({"name": "Search Guarded Parent", "is_company": True})
+        contact = self.env["res.partner"].create({"name": "Search Readable Child", "parent_id": parent.id})
+        user = new_test_user(self.env, login="search-detail-staff", groups="base.group_user")
+        self.env["ir.access"].create(
+            {
+                "name": "Keep the parent out of search details",
+                "model_id": self.env["ir.model"]._get_id("res.partner"),
+                "operation": "r",
+                "domain": repr([("id", "!=", parent.id)]),
+            }
+        )
+        hits = self.env["house.record.search"].with_user(user)._find("contacts", contact.name)["hits"]
+        self.assertEqual([(hit["id"], hit["detail"]) for hit in hits], [(contact.id, "")])
 
     def test_number_matching_and_open_before_closed_or_archived(self) -> None:
         if ORDER_MODEL not in self.env:
@@ -54,6 +69,8 @@ class TestRecordSearch(TransactionCase):
                 self.assertEqual([hit["id"] for hit in hits], expected)
                 self.assertTrue(all(hit["exact"] for hit in hits))
                 self.assertEqual([bool(hit["status"]) for hit in hits], [False, True])
+                if kind == "orders":
+                    self.assertEqual([hit["detail"] for hit in hits], [other.display_name, other.display_name])
         hits = search._find("contacts", "Search Customer")["hits"]
         self.assertEqual([hit["id"] for hit in hits], [other.id, customer.id])
         self.assertTrue(hits[1]["status"])
@@ -92,16 +109,29 @@ class TestRecordSearchBrowser(HttpCase):
                     throw new Error("Search did not reach the expected state");
                 }}
                 const palette = ".o_command_palette";
-                const findRecord = (name) => [...document.querySelectorAll(".o_house_record_hit")]
+                const findRecord = (name) => [...document.querySelectorAll(".o_house_record_hit .o_command_name")]
                     .find((hit) => hit.textContent.trim() === name);
                 const contactName = {json.dumps(contact.name)};
-                const box = document.querySelector(".o_house_record_search");
-                box.elements.recordSearch.value = "555123";
-                box.requestSubmit();
+                const trigger = document.querySelector(".o_house_record_search button");
+                const type = (input, value) => {{
+                    input.value = value;
+                    input.dispatchEvent(new InputEvent("input", {{ bubbles: true }}));
+                }};
+                const keydown = (element, key, options = {{}}) =>
+                    element.dispatchEvent(new KeyboardEvent("keydown", {{ key, bubbles: true, cancelable: true, ...options }}));
+                trigger.focus();
+                await waitFor(() => document.activeElement.matches(palette + " input"));
+                document.body.dispatchEvent(new MouseEvent("mousedown", {{ bubbles: true }}));
+                await waitFor(() => !document.querySelector(palette) && document.activeElement === trigger);
+                trigger.dispatchEvent(new FocusEvent("focus"));
+                if (document.querySelector(palette)) throw new Error("Restored focus reopened Home search");
+                for (const [key, options] of [["a", {{ ctrlKey: true }}], ["a", {{ isComposing: true }}], ["F2", {{}}]]) {{
+                    if (!keydown(trigger, key, options)) throw new Error("Home intercepted a non-search key");
+                }}
+                for (const digit of "555123") keydown(trigger, digit);
+                await waitFor(() => document.querySelector(palette + " input")?.value === "555123");
                 const otherName = {json.dumps(other.name)};
                 await waitFor(() => findRecord(otherName));
-                const query = document.querySelector(palette + " input");
-                if (query.value !== "555123") throw new Error("Home did not pass its search to the palette");
                 findRecord(otherName).click();
                 const opened = (name) => document.querySelector(".o_form_view [name=name] input")?.value === name;
                 await waitFor(() => opened(otherName));
@@ -110,13 +140,12 @@ class TestRecordSearchBrowser(HttpCase):
                     key: "k", code: "KeyK", ctrlKey: true, bubbles: true,
                 }}));
                 const input = await waitFor(() => document.querySelector(palette + " input"));
-                input.value = "Searchproof";
-                input.dispatchEvent(new InputEvent("input", {{ bubbles: true }}));
+                type(input, "Searchproof");
                 await waitFor(() => findRecord(otherName));
                 const productName = {json.dumps(product_name)};
                 if (productName) {{
                     await waitFor(() => findRecord(productName));
-                    if (document.querySelector(".o_house_record_hit").textContent.trim() !== productName) {{
+                    if (document.querySelector(".o_house_record_hit .o_command_name").textContent.trim() !== productName) {{
                         throw new Error("A partial record preceded the exact match");
                     }}
                 }}
@@ -137,6 +166,6 @@ class TestRecordSearchBrowser(HttpCase):
                 await waitFor(() => document.querySelectorAll(".o_list_view .o_data_row").length === 1);
                 console.log({json.dumps(DEFAULT_SUCCESS_SIGNAL)});
             }})()""",
-            ready="Boolean(document.querySelector('.o_house_record_search'))",
+            ready="Boolean(document.querySelector('.o_house_record_search button'))",
             login="admin",
         )

@@ -78,9 +78,7 @@ class ResUsers(models.Model):
             session_key=session_key,
         )
         code, values, to_flush = params["select"]._sql_tuple
-        params["select"] = SQL(
-            code.replace(credential._sql_tuple[0], lasting_credential._sql_tuple[0]), *values, to_flush=to_flush
-        )
+        params["select"] = SQL(code.replace(credential._sql_tuple[0], lasting_credential._sql_tuple[0]), *values, to_flush=to_flush)
         return params
 
     def _authentik_signin_values(self, access_token: str) -> "odoo.values.res_users":

@@ -17,7 +17,7 @@ const DEBOUNCE_DELAY = 150;
 const kinds = session.house_record_search_kinds || [];
 const searches = new WeakMap();
 
-function openRecords(action, result, id) {
+function openRecords(action, result, { id, term }) {
     action.doAction({
         type: "ir.actions.act_window",
         name: result.label,
@@ -29,44 +29,44 @@ function openRecords(action, result, id) {
                   [false, "list"],
                   [false, "form"],
               ],
+        context: term ? { search_default_name: term } : {},
     });
 }
 
-function recordGroups(results) {
-    const groups = [];
-    for (const [kind, result, action] of [...results].sort(
-        (a, b) => a[1].sequence - b[1].sequence,
-    )) {
-        const hits = [[], [], [], []];
-        for (const hit of result.hits) {
-            const rank = (hit.status ? 2 : 0) + (hit.exact ? 0 : 1);
-            hits[rank].push({
+function rankOf(hit) {
+    return (hit.status ? 2 : 0) + (hit.exact ? 0 : 1);
+}
+
+function recordGroups(results, term) {
+    return [...results]
+        .map(([kind, result, action]) => {
+            const category = `house_record_${kind}`;
+            const hits = result.hits.toSorted((a, b) => rankOf(a) - rankOf(b));
+            const records = hits.map((hit) => ({
                 name: hit.status
                     ? _t("%(name)s · %(status)s", { name: hit.name, status: hit.status })
                     : hit.name,
-                action: () => openRecords(action, result, hit.id),
+                action: () => openRecords(action, result, { id: hit.id }),
                 className: "o_house_record_hit",
                 recordKey: `${kind}:${hit.id}`,
-            });
-        }
-        hits.findLast((commands) => commands.length).push({
-            name: _t("Show all %(kind)s", { kind: result.label }),
-            action: () => openRecords(action, result),
-            recordKey: kind,
-        });
-        hits.forEach((commands, rank) => {
-            if (commands.length) {
-                const category = `house_record_${kind}_${rank}`;
-                groups.push({
-                    category,
-                    rank,
-                    label: result.label,
-                    commands: commands.map((command) => ({ ...command, category })),
-                });
-            }
-        });
-    }
-    return groups.sort((a, b) => a.rank - b.rank);
+                category,
+            }));
+            const showAll = {
+                name: _t("Show all %(kind)s", { kind: result.label }),
+                action: () => openRecords(action, result, { term }),
+                className: "o_house_record_show_all",
+                recordKey: kind,
+                category,
+            };
+            return {
+                category,
+                label: result.label,
+                rank: rankOf(hits[0]),
+                sequence: result.sequence,
+                commands: [...records, showAll],
+            };
+        })
+        .sort((a, b) => a.rank - b.rank || a.sequence - b.sequence);
 }
 
 const menu = providers.get("menu");
@@ -214,7 +214,7 @@ patch(CommandPalette.prototype, {
                 return;
             }
             search.results.push([key, result, action]);
-            const groups = recordGroups(search.results);
+            const groups = recordGroups(search.results, search.term.trim());
             this.configByNamespace[RECORD_RESULTS] = {
                 ...base,
                 categories: [...groups.map((group) => group.category), ...categories],

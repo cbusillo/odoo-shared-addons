@@ -288,11 +288,12 @@ safety-module selection.
 Install `house_record_search` alongside House Standard. It discovers contacts,
 products and sales orders from the installed Odoo models. Ordinary result
 matching uses each model's `name_search`, including any installed Smart
-Searches configuration. Show all opens the kind's normal, unfiltered list.
+Searches configuration. Show all opens the kind's normal list, filtered by what
+was typed through the search view's `name` field.
 
 A product add-on can depend on `house_record_search` and its own model's
-add-on, then extend the search kinds. Lower sequences appear first among
-equally ranked results.
+add-on, then extend the search kinds. Each kind has one group of results, with
+closed records last. Kinds with an exact match come first, then lower sequences.
 
 ```text
 from dataclasses import replace

@@ -120,8 +120,21 @@ class TestRecordSearchBrowser(HttpCase):
                         throw new Error("A partial record preceded the exact match");
                     }}
                 }}
+                const headings = [...document.querySelectorAll(palette + " .o_command_category > span")]
+                    .map((heading) => heading.textContent.trim());
+                if (new Set(headings).size !== headings.length) throw new Error("A kind is listed more than once");
                 findRecord(contactName).click();
                 await waitFor(() => !document.querySelector(palette) && opened(contactName));
+                document.activeElement.dispatchEvent(new KeyboardEvent("keydown", {{
+                    key: "k", code: "KeyK", ctrlKey: true, bubbles: true,
+                }}));
+                const again = await waitFor(() => document.querySelector(palette + " input"));
+                again.value = "Searchproof Other";
+                again.dispatchEvent(new InputEvent("input", {{ bubbles: true }}));
+                await waitFor(() => findRecord(otherName));
+                document.querySelector(".o_house_record_show_all").click();
+                await waitFor(() => document.querySelector(".o_searchview_facet")?.textContent.includes("Searchproof Other"));
+                await waitFor(() => document.querySelectorAll(".o_list_view .o_data_row").length === 1);
                 console.log({json.dumps(DEFAULT_SUCCESS_SIGNAL)});
             }})()""",
             ready="Boolean(document.querySelector('.o_house_record_search'))",

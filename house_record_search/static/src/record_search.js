@@ -89,6 +89,7 @@ if (kinds.length) {
         "default",
         {
             ...setup.get("default"),
+            emptyMessage: _t("No records or menus found"),
             placeholder: _t("Search records or menus…"),
             debounceDelay: DEBOUNCE_DELAY,
         },

@@ -6,7 +6,9 @@ from unittest import TestCase
 from unittest.mock import patch
 
 from odoo import SUPERUSER_ID, Command, api
+from odoo.addons.bus.session_helpers import check_sessions
 from odoo.exceptions import AccessDenied
+from odoo.http.session import get_default_session, session_store
 from odoo.tools import mute_logger
 
 from ...models import res_users as res_users_module
@@ -153,6 +155,25 @@ class TestAuthentikSignin(UnitTestCase):
             self.Users.authenticate(credential, {"interactive": True})
         auth_info = self.Users.authenticate({**credential, "token": "token-2"}, {"interactive": True})
         self.assertEqual(auth_info["uid"], user.id)
+
+    def test_live_updates_accept_the_session_after_each_signin(self) -> None:
+        claims = {"sub": "live-updates", "email": "live-updates@example.test"}
+        login = self._signin(claims)
+        user = self.Users.search([("login", "=", login)])
+        store = session_store()
+        session = store.new()
+        session.update(get_default_session(), db=self.env.cr.dbname, uid=user.id, login=login)
+        session["session_token"] = user._compute_session_token(session.sid)
+        store.save(session)
+        self.addCleanup(store.delete, session)
+
+        self.assertIn(session.sid, check_sessions(self.env.cr, [session]))
+        self.assertEqual(self._signin(claims, access_token="token-2"), login)
+        self.assertIn(session.sid, check_sessions(self.env.cr, [session]))
+
+        user.with_user(user).remove_oauth_access_token()
+        self.env.flush_all()
+        self.assertNotIn(session.sid, check_sessions(self.env.cr, [session]))
 
     def test_clearing_oauth_token_keeps_old_sessions_revoked_after_signin(self) -> None:
         claims = {"sub": "revoked", "email": "revoked@example.test"}

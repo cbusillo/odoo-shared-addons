@@ -10,7 +10,7 @@ from odoo import Command, api, fields, models
 from odoo.addons.auth_signup.models.res_users import SignupError
 from odoo.exceptions import AccessDenied, UserError
 from odoo.http import request
-from odoo.tools import single_email_re
+from odoo.tools import SQL, single_email_re
 
 from .authentik_config import (
     AUTHENTIK_CALLBACK_MODE_PARAM,
@@ -67,14 +67,19 @@ class ResUsers(models.Model):
     def _get_invalidation_fields(self) -> set[str]:
         return super()._get_invalidation_fields() | {"authentik_session_key"}
 
-    def _session_token_get_values(self) -> tuple[tuple[str, object], ...] | Literal[False]:
-        values = super()._session_token_get_values()
-        if not values:
-            return values
-        session_key = self.sudo().authentik_session_key
-        if not session_key:
-            return values
-        return tuple((name, session_key if name == "oauth_access_token" and value else value) for name, value in values)
+    def _get_session_token_query_params(self) -> dict[str, SQL]:
+        params = super()._get_session_token_query_params()
+        credential = SQL.identifier(self._table, "oauth_access_token")
+        session_key = SQL.identifier(self._table, "authentik_session_key")
+        lasting_credential = SQL(
+            """CASE WHEN %(credential)s <> '' AND %(session_key)s <> '' THEN %(session_key)s ELSE %(credential)s END
+               AS oauth_access_token""",
+            credential=credential,
+            session_key=session_key,
+        )
+        code, values, to_flush = params["select"]._sql_tuple
+        params["select"] = SQL(code.replace(credential._sql_tuple[0], lasting_credential._sql_tuple[0]), *values, to_flush=to_flush)
+        return params
 
     def _authentik_signin_values(self, access_token: str) -> "odoo.values.res_users":
         return {"oauth_access_token": access_token, "authentik_session_key": self.sudo().authentik_session_key or uuid4().hex}

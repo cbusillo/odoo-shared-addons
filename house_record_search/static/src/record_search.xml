@@ -18,6 +18,10 @@
         <xpath expr="//i[@t-if='this.state.isLoading']" position="attributes">
             <attribute name="t-if">this.state.isLoading or this.state.recordSearchPending</attribute>
         </xpath>
+        <xpath expr="//div[hasclass('o_command_palette_search')]" position="inside">
+            <button t-if="this.uiService.isSmall" type="button" class="btn-close p-2 align-self-center"
+                    aria-label="Close search" t-on-click="() => this.props.close()"/>
+        </xpath>
         <xpath expr="//div[@id='o_command_empty']" position="after">
             <div t-if="this.state.recordSearchFailed" class="px-4 py-2 text-muted" role="status">
                 Some record results are unavailable.

@@ -1,3 +1,18 @@
 .o_house_record_search {
     max-width: 34rem;
 }
+
+.o_house_record_search .form-control::placeholder {
+    color: currentColor;
+    opacity: 0.8;
+}
+
+.o_command_palette {
+    .o_house_record_hit .text-primary {
+        color: inherit !important;
+    }
+
+    .o_command_category:has(.o_house_record_hit) > .text-muted {
+        opacity: 1 !important;
+    }
+}

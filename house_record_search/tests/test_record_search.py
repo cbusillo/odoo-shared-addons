@@ -74,8 +74,11 @@ class TestRecordSearchBrowser(HttpCase):
     def test_home_and_shortcut_open_records_and_exact_results_precede_partial(self) -> None:
         other = self.env["res.partner"].create({"name": "Searchproof Other", "phone": "+1 555-123-1234"})
         contact = self.env["res.partner"].create({"name": "Name Searchproof"})
+        product_name = None
         if PRODUCT_MODEL in self.env:
-            _create_optional_fixture(self.env, PRODUCT_MODEL, {"name": "Searchproof"})
+            product_name = _create_optional_fixture(
+                self.env, PRODUCT_MODEL, {"name": "Searchproof", "default_code": "SP-48277"}
+            ).display_name
         self.browser_js(
             "/odoo",
             f"""(async () => {{
@@ -110,12 +113,12 @@ class TestRecordSearchBrowser(HttpCase):
                 input.value = "Searchproof";
                 input.dispatchEvent(new InputEvent("input", {{ bubbles: true }}));
                 await waitFor(() => findRecord(otherName));
-                if ({json.dumps(PRODUCT_MODEL in self.env)}) {{
-                    await waitFor(() => findRecord("Searchproof"));
-                }}
-                if ({json.dumps(PRODUCT_MODEL in self.env)} &&
-                    document.querySelector(".o_house_record_hit").textContent.trim() !== "Searchproof") {{
-                    throw new Error("A partial record preceded the exact match");
+                const productName = {json.dumps(product_name)};
+                if (productName) {{
+                    await waitFor(() => findRecord(productName));
+                    if (document.querySelector(".o_house_record_hit").textContent.trim() !== productName) {{
+                        throw new Error("A partial record preceded the exact match");
+                    }}
                 }}
                 findRecord(contactName).click();
                 await waitFor(() => !document.querySelector(palette) && opened(contactName));

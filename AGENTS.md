@@ -47,8 +47,9 @@ The Director's decision on [#419](https://github.com/cbusillo/odoo-shared-addons
   change that still needs a hands-on test stays in its pull request until it
   passes. A test of a device nobody uses yet holds only that device.
 - Every Client whose release picks up a change reads its Client test notes word
-  for word. Write steps any Client can follow on their own Testing site, and name
-  no Client, person or preview, or write "Nothing for the Client to test".
+  for word. Write steps any Client can follow on their own Testing site, with
+  made-up examples and nothing from one Client: no name, person, preview or
+  data. Otherwise write "Nothing for the Client to test: <reason>".
 - Never copy shared code into a product, not even as a temporary prototype.
 - A product seat that needs shared work files the issue here. If the
   shared-layers seat hasn't picked it up within 30 minutes, the product seat

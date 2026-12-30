@@ -243,7 +243,9 @@ patch(CommandPalette.prototype, {
             isRecordQuery(term) &&
             (this.state.isLoading || this.state.recordSearchPending)
         ) {
-            this.houseEnter = event.ctrlKey || event.metaKey ? null : term;
+            const search = searches.get(this);
+            const selected = search?.term === term && search.selection;
+            this.houseEnter = event.ctrlKey || event.metaKey || selected ? null : term;
             event.preventDefault();
             event.stopPropagation();
             return;
@@ -352,13 +354,17 @@ patch(CommandPalette.prototype, {
                         ...Object.fromEntries(groups.map(({ category, label }) => [category, label])),
                     },
                 };
-                await render({ recordCommands: groups.flatMap((group) => group.commands) });
+                search.rendered = render({ recordCommands: groups.flatMap((group) => group.commands) });
             }
+            if (--search.remaining) {
+                return;
+            }
+            await search.rendered;
             if (!isCurrent()) {
                 return;
             }
-            this.state.recordSearchPending = --search.remaining > 0;
-            if (!search.remaining && this.houseEnter === search.term) {
+            this.state.recordSearchPending = false;
+            if (this.houseEnter === search.term) {
                 this.houseEnter = null;
                 const exact = search.results.flatMap(([, result, action]) =>
                     result.hits.filter((hit) => hit.exact).map(({ id }) =>

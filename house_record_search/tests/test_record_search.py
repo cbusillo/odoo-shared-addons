@@ -52,7 +52,9 @@ class TestRecordSearch(TransactionCase):
         kinds["contacts"] = replace(kinds["contacts"], title_fields=(("parent_id",),))
         with patch.object(type(search), "_search_kinds", return_value=kinds):
             hits = search._find("contacts", contact.name)["hits"]
-        self.assertEqual([(hit["id"], hit["name"], hit["detail"]) for hit in hits], [(contact.id, contact.name, "")])
+        self.assertEqual(
+            [(hit["id"], hit["name"], hit["detail"]) for hit in hits], [(contact.id, contact.with_user(user).display_name, "")]
+        )
 
     def test_number_matching_and_open_before_closed_or_archived(self) -> None:
         if ORDER_MODEL not in self.env:

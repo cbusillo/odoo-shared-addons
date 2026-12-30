@@ -325,7 +325,7 @@ class RecordSearch(models.AbstractModel):
 Use `scope` for a fixed model subset. It applies to search and to the list
 opened by Show all, so use a domain the web client can receive. When the
 native list cannot apply the same search, set `show_all=False`. Use `list_action` for an existing native window action. Its list uses the
-kind's scope and a contains match on its exact and contains fields.
+kind's scope and a contains match on its native name and configured fields.
 Use `title_fields` to choose title segments in display order. Each segment
 lists fallback fields, and the normal display name is the fallback for an
 empty title. The main text and details use the same read checks. Set

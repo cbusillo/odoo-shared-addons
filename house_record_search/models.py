@@ -183,9 +183,11 @@ class RecordSearch(models.AbstractModel):
         details = _read_details(found, kind) if found else {}
         list_domain = kind.scope
         if kind.list_action:
-            list_domain &= Domain.OR(
-                Domain(name, "ilike", escape_like_value(term)) for name in dict.fromkeys((*kind.exact_fields, *kind.contains_fields))
-            )
+            lookup_fields = dict.fromkeys(("display_name", *kind.exact_fields, *kind.contains_fields))
+            wanted = Domain.OR(Domain(name, "ilike", escape_like_value(term)) for name in lookup_fields)
+            if term.isascii() and term.isdecimal():
+                wanted |= Domain.OR(Domain(name, "ilike", term.lstrip("0") or "0") for name in kind.number_fields)
+            list_domain &= wanted
         return {
             "model": kind.model,
             "label": kind.label,

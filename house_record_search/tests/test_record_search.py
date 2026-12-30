@@ -260,7 +260,7 @@ class TestRecordSearchBrowser(HttpCase):
                 }};
                 XMLHttpRequest.prototype.send = function(body) {{
                     const request = this.holdSearch && JSON.parse(body).params;
-                    if (request?.term.startsWith("Waitkey-")) {{
+                    if (request?.term?.startsWith("Waitkey-")) {{
                         const queue = held.get(request.term) || [];
                         queue.push([request.kind, () => new Promise((resolve) => {{
                             this.addEventListener("loadend", resolve, {{ once: true }});

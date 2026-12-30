@@ -1,7 +1,8 @@
 <odoo>
     <template id="webclient_pwa_branding" inherit_id="web.webclient_bootstrap">
         <xpath expr="//link[@rel='apple-touch-icon']" position="replace">
-            <link rel="apple-touch-icon" t-att-href="request.env['ir.http']._pwa_apple_touch_icon()"/>
+            <t t-if="not request.env['ir.http']._pwa_has_company_icon()">$0</t>
+            <link t-else="" rel="apple-touch-icon" href="/environment_banner/pwa-icon/180"/>
         </xpath>
     </template>
 </odoo>

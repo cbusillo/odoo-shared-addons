@@ -56,9 +56,3 @@ class IrHttp(models.AbstractModel):
     @api.model
     def _pwa_has_company_icon(self) -> bool:
         return self._platform_instance() == "prod" and not self._pwa_company().uses_default_logo
-
-    @api.model
-    def _pwa_apple_touch_icon(self) -> str:
-        if self._pwa_has_company_icon():
-            return f"{PWA_ICON_PATH}/180"
-        return "/web/static/img/odoo-icon-ios.png"

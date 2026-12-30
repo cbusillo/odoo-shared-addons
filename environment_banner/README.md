@@ -16,8 +16,9 @@ Existing `environment_banner.enabled` and
 
 The backend installable app uses the database's main company name. On `prod`,
 a custom raster company logo appears in the PWA manifest and Safari touch
-icon. The logo is centered on a white square and fits inside the maskable
-safe area. An absent or default logo uses Odoo artwork. Other lanes use Odoo
+icon. The logo is centered on a white square, and its visible part fills the
+maskable safe area. Empty space around the logo doesn't shrink it. An absent or
+default logo keeps the icon from Odoo or from the product's own add-on. Other lanes use Odoo
 artwork and add the lane to the app name. A missing lane reads
 “Non-production.”
 

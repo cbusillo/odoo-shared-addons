@@ -281,6 +281,7 @@ class TestRecordSearchBrowser(HttpCase):
                 const replacement = {json.dumps(replacement.name)};
                 const trigger = document.querySelector(".o_house_record_search button");
                 for (const character of unique) key(document.body, character);
+                await waitFor(() => input()?.value === unique, "Home did not transfer the buffered text");
                 key(document.body, "Enter");
                 await send(unique, "contacts");
                 await waitFor(

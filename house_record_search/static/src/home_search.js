@@ -20,18 +20,22 @@ export class RecordSearchBox extends Component {
             event.target !== document.activeElement ||
             event.defaultPrevented ||
             event.isComposing ||
-            event.repeat ||
             event.ctrlKey ||
             event.metaKey ||
-            event.altKey ||
-            !/^[\p{L}\p{N}]$/u.test(event.key)
+            event.altKey
         ) {
             return;
         }
         if (this.homeSearch && this.homeSearch.pending !== null) {
-            this.homeSearch.pending += event.key;
+            if (event.key === "Backspace") {
+                this.homeSearch.pending = [...this.homeSearch.pending].slice(0, -1).join("");
+            } else if (/^[\p{L}\p{M}\p{N}\p{P}\p{S}\p{Zs}]$/u.test(event.key)) {
+                this.homeSearch.pending += event.key;
+            } else {
+                return;
+            }
             event.preventDefault();
-        } else if (this.openRecordSearch(event.key)) {
+        } else if (!event.repeat && /^[\p{L}\p{N}]$/u.test(event.key) && this.openRecordSearch(event.key)) {
             event.preventDefault();
         }
     }

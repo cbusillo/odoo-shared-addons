@@ -151,11 +151,16 @@ class TestRecordSearchBrowser(HttpCase):
                 await waitFor(() => !document.querySelector(palette) && document.activeElement === trigger);
                 trigger.dispatchEvent(new FocusEvent("focus"));
                 if (document.querySelector(palette)) throw new Error("Restored focus reopened Home search");
-                for (const [key, options] of [["a", {{ ctrlKey: true }}], ["a", {{ isComposing: true }}], ["F2", {{}}]]) {{
+                for (const [key, options] of [["a", {{ ctrlKey: true }}], ["a", {{ isComposing: true }}], ["F2", {{}}], ["#", {{}}]]) {{
                     if (!keydown(trigger, key, options)) throw new Error("Home intercepted a non-search key");
                 }}
-                for (const digit of "555123") keydown(trigger, digit);
-                await waitFor(() => document.querySelector(palette + " input")?.value === "555123");
+                for (const key of "555-12/#. ") keydown(trigger, key);
+                for (let i = 0; i < 4; i++) keydown(trigger, "Backspace", {{ repeat: i > 0 }});
+                keydown(trigger, "3");
+                const bufferedInput = await waitFor(() => document.querySelector(palette + " input"));
+                if (bufferedInput.value !== "555-123") {{
+                    throw new Error("Home lost characters while opening: " + bufferedInput.value);
+                }}
                 const otherName = {json.dumps(other.name)};
                 await waitFor(() => findRecord(otherName));
                 findRecord(otherName).click();

@@ -10,4 +10,10 @@
         "wizard/repair_labor_correction_views.xml",
         "views/repair_order_views.xml",
     ],
+    "assets": {
+        "web.assets_backend": [
+            "repair_labor_timer/static/src/repair_timer.js",
+            "repair_labor_timer/static/src/repair_timer.xml",
+        ],
+    },
 }

@@ -33,15 +33,22 @@ class TestRepairLabor(TransactionCase):
     def test_two_mechanics_post_own_hours_and_cost(self) -> None:
         self.repair_as_mechanic.action_start_repair_labor()
         self.repair_as_mechanic.action_start_repair_labor()
-        self.repair.with_user(self.second_mechanic).action_start_repair_labor()
+        repair_as_second_mechanic = self.repair.with_user(self.second_mechanic)
+        repair_as_second_mechanic.action_start_repair_labor()
         self.assertEqual(len(self.repair.repair_labor_session_ids), 2)
         self.assertTrue(self.repair_as_mechanic.repair_labor_running)
+        self.assertEqual(self.repair_as_mechanic.repair_labor_elapsed_seconds, 0)
+        first_session = self.repair.repair_labor_session_ids.filtered(lambda session: session.user_id == self.mechanic)
+        first_session.started_at = fields.Datetime.subtract(fields.Datetime.now(), hours=1)
+        self.assertEqual(self.repair_as_mechanic.repair_labor_elapsed_seconds, 3600)
+        self.assertEqual(repair_as_second_mechanic.repair_labor_elapsed_seconds, 0)
         self.repair.repair_labor_session_ids.started_at = fields.Datetime.subtract(fields.Datetime.now(), hours=1)
         self.repair_as_mechanic.action_stop_repair_labor()
         self.repair_as_mechanic.action_stop_repair_labor()
         self.assertFalse(self.repair_as_mechanic.repair_labor_running)
-        self.assertTrue(self.repair.with_user(self.second_mechanic).repair_labor_running)
-        self.repair.with_user(self.second_mechanic).action_stop_repair_labor()
+        self.assertEqual(self.repair_as_mechanic.repair_labor_elapsed_seconds, 0)
+        self.assertTrue(repair_as_second_mechanic.repair_labor_running)
+        repair_as_second_mechanic.action_stop_repair_labor()
         self.assertEqual(len(self.repair.timesheet_ids), 2)
         self.assertFalse(self.repair.company_id.repair_labor_project_id.message_partner_ids)
         self.assertEqual(self.repair.timesheet_ids.employee_id.user_id, self.mechanic | self.second_mechanic)
@@ -49,6 +56,15 @@ class TestRepairLabor(TransactionCase):
         self.assertAlmostEqual(self.repair.repair_labor_cost, 100, places=1)
         with self.assertRaises(AccessError):
             self.repair_as_mechanic.read(["repair_labor_cost"])
+
+    def test_short_recorded_session_keeps_duration_and_cost(self) -> None:
+        repair = self.repair.with_user(self.second_mechanic)
+        session = repair._start_repair_labor()
+        session.sudo().started_at = fields.Datetime.subtract(fields.Datetime.now(), seconds=30)
+        repair.action_stop_repair_labor()
+        self.assertEqual(session.state, "recorded")
+        self.assertAlmostEqual(session.duration_hours, 30 / 3600)
+        self.assertAlmostEqual(self.repair.repair_labor_cost, 0.5)
 
     def test_held_time_can_only_be_corrected_by_an_approver(self) -> None:
         self.repair_as_mechanic.action_start_repair_labor()

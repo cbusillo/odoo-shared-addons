@@ -1,6 +1,7 @@
 import "@web/webclient/menus/menu_providers";
 import { Component, onWillDestroy, t, useOnChange, useProps } from "@odoo/owl";
 import { CommandPalette, defaultCommandItemProps } from "@web/core/commands/command_palette";
+import { Domain } from "@web/core/domain";
 import { _t } from "@web/core/l10n/translation";
 import { rpc } from "@web/core/network/rpc";
 import { registry } from "@web/core/registry";
@@ -67,7 +68,11 @@ export function isRecordQuery(term) {
 async function openRecords(action, result, { id, term }) {
     if (!id && result.list_action) {
         const list = await action.loadAction(result.list_action);
-        await action.doAction({ ...list, domain: result.list_domain });
+        await action.doAction({
+            ...list,
+            views: list.views.filter(([, type]) => type !== "search"),
+            domain: Domain.and([list.domain, result.list_domain]).toList(),
+        });
         return;
     }
     action.doAction({

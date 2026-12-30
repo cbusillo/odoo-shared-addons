@@ -12,6 +12,7 @@ class RepairOrder(models.Model):
 
     repair_labor_session_ids = fields.One2many("repair.labor.session", "repair_order_id", string="Labor")
     repair_labor_running = fields.Boolean(compute="_compute_repair_labor_running", compute_sudo=True)
+    repair_labor_elapsed_seconds = fields.Integer(compute="_compute_repair_labor_running", compute_sudo=True)
     repair_labor_cost = fields.Monetary(
         string="Labor Cost",
         compute="_compute_repair_labor_cost",
@@ -24,12 +25,15 @@ class RepairOrder(models.Model):
     repair_labor_currency_id = fields.Many2one(related="company_id.currency_id")
 
     @api.depends_context("uid")
-    @api.depends("repair_labor_session_ids.user_id", "repair_labor_session_ids.stopped_at")
+    @api.depends("repair_labor_session_ids.user_id", "repair_labor_session_ids.started_at", "repair_labor_session_ids.stopped_at")
     def _compute_repair_labor_running(self) -> None:
+        now = fields.Datetime.now()
         for repair in self:
-            repair.repair_labor_running = any(
-                session.user_id.id == self.env.uid and not session.stopped_at for session in repair.repair_labor_session_ids
+            own_session = repair.repair_labor_session_ids.filtered(
+                lambda session: session.user_id.id == self.env.uid and not session.stopped_at
             )
+            repair.repair_labor_running = bool(own_session)
+            repair.repair_labor_elapsed_seconds = max(0, int((now - own_session.started_at).total_seconds())) if own_session else 0
 
     @api.depends(
         "repair_labor_currency_id",
@@ -58,7 +62,7 @@ class RepairOrder(models.Model):
         self.ensure_one()
         self.check_access("write")
         if self.state != "confirmed":
-            raise UserError(self.env._("Confirm the repair before starting work."))
+            raise UserError(self.env._("Confirm the repair before using Start Timer."))
         self._start_repair_labor()
 
     def action_stop_repair_labor(self) -> None:
@@ -76,7 +80,7 @@ class RepairOrder(models.Model):
         self.ensure_one()
         self.check_access("write")
         if self.state in ("done", "cancel"):
-            raise UserError(self.env._("Work cannot start on a finished or cancelled repair."))
+            raise UserError(self.env._("A repair timer cannot start on a finished or canceled repair."))
         running = self._running_repair_labor()
         if running.repair_order_id.id == self.id:
             return running.with_env(self.env)
@@ -92,7 +96,7 @@ class RepairOrder(models.Model):
             )
         )
         if not employee:
-            raise UserError(self.env._("Link your user to an employee in this company before starting work."))
+            raise UserError(self.env._("Link your user to an employee in this company before using Start Timer."))
         started_at = fields.Datetime.now()
         return running._switch_to_repair(self, employee, started_at).with_env(self.env)
 

@@ -34,7 +34,9 @@ class RepairLaborSession(models.Model):
     )
     duration_hours = fields.Float(string="Actual Labor", related="timesheet_id.unit_amount")
 
-    _one_running_per_user = models.UniqueIndex("(user_id) WHERE stopped_at IS NULL", "Stop your running repair timer first.")
+    _one_running_per_user = models.UniqueIndex(
+        "(user_id) WHERE stopped_at IS NULL", "Use Stop Timer to end your current repair timer first."
+    )
 
     @api.depends("stopped_at", "timesheet_id", "discarded")
     def _compute_state(self) -> None:

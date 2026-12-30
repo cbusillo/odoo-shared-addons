@@ -88,18 +88,18 @@ class TestRecordSearch(TransactionCase):
     def test_scope_filters_direct_and_alternate_matches(self) -> None:
         company, person = self.env["res.partner"].create(
             [
-                {"name": "Outside query", "ref": "Scoped-902", "is_company": True},
-                {"name": "Scoped-902", "ref": "Scoped-902"},
+                {"name": "Outside query", "city": "Scoped-902"},
+                {"name": "Scoped-902", "city": "Scoped-902"},
             ]
         )
         search = self.env["house.record.search"]
         kinds = search._search_kinds()
-        scope = fields.Domain("is_company", "=", True)
+        scope = fields.Domain("id", "=", company.id)
         kinds["contacts"] = replace(
             kinds["contacts"],
             exact_fields=("name",),
             number_fields=(),
-            extra_matches=lambda operator, term: fields.Domain("ref", operator, term),
+            extra_matches=lambda operator, term: fields.Domain("city", operator, term),
             scope=scope,
         )
         with patch.object(type(search), "_search_kinds", return_value=kinds):

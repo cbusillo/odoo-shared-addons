@@ -323,11 +323,10 @@ class RecordSearch(models.AbstractModel):
 ```
 
 Use `scope` for a fixed model subset. It applies to search and to the list
-opened by Show all, so use a domain the web client can receive. When the
-native list cannot apply the same search, set `show_all=False`. Use
+opened by Show all, so use a domain the web client can receive. Use
 `list_action` for an existing native window action. The list keeps the kind's
 scope and uses a removable filter for the typed text and any serializable
-exact-match extension. Set `closed_order` to order exact and partial finished
+match extension. Set `closed_order` to order exact and partial finished
 matches by a model field, such as completion date.
 Use `title_fields` to choose title segments in display order. Each segment
 lists fallback fields, and the normal display name is the fallback for an

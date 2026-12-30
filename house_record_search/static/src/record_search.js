@@ -130,7 +130,7 @@ function recordGroups(results, term) {
                 rank: Math.min(...hits.map(rankOf)),
                 sequence: result.sequence,
                 priority: result.priority,
-                commands: result.show_all ? [showAll, ...records] : records,
+                commands: [showAll, ...records],
             };
         })
         .sort((a, b) => a.priority - b.priority || a.rank - b.rank || a.sequence - b.sequence);

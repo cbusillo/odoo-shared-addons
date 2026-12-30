@@ -30,7 +30,6 @@ class SearchKind:
     scope: Domain = field(default_factory=lambda: Domain.TRUE)
     extra_matches: Callable[[str, str], Domain] | None = None
     priority: int = 0
-    show_all: bool = True
     title_fields: tuple[tuple[str, ...], ...] = ()
     detail_limit: int = 1
     list_action: str = ""
@@ -64,16 +63,10 @@ def _phone_domain(term: str) -> Domain:
     return Domain.custom(to_sql=to_sql)
 
 
-def _partial_matches(records: BaseModel, kind: SearchKind, term: str, domain: Domain, limit: int) -> BaseModel:
+def _partial_matches(records: BaseModel, term: str, domain: Domain, extra: Domain, limit: int) -> BaseModel:
     ids = [record_id for record_id, _label in records.name_search(term, domain=domain, limit=limit)]
-    if remaining := limit - len(ids):
-        extra = Domain.OR(Domain(name, "ilike", escape_like_value(term)) for name in kind.contains_fields)
-        if kind.extra_matches:
-            extra |= kind.extra_matches("ilike", term)
-        if kind.model == "res.partner":
-            extra |= _phone_domain(term)
-        if not extra.is_false():
-            ids += records.search(domain & Domain("id", "not in", ids) & extra, limit=remaining).ids
+    if (remaining := limit - len(ids)) and not extra.is_false():
+        ids += records.search(domain & Domain("id", "not in", ids) & extra, limit=remaining).ids
     return records.browse(ids)._filtered_access("read")
 
 
@@ -168,6 +161,10 @@ class RecordSearch(models.AbstractModel):
         records = self.env[kind.model].with_context(active_test=False)
         exact_extra = kind.extra_matches("=ilike", term) if kind.extra_matches else Domain.FALSE
         exact = _exact_domain(kind, term) | exact_extra
+        partial_extra = kind.extra_matches("ilike", term) if kind.extra_matches else Domain.FALSE
+        partial = Domain.OR(Domain(name, "ilike", escape_like_value(term)) for name in kind.contains_fields) | partial_extra
+        if kind.model == "res.partner":
+            partial |= _phone_domain(term)
         lookup_fields = dict.fromkeys(("display_name", *kind.exact_fields, *kind.contains_fields))
         contains = Domain.OR(Domain(name, "ilike", escape_like_value(term)) for name in lookup_fields)
         hits = []
@@ -185,9 +182,9 @@ class RecordSearch(models.AbstractModel):
             if remaining := limit - len(matches):
                 scope = domain & Domain("id", "not in", matches.ids)
                 remainder = (
-                    records.search(scope & contains, order=order, limit=remaining)
+                    records.search(scope & (contains | partial_extra), order=order, limit=remaining)
                     if order
-                    else _partial_matches(records, kind, term, scope, remaining)
+                    else _partial_matches(records, term, scope, partial, remaining)
                 )
             for is_exact, batch in ((True, matches), (False, remainder)):
                 found |= batch
@@ -195,7 +192,7 @@ class RecordSearch(models.AbstractModel):
         details = _read_details(found, kind) if found else {}
         list_filter = Domain.TRUE
         if kind.list_action:
-            wanted = contains | exact_extra
+            wanted = contains | exact_extra | partial_extra
             if term.isascii() and term.isdecimal():
                 wanted |= Domain.OR(Domain(name, "ilike", term.lstrip("0") or "0") for name in kind.number_fields)
             list_filter = wanted
@@ -204,7 +201,6 @@ class RecordSearch(models.AbstractModel):
             "label": kind.label,
             "sequence": kind.sequence,
             "priority": kind.priority,
-            "show_all": kind.show_all,
             "list_action": kind.list_action,
             "scope": list(kind.scope),
             "list_filter": list(list_filter),

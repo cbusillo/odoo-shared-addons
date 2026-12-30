@@ -39,6 +39,8 @@ image. Docker Buildx exports the dependency source files without starting Odoo.
 
 ## Addon Inventory
 
+- [`house_record_search`](#extend-record-search) finds contacts, products and sales orders from Ctrl+K and the Home app grid.
+
 - [`purchase_vendor_quote`](purchase_vendor_quote/README.md) lets vendors quote prices from the emailed RFQ link on participating tenants.
 - `purchase_rfq_privacy` keeps electronic order files and portal sidebar totals off RFQs until confirmation. It uses the quotation report for unconfirmed orders in the portal and auto-installs with Purchase UBL BIS 3. Include it in the release’s add-on installation list if Purchase UBL BIS 3 is already installed.
 
@@ -280,6 +282,55 @@ into `ADDON_TEST_ROOT`. It installs Audit Log, Passkeys, TOTP, Calendar, and CRM
 for the neutralization tests. CI selects the full repository root and installs
 the test addon through its support root. [Test rules](AGENTS.md#tests) own
 safety-module selection.
+
+## Extend record search
+
+Install `house_record_search` alongside House Standard. It discovers contacts,
+products and sales orders from the installed Odoo models. Ordinary result
+matching uses each model's `name_search`, including any installed Smart
+Searches configuration. Show all opens the kind's normal list, filtered by what
+was typed through the search view's `name` field.
+
+A product add-on can depend on `house_record_search` and its own model's
+add-on, then extend the search kinds. Each kind has one group of results, with
+closed records last. Kinds with an exact match come first, then lower sequences.
+
+```text
+from dataclasses import replace
+
+from odoo import models
+
+from odoo.addons.house_record_search.models import SearchKind
+
+
+class RecordSearch(models.AbstractModel):
+    _inherit = "house.record.search"
+
+    def _search_kinds(self) -> dict[str, SearchKind]:
+        kinds = super()._search_kinds()
+        kinds["contacts"] = replace(kinds["contacts"], sequence=90)
+        kinds["equipment"] = SearchKind(
+            "example.equipment",
+            self.env._("Equipment"),
+            15,
+            exact_fields=("name", "reference"),
+            number_fields=("reference",),
+            detail_fields=("location_id",),
+            icon="inventory_2",
+        )
+        return kinds
+```
+
+Use a `closed` Odoo domain and a translated `closed_label` to include and
+mark older records. Set `exact_fields` for literal matches and `number_fields`
+for identifiers with a numeric suffix. These fields supplement the model's
+normal name search. Set `detail_fields` to an ordered tuple of character or
+many-to-one fields. The first readable, nonempty value is shown beside the
+name. `icon` takes an Odoo icon name.
+
+For a focused local run, select `house_record_search` and copy
+`.github/addon-test-support/house_record_search_test_dependencies` into
+`ADDON_TEST_ROOT` to exercise the optional catalog and sales kinds.
 
 ## Shared style checks
 

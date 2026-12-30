@@ -321,6 +321,14 @@ class RecordSearch(models.AbstractModel):
         return kinds
 ```
 
+Use `scope` for a fixed model subset. It applies to search and to the list
+opened by Show all, so use a domain the web client can receive. When the
+native list cannot apply the same search, set `show_all=False`. An
+`extra_matches(operator, term)` callback can supply another domain in the
+searcher's environment, for example for identifiers kept on a related model.
+It receives the raw term with either `=ilike` or `ilike`. Lower `priority`
+values put groups first even when another group has a stronger match.
+
 Use a `closed` Odoo domain and a translated `closed_label` to include and
 mark older records. Set `exact_fields` for literal matches and `number_fields`
 for identifiers with a numeric suffix. These fields supplement the model's

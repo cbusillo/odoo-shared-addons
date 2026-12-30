@@ -2,7 +2,7 @@ import json
 from dataclasses import replace
 from unittest.mock import patch
 
-from odoo import Command, api
+from odoo import Command, api, fields
 from odoo.addons.house_record_search.models import SearchKind
 from odoo.models import BaseModel
 from odoo.tests import HttpCase, TransactionCase, tagged
@@ -84,6 +84,32 @@ class TestRecordSearch(TransactionCase):
         with patch.object(type(search), "_search_kinds", return_value=kinds):
             self.assertEqual(search._find("contacts", "company")["sequence"], 90)
             self.assertEqual([hit["id"] for hit in search._find("companies", company.name)["hits"]], [company.id])
+
+    def test_scope_filters_direct_and_alternate_matches(self) -> None:
+        company, person = self.env["res.partner"].create(
+            [
+                {"name": "Outside query", "ref": "Scoped-902", "is_company": True},
+                {"name": "Scoped-902", "ref": "Scoped-902"},
+            ]
+        )
+        search = self.env["house.record.search"]
+        kinds = search._search_kinds()
+        scope = fields.Domain("is_company", "=", True)
+        kinds["contacts"] = replace(
+            kinds["contacts"],
+            exact_fields=("name",),
+            number_fields=(),
+            extra_matches=lambda operator, term: fields.Domain("ref", operator, term),
+            scope=scope,
+        )
+        with patch.object(type(search), "_search_kinds", return_value=kinds):
+            for term, exact in ((person.name, True), ("Scoped", False)):
+                result = search._find("contacts", term)
+                self.assertEqual([(hit["id"], hit["exact"]) for hit in result["hits"]], [(company.id, exact)])
+                self.assertEqual(
+                    self.env["res.partner"].search(fields.Domain(result["scope"]) & fields.Domain("id", "=", person.id)),
+                    person.browse(),
+                )
 
 
 @tagged("-at_install", "post_install")

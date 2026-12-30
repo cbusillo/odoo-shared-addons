@@ -1,4 +1,5 @@
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from odoo import models
@@ -25,6 +26,10 @@ class SearchKind:
     closed_label: str = ""
     icon: str = "search"
     detail_fields: tuple[str, ...] = ()
+    scope: Domain = field(default_factory=lambda: Domain.TRUE)
+    extra_matches: Callable[[str, str], Domain] | None = None
+    priority: int = 0
+    show_all: bool = True
 
 
 def _number_domain(field_name: str, digits: str) -> Domain:
@@ -39,7 +44,7 @@ def _exact_domain(kind: SearchKind, term: str) -> Domain:
     if term.isascii() and term.isdecimal():
         digits = term.lstrip("0") or "0"
         exact |= Domain.OR(_number_domain(field_name, digits) for field_name in kind.number_fields)
-    return exact
+    return exact | kind.extra_matches("=ilike", term) if kind.extra_matches else exact
 
 
 def _phone_domain(term: str) -> Domain:
@@ -59,6 +64,8 @@ def _partial_matches(records: BaseModel, kind: SearchKind, term: str, domain: Do
     ids = [record_id for record_id, _label in records.name_search(term, domain=domain, limit=limit)]
     if remaining := limit - len(ids):
         extra = Domain.OR(Domain(name, "ilike", escape_like_value(term)) for name in kind.contains_fields)
+        if kind.extra_matches:
+            extra |= kind.extra_matches("ilike", term)
         if kind.model == "res.partner":
             extra |= _phone_domain(term)
         if not extra.is_false():
@@ -153,6 +160,7 @@ class RecordSearch(models.AbstractModel):
             (~kind.closed, OPEN_LIMIT, ""),
             (kind.closed, CLOSED_LIMIT, kind.closed_label or self.env._("Closed")),
         ):
+            domain &= kind.scope
             if domain.is_false():
                 continue
             matches = records.search(domain & exact, limit=limit)
@@ -168,6 +176,9 @@ class RecordSearch(models.AbstractModel):
             "model": kind.model,
             "label": kind.label,
             "sequence": kind.sequence,
+            "priority": kind.priority,
+            "show_all": kind.show_all,
+            "scope": list(kind.scope),
             "icon": kind.icon,
             "hits": [hit | details[hit["id"]] for hit in hits],
         }
@@ -180,6 +191,6 @@ class IrHttp(models.AbstractModel):
         info = super().session_info()
         kinds = self.env["house.record.search"]._readable_kinds()
         info["house_record_search_kinds"] = {
-            key: kind.label for key, kind in sorted(kinds.items(), key=lambda item: item[1].sequence)
+            key: kind.label for key, kind in sorted(kinds.items(), key=lambda item: (item[1].priority, item[1].sequence))
         }
         return info

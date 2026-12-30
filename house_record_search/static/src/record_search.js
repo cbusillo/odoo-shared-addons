@@ -72,6 +72,7 @@ function openRecords(action, result, { id, term }) {
                   [false, "list"],
                   [false, "form"],
               ],
+        domain: id ? [] : result.scope,
         context: term ? { search_default_name: term } : {},
     });
 }
@@ -106,10 +107,11 @@ function recordGroups(results, term) {
                 label: result.label,
                 rank: rankOf(hits[0]),
                 sequence: result.sequence,
-                commands: [showAll, ...records],
+                priority: result.priority,
+                commands: result.show_all ? [showAll, ...records] : records,
             };
         })
-        .sort((a, b) => a.rank - b.rank || a.sequence - b.sequence);
+        .sort((a, b) => a.priority - b.priority || a.rank - b.rank || a.sequence - b.sequence);
 }
 
 const menu = providers.get("menu");

@@ -33,9 +33,14 @@ A record with a parent outside the result appears as a root. Find in chart
 searches within the loaded records and reveals a selected result.
 
 The chart starts top to bottom. Use **Left to right** beside **Fit** to
-switch directions, or **Top to bottom** to switch back. The chart fits the
-visible branches after each switch and keeps collapsed branches closed.
-Your browser remembers the direction for all D3 hierarchy charts on that site.
+switch directions, or **Top to bottom** to switch back. Your browser remembers
+the direction for all D3 hierarchy charts on that site. Switching keeps
+collapsed branches closed.
+
+When the chart opens or changes direction, it fits the visible branches if
+their names stay readable. On larger charts, it starts at the first top-level
+record with a team. Drag to explore the rest, or use **Fit** to see every visible
+branch at once.
 
 PNG contains the currently expanded branches, regardless of pan and zoom.
 If the expanded chart is too large for a readable PNG, collapse branches or

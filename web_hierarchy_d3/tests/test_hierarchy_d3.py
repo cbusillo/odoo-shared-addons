@@ -132,4 +132,6 @@ class TestHierarchyD3(HttpCase):
 
     def test_chart_reports_truncation_and_stable_order(self) -> None:
         tags = self.category.create([{"name": "Same name"} for _ in range(201)])
-        self.open_chart(tags.ids, "limit", {"first": tags[0].id, "last": tags[-1].id})
+        self.open_chart(tags[:3].ids, "small", {"count": len(tags[:3])})
+        tags[-2].parent_id = tags[1]
+        self.open_chart(tags.ids, "limit", {"first": tags[0].id, "last": tags[-1].id, "manager": tags[1].id})

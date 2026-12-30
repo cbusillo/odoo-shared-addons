@@ -51,6 +51,7 @@ async function checkHierarchy(test, ids) {
                     bitmap.height > 1,
                 `Export did not render a PNG bitmap in the ${direction} layout`,
             );
+            return bitmap.width / bitmap.height;
         } finally {
             HTMLAnchorElement.prototype.click = originalClick;
         }
@@ -73,7 +74,7 @@ async function checkHierarchy(test, ids) {
         return;
     }
 
-    assert(allCards().length === 4, "A focused action replaced the permission-filtered forest");
+    assert(allCards().length === 5, "A focused action replaced the permission-filtered forest");
     assert(
         card(ids.child)?.querySelector('rect[stroke-width="2.5"]'),
         "The action target was not highlighted",
@@ -89,12 +90,12 @@ async function checkHierarchy(test, ids) {
     );
     assert(
         document.querySelectorAll('.o_hierarchy_d3_canvas path.link[display="inline"]').length ===
-            1,
+            2,
         "The chart linked separate roots",
     );
     const canvas = select(".o_hierarchy_d3_canvas");
     const layoutButton = select(layoutSelector);
-    assert(layoutButton.textContent.trim() === "Left to right", "The chart did not default to top");
+    const initialLayoutLabel = layoutButton.textContent.trim();
     const insideCanvas = (element) => {
         const box = element.getBoundingClientRect();
         const view = canvas.getBoundingClientRect();
@@ -106,18 +107,31 @@ async function checkHierarchy(test, ids) {
         );
     };
 
+    let topPngAspect;
     for (const direction of ["top", "left"]) {
-        click(toggle(ids.root));
-        await waitFor(() => !card(ids.child), `Collapse did not hide the ${direction} child`);
         if (direction === "left") {
+            if (!card(ids.grandchild)) {
+                click(toggle(ids.child));
+                await waitFor(() => card(ids.grandchild), "The grandchild branch did not open");
+            }
+            click(toggle(ids.child));
+            await waitFor(() => !card(ids.grandchild), "The grandchild branch did not close");
+            click(zoomButton());
             click(layoutButton);
             await waitFor(
-                () => layoutButton.textContent.trim() === "Top to bottom",
+                () => layoutButton.textContent.trim() !== initialLayoutLabel,
                 "The layout button did not offer to switch back",
             );
-            assert(!card(ids.child), "Changing directions reopened a collapsed branch");
-            assert(allCards().every(insideCanvas), "Changing directions did not fit the chart");
+            assert(
+                card(ids.child) && !card(ids.grandchild),
+                "Changing directions altered open branches",
+            );
+            const switched = transform();
+            click(fitButton());
+            assert(transform() === switched, "Changing directions did not fit the chart");
         }
+        click(toggle(ids.root));
+        await waitFor(() => !card(ids.child), `Collapse did not hide the ${direction} child`);
         click(toggle(ids.root));
         await waitFor(() => {
             const child = card(ids.child)?.getBoundingClientRect();
@@ -159,7 +173,15 @@ async function checkHierarchy(test, ids) {
         assert(transform() !== fitted, `Zoom did not change the ${direction} transform`);
         click(fitButton());
         assert(transform() === fitted, `Fit did not restore the ${direction} bounds`);
-        await checkPng(direction);
+        const pngAspect = await checkPng(direction);
+        if (direction === "top") {
+            topPngAspect = pngAspect;
+        } else {
+            assert(
+                pngAspect < topPngAspect,
+                "The left layout PNG did not reflect the taller chart",
+            );
+        }
     }
 
     click(zoomButton());

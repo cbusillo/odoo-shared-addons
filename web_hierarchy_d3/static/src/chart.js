@@ -242,7 +242,7 @@ export function createChart(library, container, data, options) {
     return {
         fit,
         setLayout(layout) {
-            chart.layout(layout).render();
+            chart.layout(layout).update(chart.getChartState().root);
             fit();
         },
         resize({ width, height }) {

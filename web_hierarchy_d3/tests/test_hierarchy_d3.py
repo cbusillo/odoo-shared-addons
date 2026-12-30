@@ -104,6 +104,7 @@ class TestHierarchyD3(HttpCase):
                 {"name": "Inactive chart tag", "active": False},
             ]
         )
+        grandchild = self.category.create({"name": "Synthetic seedling", "parent_id": child.id})
         self.env["ir.access"].create(
             {
                 "name": "Hide synthetic restricted tag",
@@ -114,12 +115,13 @@ class TestHierarchyD3(HttpCase):
         )
         self.assertFalse(self.category.with_user(self.reader).search([("id", "=", protected.id)]))
         self.open_chart(
-            (root | second | child | detached | protected | inactive).ids,
+            (root | second | child | grandchild | detached | protected | inactive).ids,
             "behavior",
             {
                 "root": root.id,
                 "second": second.id,
                 "child": child.id,
+                "grandchild": grandchild.id,
                 "detached": detached.id,
                 "protected": protected.id,
                 "excluded": excluded.id,

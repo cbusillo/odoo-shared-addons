@@ -30,18 +30,23 @@ export class RecordSearchBox extends Component {
         ) {
             return;
         }
-        const term = this.homeSearch?.pending ?? this.homeSearch?.input?.value;
-        if (event.key === "Enter" && !event.shiftKey && !event.getModifierState("AltGraph") && term && isRecordQuery(term)) {
-            this.homeSearch.enter = term;
-            event.preventDefault();
-            event.stopPropagation();
+        if (event.key === "Enter" && this.homeSearch && !event.shiftKey && !event.getModifierState("AltGraph")) {
+            if (this.homeSearch.queueEnter) {
+                this.homeSearch.queueEnter(event);
+            } else if (isRecordQuery(this.homeSearch.pending)) {
+                this.homeSearch.enter = this.homeSearch.pending;
+                event.preventDefault();
+                event.stopPropagation();
+            }
             return;
+        }
+        if (this.homeSearch) {
+            this.homeSearch.enter = null;
         }
         if (event.target !== document.activeElement) {
             return;
         }
         if (buffering) {
-            this.homeSearch.enter = null;
             if (event.key === "Backspace") {
                 this.homeSearch.pending = [...this.homeSearch.pending].slice(0, -1).join("");
             } else if (/^[\p{L}\p{M}\p{N}\p{P}\p{S}\p{Zs}]$/u.test(event.key)) {

@@ -62,7 +62,7 @@ function alignPalette(root) {
 }
 
 export function isRecordQuery(term) {
-    return term.trim().length >= 3 && !/^[\/@#]/.test(term);
+    return kinds.length > 0 && term?.trim().length >= 3 && !/^[\/@#]/.test(term);
 }
 
 async function openRecords(action, result, { id, term }) {
@@ -203,7 +203,7 @@ patch(CommandPalette.prototype, {
             useOnChange(
                 () => [this.inputRef()],
                 (input) => {
-                    homeSearch.input = input;
+                    homeSearch.queueEnter = input ? (event) => this.queueEnter(event) : null;
                     if (input && homeSearch.pending !== null) {
                         if (input.value !== homeSearch.pending) {
                             input.value = homeSearch.pending;
@@ -233,8 +233,8 @@ patch(CommandPalette.prototype, {
         });
     },
 
-    onKeyDown(event) {
-        const term = this.houseSearch.pending ?? event.target.value;
+    queueEnter(event) {
+        const term = this.houseSearch.pending ?? this.inputRef()?.value;
         const search = searches.get(this);
         if (
             event.key === "Enter" &&
@@ -250,6 +250,13 @@ patch(CommandPalette.prototype, {
             this.houseSearch.enter = event.ctrlKey || event.metaKey || selected ? null : term;
             event.preventDefault();
             event.stopPropagation();
+            return true;
+        }
+        return false;
+    },
+
+    onKeyDown(event) {
+        if (this.queueEnter(event)) {
             return;
         }
         if (event.key === "Escape") {

@@ -66,12 +66,13 @@ export function isRecordQuery(term) {
 }
 
 async function openRecords(action, result, { id, term }) {
-    if (!id && result.list_action) {
-        const list = await action.loadAction(result.list_action);
+    const { list_action: listAction, list_domain: listDomain } = result;
+    if (!id && listAction) {
+        const list = await action.loadAction(listAction);
         await action.doAction({
             ...list,
             views: list.views.filter(([, type]) => type !== "search"),
-            domain: Domain.and([list.domain, result.list_domain]).toList(),
+            domain: Domain.and([list.domain, listDomain]).toList({}),
         });
         return;
     }
@@ -86,7 +87,7 @@ async function openRecords(action, result, { id, term }) {
                   [false, "list"],
                   [false, "form"],
               ],
-        domain: id ? [] : result.list_domain,
+        domain: id ? [] : listDomain,
         context: term ? { search_default_name: term } : {},
     });
 }

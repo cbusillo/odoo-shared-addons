@@ -10,6 +10,18 @@ async function checkHierarchy(test, ids) {
     const fitButton = () => select('button[aria-label="Fit chart"]');
     const zoomButton = () => select('button[aria-label="Zoom in"]');
     const layoutSelector = ".o_hierarchy_d3_layout";
+    const canvas = select(".o_hierarchy_d3_canvas");
+    const insideCanvas = (element) => {
+        const box = element.getBoundingClientRect();
+        const view = canvas.getBoundingClientRect();
+        return (
+            box.left >= view.left &&
+            box.right <= view.right &&
+            box.top >= view.top &&
+            box.bottom <= view.bottom
+        );
+    };
+
     const toggle = (id) => card(id)?.parentElement.querySelector(".node-button-g");
     const click = (element) => element.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     const assert = (condition, message) => {
@@ -58,6 +70,15 @@ async function checkHierarchy(test, ids) {
     }
 
     await waitFor(() => allCards().length, "The opted-in native action did not render the chart");
+    if (test === "small") {
+        assert(allCards().length === ids.count, "The small chart did not open with every card");
+        assert(allCards().every(insideCanvas), "The small chart did not fit on opening");
+        const opening = transform();
+        click(fitButton());
+        assert(transform() === opening, "The small chart did not open at its fitted view");
+        console.log("test successful");
+        return;
+    }
     if (test === "limit") {
         assert(allCards().length === 200, "The tree exceeded its record limit");
         assert(card(ids.first) && !card(ids.last), "The record ID tie-breaker changed");
@@ -65,6 +86,40 @@ async function checkHierarchy(test, ids) {
             select(".o_hierarchy_d3_limit")?.textContent.includes("200"),
             "The chart hid truncation",
         );
+        const layoutButton = select(layoutSelector);
+        for (const direction of ["top", "left"]) {
+            if (direction === "left") {
+                click(layoutButton);
+            }
+            const manager = card(ids.manager);
+            await waitFor(() => {
+                const box = manager.getBoundingClientRect();
+                const view = canvas.getBoundingClientRect();
+                const name = manager.querySelector("text");
+                const screenFontSize =
+                    Number(name.getAttribute("font-size")) * name.getScreenCTM().a;
+                const nearLeadingEdge =
+                    direction === "top"
+                        ? box.top - view.top < box.height
+                        : box.left - view.left < box.width;
+                const centeredAcross =
+                    direction === "top"
+                        ? Math.abs(box.left + box.width / 2 - view.left - view.width / 2) < 1
+                        : Math.abs(box.top + box.height / 2 - view.top - view.height / 2) < 1;
+                return (
+                    screenFontSize >= 9.9 &&
+                    insideCanvas(manager) &&
+                    nearLeadingEdge &&
+                    centeredAcross
+                );
+            }, `The ${direction} opening did not show the first manager at readable size`);
+            assert(
+                !allCards().every(insideCanvas),
+                "The oversized chart did not extend beyond the canvas",
+            );
+            click(fitButton());
+            assert(allCards().every(insideCanvas), `Fit clipped a card in the ${direction} layout`);
+        }
         click(exportButton());
         await waitFor(
             () => select(".o_notification")?.textContent.includes("too large"),
@@ -93,19 +148,8 @@ async function checkHierarchy(test, ids) {
             2,
         "The chart linked separate roots",
     );
-    const canvas = select(".o_hierarchy_d3_canvas");
     const layoutButton = select(layoutSelector);
     const initialLayoutLabel = layoutButton.textContent.trim();
-    const insideCanvas = (element) => {
-        const box = element.getBoundingClientRect();
-        const view = canvas.getBoundingClientRect();
-        return (
-            box.left >= view.left &&
-            box.right <= view.right &&
-            box.top >= view.top &&
-            box.bottom <= view.bottom
-        );
-    };
 
     let topPngAspect;
     for (const direction of ["top", "left"]) {

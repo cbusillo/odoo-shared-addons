@@ -6,6 +6,9 @@ import { LAYOUT_ROOT } from "./forest";
 const SVG_NS = "http://www.w3.org/2000/svg";
 const CARD_WIDTH = 196;
 const CARD_HEIGHT = 68;
+const NAME_FONT_SIZE = 14;
+const READABLE_ZOOM = 10 / NAME_FONT_SIZE;
+const VIEW_PADDING = 16;
 const MIN_ZOOM = 0.005;
 const MAX_ZOOM = 2.5;
 const COLORS = {
@@ -62,7 +65,7 @@ function cardContent(node, options) {
             "stroke-width": highlighted ? 2.5 : 1,
         }),
         textElement(name, x, subtitle ? 15 : 24, width, {
-            "font-size": 14,
+            "font-size": NAME_FONT_SIZE,
             "font-weight": 650,
             fill: COLORS.text,
         }),
@@ -209,15 +212,18 @@ export function createChart(library, container, data, options) {
         });
     chart.render();
 
-    function setView(box, scale) {
+    function setView(box, scale, { left, top } = {}) {
         const { centerG, svg, svgWidth, svgHeight, zoomBehavior } = chart.getChartState();
         centerG.interrupt().attr("transform", null);
         svg.interrupt().call(
             zoomBehavior.transform,
             library.zoomIdentity
-                .translate(svgWidth / 2, svgHeight / 2)
+                .translate(
+                    left ?? (svgWidth - box.width * scale) / 2,
+                    top ?? (svgHeight - box.height * scale) / 2,
+                )
                 .scale(scale)
-                .translate(-box.x - box.width / 2, -box.y - box.height / 2),
+                .translate(-box.x, -box.y),
         );
     }
 
@@ -231,26 +237,37 @@ export function createChart(library, container, data, options) {
         return { x: left, y: top, width: right - left, height: bottom - top };
     }
 
-    function fit() {
-        const { root, svgWidth, svgHeight } = chart.getChartState();
+    function fit({ readable = false } = {}) {
+        const { root, layout, svgWidth, svgHeight } = chart.getChartState();
         const box = bounds(root.descendants().slice(1));
-        const scale = Math.min(svgWidth / (box.width + 32), svgHeight / (box.height + 32), 1);
+        const scale = Math.min(
+            svgWidth / (box.width + 2 * VIEW_PADDING),
+            svgHeight / (box.height + 2 * VIEW_PADDING),
+            1,
+        );
+        if (readable && scale < READABLE_ZOOM) {
+            const first =
+                root.children.find((node) => node.children || node._children) ?? root.children[0];
+            const edge = layout === "left" ? { left: VIEW_PADDING } : { top: VIEW_PADDING };
+            setView(bounds([first]), READABLE_ZOOM, edge);
+            return;
+        }
         setView(box, Math.max(scale, MIN_ZOOM));
     }
 
-    let fitted = false;
+    let positioned = false;
     return {
         fit,
         setLayout(layout) {
             chart.layout(layout).update(chart.getChartState().root);
-            fit();
+            fit({ readable: true });
         },
         resize({ width, height }) {
             chart.svgWidth(width).svgHeight(height);
             chart.getChartState().svg.attr("width", width).attr("height", height);
-            if (!fitted && width > 0 && height > 0) {
-                fit();
-                fitted = true;
+            if (!positioned && width > 0 && height > 0) {
+                fit({ readable: true });
+                positioned = true;
             }
         },
         zoom(factor) {

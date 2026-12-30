@@ -179,17 +179,16 @@ class RecordSearch(models.AbstractModel):
             domain = kind.scope & lifecycle
             if domain.is_false():
                 continue
-            if status and kind.closed_order:
-                matches = records.search(domain & (exact | contains), order=kind.closed_order, limit=limit)
-                exact_ids = set(records.search(Domain("id", "in", matches.ids) & exact).ids)
-                found |= matches
-                hits.extend({"id": record_id, "exact": record_id in exact_ids, "status": status} for record_id in matches.ids)
-                continue
-            matches = records.search(domain & exact, limit=limit)
+            order = kind.closed_order if status else ""
+            matches = records.search(domain & exact, limit=limit, order=order or None)
             remainder = records.browse()
             if remaining := limit - len(matches):
                 scope = domain & Domain("id", "not in", matches.ids)
-                remainder = _partial_matches(records, kind, term, scope, remaining)
+                remainder = (
+                    records.search(scope & contains, order=order, limit=remaining)
+                    if order
+                    else _partial_matches(records, kind, term, scope, remaining)
+                )
             for is_exact, batch in ((True, matches), (False, remainder)):
                 found |= batch
                 hits.extend({"id": record_id, "exact": is_exact, "status": status} for record_id in batch.ids)

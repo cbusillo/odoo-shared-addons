@@ -342,7 +342,7 @@ patch(CommandPalette.prototype, {
             if (!isCurrent()) {
                 return;
             }
-            if (result === null) {
+            if (!Array.isArray(result?.hits)) {
                 this.state.recordSearchFailed = true;
             }
             if (result?.hits?.length) {

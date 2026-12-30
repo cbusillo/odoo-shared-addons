@@ -22,7 +22,7 @@
     .o_command_category:has(.o_house_record_hit) {
         display: grid;
         grid-template-columns: auto minmax(0, 1fr) auto;
-        grid-template-rows: minmax(calc(1lh + #{$spacer}), auto);
+        grid-template-rows: minmax(calc(1lh + 1rem), auto);
         align-items: center;
 
         > span {

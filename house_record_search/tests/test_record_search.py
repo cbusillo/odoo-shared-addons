@@ -151,7 +151,8 @@ class TestRecordSearchBrowser(HttpCase):
                 await waitFor(() => !document.querySelector(palette) && document.activeElement === trigger);
                 trigger.dispatchEvent(new FocusEvent("focus"));
                 if (document.querySelector(palette)) throw new Error("Restored focus reopened Home search");
-                for (const [key, options] of [["a", {{ ctrlKey: true }}], ["a", {{ isComposing: true }}], ["F2", {{}}], ["#", {{}}]]) {{
+                const nonSearchKeys = [["a", {{ ctrlKey: true }}], ["a", {{ isComposing: true }}], ["F2", {{}}], ["#", {{}}]];
+                for (const [key, options] of nonSearchKeys) {{
                     if (!keydown(trigger, key, options)) throw new Error("Home intercepted a non-search key");
                 }}
                 for (const key of "555-12/#. ") keydown(trigger, key);

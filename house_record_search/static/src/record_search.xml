@@ -24,12 +24,12 @@
     </t>
     <t t-name="house_record_search.CommandPalette" t-inherit="web.CommandPalette" t-inherit-mode="extension">
         <xpath expr="//div[hasclass('o_command_category')]" position="attributes">
-            <attribute name="t-att-role">category.commands[0].props?.kindIcon ? 'group' : undefined</attribute>
-            <attribute name="t-att-aria-label">category.commands[0].props?.kindIcon ? category.name : undefined</attribute>
+            <attribute name="t-att-role">category.commands.at(-1).props?.kindIcon ? 'group' : undefined</attribute>
+            <attribute name="t-att-aria-label">category.commands.at(-1).props?.kindIcon ? category.name : undefined</attribute>
         </xpath>
         <xpath expr="//span[@t-out='category.name']" position="before">
-            <i t-if="category.commands[0].props?.kindIcon" class="oi oi-fw ms-3 text-muted"
-               t-att-data-icon="category.commands[0].props.kindIcon" aria-hidden="true"/>
+            <i t-if="category.commands.at(-1).props?.kindIcon" class="oi oi-fw ms-3 text-muted"
+               t-att-data-icon="category.commands.at(-1).props.kindIcon" aria-hidden="true"/>
         </xpath>
         <xpath expr="//i[@t-if='this.state.isLoading']" position="attributes">
             <attribute name="t-if">this.state.isLoading or this.state.recordSearchPending</attribute>

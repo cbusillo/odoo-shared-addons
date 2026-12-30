@@ -149,6 +149,25 @@ class TestRecordSearchBrowser(HttpCase):
                         throw new Error("A partial record preceded the exact match");
                     }}
                 }}
+                const selected = () => document.querySelector(palette + " .o_command[aria-selected=true]");
+                const isShowAll = (command) => Boolean(command.querySelector(".o_house_record_show_all"));
+                if (isShowAll(selected())) throw new Error("Results opened with Show all selected");
+                const first = selected();
+                const step = async (key) => {{
+                    const before = selected();
+                    keydown(input, key);
+                    return waitFor(() => selected() !== before && selected());
+                }};
+                if (!isShowAll(await step("ArrowUp"))) throw new Error("Show all is not above the first result");
+                if ((await step("ArrowDown")) !== first) throw new Error("The first result is not below Show all");
+                await step("ArrowUp");
+                const count = document.querySelectorAll(palette + " .o_command").length;
+                for (let position = 1; position < count; position++) {{
+                    const above = selected().getBoundingClientRect().top;
+                    if ((await step("ArrowDown")).getBoundingClientRect().top <= above) {{
+                        throw new Error("The arrow keys do not follow the results down the screen");
+                    }}
+                }}
                 const headings = [...document.querySelectorAll(palette + " .o_command_category > span")]
                     .map((heading) => heading.textContent.trim());
                 if (new Set(headings).size !== headings.length) throw new Error("A kind is listed more than once");

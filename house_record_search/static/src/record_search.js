@@ -14,6 +14,7 @@ const providers = registry.category("command_provider");
 const setup = registry.category("command_setup");
 const RECORD_RESULTS = "house_record_results";
 const DEBOUNCE_DELAY = 150;
+const SHOW_ALL_CLASS = "o_house_record_show_all";
 const labels = session.house_record_search_kinds || {};
 const kinds = Object.keys(labels);
 const MAX_PLACEHOLDER_KINDS = 3;
@@ -96,7 +97,7 @@ function recordGroups(results, term) {
             const showAll = {
                 name: _t("Show all"),
                 action: () => openRecords(action, result, { term }),
-                className: "o_house_record_show_all",
+                className: SHOW_ALL_CLASS,
                 recordKey: kind,
                 category,
             };
@@ -105,7 +106,7 @@ function recordGroups(results, term) {
                 label: result.label,
                 rank: rankOf(hits[0]),
                 sequence: result.sequence,
-                commands: [...records, showAll],
+                commands: [showAll, ...records],
             };
         })
         .sort((a, b) => a.rank - b.rank || a.sequence - b.sequence);
@@ -260,13 +261,15 @@ patch(CommandPalette.prototype, {
         this.configByNamespace[RECORD_RESULTS] = { ...base, categories, categoryNames };
         const render = async (additionalOptions) => {
             await super.setCommands(RECORD_RESULTS, { ...options, ...additionalOptions });
-            if (searches.get(this) === search && search.selection) {
-                const index = this.state.commands.findIndex(
-                    (command) => selectionKey(command) === search.selection,
-                );
-                if (index >= 0) {
-                    this.selectCommand(index);
-                }
+            if (searches.get(this) !== search) {
+                return;
+            }
+            const { commands } = this.state;
+            const selected =
+                commands.find((command) => selectionKey(command) === search.selection) ||
+                commands.find((command) => command.className !== SHOW_ALL_CLASS);
+            if (selected) {
+                this.selectCommand(commands.indexOf(selected));
             }
         };
         const publish = async (key, result, action) => {

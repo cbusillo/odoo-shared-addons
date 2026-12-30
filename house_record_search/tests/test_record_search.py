@@ -258,15 +258,20 @@ class TestRecordSearchBrowser(HttpCase):
                     const request = this.holdSearch && JSON.parse(body).params;
                     if (request?.term.startsWith("Waitkey-")) {{
                         const queue = held.get(request.term) || [];
-                        queue.push(() => originalSend.call(this, body));
+                        queue.push([request.kind, () => new Promise((resolve) => {{
+                            this.addEventListener("loadend", resolve, {{ once: true }});
+                            originalSend.call(this, body);
+                        }})]);
                         held.set(request.term, queue);
                         return;
                     }}
                     return originalSend.call(this, body);
                 }};
-                const send = async (value) => {{
+                const send = async (value, kind) => {{
                     const requests = await waitFor(() => held.get(value), "Search never started: " + value);
-                    for (const release of requests.splice(0)) release();
+                    const selected = requests.filter(([key]) => !kind || key === kind);
+                    held.set(value, requests.filter((request) => !selected.includes(request)));
+                    await Promise.all(selected.map(([, release]) => release()));
                 }};
                 const unique = {json.dumps(unique.name)};
                 const duplicate = {json.dumps(duplicate.name)};
@@ -274,6 +279,11 @@ class TestRecordSearchBrowser(HttpCase):
                 const trigger = document.querySelector(".o_house_record_search button");
                 for (const character of unique) key(document.body, character);
                 key(document.body, "Enter");
+                await send(unique, "contacts");
+                await waitFor(
+                    () => document.querySelector(palette + " .o_house_record_hit")?.textContent.includes(unique),
+                    "The first provider did not return the exact match"
+                );
                 await send(unique);
                 await waitFor(() => opened() === unique, "Early Enter did not open the unique exact match");
 
@@ -298,8 +308,9 @@ class TestRecordSearchBrowser(HttpCase):
                 type(replacement);
                 await send(replacement);
                 await send(unique);
-                await waitFor(() => hits().some((hit) => hit.textContent.includes(replacement)),
-                    "A queued Enter opened a result after the text changed");
+                if (!hits().some((hit) => hit.textContent.includes(replacement))) {{
+                    throw new Error("A queued Enter opened a result after the text changed");
+                }}
                 console.log({json.dumps(DEFAULT_SUCCESS_SIGNAL)});
             }})()""",
             ready="Boolean(document.querySelector('.o_house_record_search button'))",

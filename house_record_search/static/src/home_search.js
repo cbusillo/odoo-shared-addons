@@ -2,7 +2,7 @@ import { Component, signal, useListener } from "@odoo/owl";
 import { AppGrid } from "@house_standard/app_grid/app_grid";
 import { patch } from "@web/core/utils/patch";
 import { useService } from "@web/core/utils/hooks";
-import { searchPlaceholder } from "./record_search";
+import { isRecordQuery, searchPlaceholder } from "./record_search";
 
 export class RecordSearchBox extends Component {
     static template = "house_record_search.RecordSearchBox";
@@ -12,6 +12,11 @@ export class RecordSearchBox extends Component {
     setup() {
         this.commandService = useService("command");
         useListener(document, "keydown", (event) => this.startTyping(event));
+        useListener(document, "mousedown", () => {
+            if (this.homeSearch) {
+                this.homeSearch.enter = null;
+            }
+        });
     }
 
     startTyping(event) {
@@ -27,6 +32,13 @@ export class RecordSearchBox extends Component {
             return;
         }
         if (buffering) {
+            if (event.key === "Enter" && !event.shiftKey && isRecordQuery(this.homeSearch.pending)) {
+                this.homeSearch.enter = this.homeSearch.pending;
+                event.preventDefault();
+                event.stopPropagation();
+                return;
+            }
+            this.homeSearch.enter = null;
             if (event.key === "Backspace") {
                 this.homeSearch.pending = [...this.homeSearch.pending].slice(0, -1).join("");
             } else if (/^[\p{L}\p{M}\p{N}\p{P}\p{S}\p{Zs}]$/u.test(event.key)) {

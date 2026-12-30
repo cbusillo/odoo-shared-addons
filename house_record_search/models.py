@@ -30,6 +30,9 @@ class SearchKind:
     extra_matches: Callable[[str, str], Domain] | None = None
     priority: int = 0
     show_all: bool = True
+    title_fields: tuple[tuple[str, ...], ...] = ()
+    detail_limit: int = 1
+    list_action: str = ""
 
 
 def _number_domain(field_name: str, digits: str) -> Domain:
@@ -74,7 +77,8 @@ def _partial_matches(records: BaseModel, kind: SearchKind, term: str, domain: Do
 
 
 def _read_details(records: BaseModel, kind: SearchKind) -> dict[int, dict]:
-    fields = records.fields_get(kind.detail_fields, attributes=("type", "relation")) if kind.detail_fields else {}
+    text_fields = set(kind.detail_fields).union(*kind.title_fields)
+    fields = records.fields_get(text_fields, attributes=("type", "relation")) if text_fields else {}
     readable = {name: info for name, info in fields.items() if info["type"] in ("char", "many2one")}
     rows = records.read(["display_name", *readable], load="")
     for name, info in readable.items():
@@ -90,8 +94,13 @@ def _read_details(records: BaseModel, kind: SearchKind) -> dict[int, dict]:
             row[name] = labels.get(row[name], "")
     return {
         row["id"]: {
-            "name": row["display_name"],
-            "detail": next((row[name] for name in kind.detail_fields if row.get(name)), ""),
+            "name": " · ".join(
+                piece for group in kind.title_fields if (piece := next((row[name] for name in group if row.get(name)), ""))
+            )
+            or row["display_name"],
+            "detail": " · ".join(
+                list(dict.fromkeys(row[name] for name in kind.detail_fields if row.get(name)))[: kind.detail_limit]
+            ),
         }
         for row in rows
     }
@@ -172,13 +181,19 @@ class RecordSearch(models.AbstractModel):
                 found |= batch
                 hits.extend({"id": record_id, "exact": is_exact, "status": status} for record_id in batch.ids)
         details = _read_details(found, kind) if found else {}
+        list_domain = kind.scope
+        if kind.list_action:
+            list_domain &= Domain.OR(
+                Domain(name, "ilike", escape_like_value(term)) for name in dict.fromkeys((*kind.exact_fields, *kind.contains_fields))
+            )
         return {
             "model": kind.model,
             "label": kind.label,
             "sequence": kind.sequence,
             "priority": kind.priority,
             "show_all": kind.show_all,
-            "scope": list(kind.scope),
+            "list_action": kind.list_action,
+            "list_domain": list(list_domain),
             "icon": kind.icon,
             "hits": [hit | details[hit["id"]] for hit in hits],
         }

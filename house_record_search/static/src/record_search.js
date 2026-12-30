@@ -60,7 +60,16 @@ function alignPalette(root) {
     return observer;
 }
 
-function openRecords(action, result, { id, term }) {
+export function isRecordQuery(term) {
+    return term.trim().length >= 3 && !/^[\/@#]/.test(term);
+}
+
+async function openRecords(action, result, { id, term }) {
+    if (!id && result.list_action) {
+        const list = await action.loadAction(result.list_action);
+        await action.doAction({ ...list, domain: result.list_domain });
+        return;
+    }
     action.doAction({
         type: "ir.actions.act_window",
         name: result.label,
@@ -72,7 +81,7 @@ function openRecords(action, result, { id, term }) {
                   [false, "list"],
                   [false, "form"],
               ],
-        domain: id ? [] : result.scope,
+        domain: id ? [] : result.list_domain,
         context: term ? { search_default_name: term } : {},
     });
 }
@@ -171,6 +180,7 @@ function selectionKey(command) {
 }
 
 function rememberSelection(palette) {
+    palette.houseEnter = null;
     const search = searches.get(palette);
     if (search) {
         search.selection = selectionKey(palette.state.selectedCommand);
@@ -187,6 +197,7 @@ patch(CommandPalette.prototype, {
                 () => [this.inputRef()],
                 (input) => {
                     if (input && homeSearch.pending !== null) {
+                        this.houseEnter = homeSearch.enter;
                         if (input.value !== homeSearch.pending) {
                             input.value = homeSearch.pending;
                             this.debounceSearch(input.value);
@@ -213,6 +224,43 @@ patch(CommandPalette.prototype, {
             observer?.disconnect();
             searches.delete(this);
         });
+    },
+
+    onKeyDown(event) {
+        const term = event.target.value;
+        if (
+            event.key === "Enter" &&
+            !event.altKey &&
+            !event.shiftKey &&
+            !event.isComposing &&
+            kinds.length &&
+            isRecordQuery(term) &&
+            (this.state.isLoading || this.state.recordSearchPending)
+        ) {
+            this.houseEnter = event.ctrlKey || event.metaKey ? null : term;
+            event.preventDefault();
+            event.stopPropagation();
+            return;
+        }
+        if (event.key === "Escape") {
+            this.houseEnter = null;
+        }
+        return super.onKeyDown(event);
+    },
+
+    onSearchInput(event) {
+        this.houseEnter = null;
+        return super.onSearchInput(event);
+    },
+
+    onWindowMouseDown(event) {
+        this.houseEnter = null;
+        return super.onWindowMouseDown(event);
+    },
+
+    onCommandClicked(event, index) {
+        this.houseEnter = null;
+        return super.onCommandClicked(event, index);
     },
 
     selectCommandAndScrollTo(direction) {
@@ -275,33 +323,46 @@ patch(CommandPalette.prototype, {
                 this.selectCommand(commands.indexOf(selected));
             }
         };
+        const isCurrent = () =>
+            searches.get(this) === search &&
+            this.state.namespace === "default" &&
+            this.state.searchValue === options.searchValue;
         const publish = async (key, result, action) => {
             await initial;
-            if (
-                searches.get(this) !== search ||
-                this.state.namespace !== "default" ||
-                this.state.searchValue !== options.searchValue
-            ) {
+            if (!isCurrent()) {
                 return;
             }
-            this.state.recordSearchPending = --search.remaining > 0;
             if (result === null) {
                 this.state.recordSearchFailed = true;
             }
-            if (!result?.hits?.length) {
+            if (result?.hits?.length) {
+                search.results.push([key, result, action]);
+                const groups = recordGroups(search.results, search.term.trim());
+                this.configByNamespace[RECORD_RESULTS] = {
+                    ...base,
+                    categories: [...groups.map((group) => group.category), ...categories],
+                    categoryNames: {
+                        ...categoryNames,
+                        ...Object.fromEntries(groups.map(({ category, label }) => [category, label])),
+                    },
+                };
+                await render({ recordCommands: groups.flatMap((group) => group.commands) });
+            }
+            if (!isCurrent()) {
                 return;
             }
-            search.results.push([key, result, action]);
-            const groups = recordGroups(search.results, search.term.trim());
-            this.configByNamespace[RECORD_RESULTS] = {
-                ...base,
-                categories: [...groups.map((group) => group.category), ...categories],
-                categoryNames: {
-                    ...categoryNames,
-                    ...Object.fromEntries(groups.map(({ category, label }) => [category, label])),
-                },
-            };
-            await render({ recordCommands: groups.flatMap((group) => group.commands) });
+            this.state.recordSearchPending = --search.remaining > 0;
+            if (!search.remaining && this.houseEnter === search.term) {
+                this.houseEnter = null;
+                const exact = search.results.flatMap(([, result, action]) =>
+                    result.hits.filter((hit) => hit.exact).map(({ id }) =>
+                        () => openRecords(action, result, { id })
+                    )
+                );
+                if (!this.state.recordSearchFailed && exact.length === 1) {
+                    this.executeCommand({ action: exact[0] });
+                }
+            }
         };
         const initial = render({ publish });
         return initial;

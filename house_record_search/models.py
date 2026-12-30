@@ -197,6 +197,7 @@ class RecordSearch(models.AbstractModel):
             "list_action": kind.list_action,
             "list_domain": list(list_domain),
             "icon": kind.icon,
+            "has_title_fields": bool(kind.title_fields),
             "hits": [hit | details[hit["id"]] for hit in hits],
         }
 

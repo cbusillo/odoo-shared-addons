@@ -106,7 +106,9 @@ function recordGroups(results, term) {
                 Component: RecordCommandItem,
                 props: { detail: hit.detail, status: hit.status, kindIcon: result.icon },
                 action: () => openRecords(action, result, { id: hit.id }),
-                className: "o_house_record_hit",
+                className: result.has_title_fields
+                    ? "o_house_record_hit o_house_record_composed_title"
+                    : "o_house_record_hit",
                 recordKey: `${kind}:${hit.id}`,
                 category,
             }));

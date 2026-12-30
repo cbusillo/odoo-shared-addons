@@ -188,7 +188,8 @@ patch(CommandPalette.prototype, {
                 (input) => {
                     if (input && homeSearch.pending !== null) {
                         if (input.value !== homeSearch.pending) {
-                            this.debounceSearch(homeSearch.pending);
+                            input.value = homeSearch.pending;
+                            this.debounceSearch(input.value);
                         }
                         homeSearch.pending = null;
                     }

@@ -293,7 +293,8 @@ was typed through the search view's `name` field.
 
 A product add-on can depend on `house_record_search` and its own model's
 add-on, then extend the search kinds. Each kind has one group of results, with
-closed records last. Kinds with an exact match come first, then lower sequences.
+closed records last. Lower `priority` values put groups first, followed by
+stronger matches and lower sequences.
 
 ```text
 from dataclasses import replace
@@ -326,8 +327,7 @@ opened by Show all, so use a domain the web client can receive. When the
 native list cannot apply the same search, set `show_all=False`. An
 `extra_matches(operator, term)` callback can supply another domain in the
 searcher's environment, for example for identifiers kept on a related model.
-It receives the raw term with either `=ilike` or `ilike`. Lower `priority`
-values put groups first even when another group has a stronger match.
+It receives the raw term with either `=ilike` or `ilike`.
 
 Use a `closed` Odoo domain and a translated `closed_label` to include and
 mark older records. Set `exact_fields` for literal matches and `number_fields`

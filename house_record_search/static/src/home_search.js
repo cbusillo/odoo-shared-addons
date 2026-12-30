@@ -15,18 +15,18 @@ export class RecordSearchBox extends Component {
     }
 
     startTyping(event) {
+        const buffering = this.homeSearch?.pending != null;
         if (
             (event.target !== document.body && event.target !== this.trigger()) ||
             event.target !== document.activeElement ||
             event.defaultPrevented ||
             event.isComposing ||
-            event.ctrlKey ||
             event.metaKey ||
-            event.altKey
+            ((event.ctrlKey || event.altKey) && !(buffering && event.getModifierState("AltGraph")))
         ) {
             return;
         }
-        if (this.homeSearch && this.homeSearch.pending !== null) {
+        if (buffering) {
             if (event.key === "Backspace") {
                 this.homeSearch.pending = [...this.homeSearch.pending].slice(0, -1).join("");
             } else if (/^[\p{L}\p{M}\p{N}\p{P}\p{S}\p{Zs}]$/u.test(event.key)) {

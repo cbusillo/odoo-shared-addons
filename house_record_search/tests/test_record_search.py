@@ -2,7 +2,7 @@ import json
 from dataclasses import replace
 from unittest.mock import patch
 
-from odoo import Command, api
+from odoo import Command, api, fields
 from odoo.addons.house_record_search.models import SearchKind
 from odoo.models import BaseModel
 from odoo.tests import HttpCase, TransactionCase, tagged
@@ -47,8 +47,14 @@ class TestRecordSearch(TransactionCase):
                 "domain": repr([("id", "!=", parent.id)]),
             }
         )
-        hits = self.env["house.record.search"].with_user(user)._find("contacts", contact.name)["hits"]
-        self.assertEqual([(hit["id"], hit["detail"]) for hit in hits], [(contact.id, "")])
+        search = self.env["house.record.search"].with_user(user)
+        kinds = search._search_kinds()
+        kinds["contacts"] = replace(kinds["contacts"], title_fields=(("parent_id",),))
+        with patch.object(type(search), "_search_kinds", return_value=kinds):
+            hits = search._find("contacts", contact.name)["hits"]
+        self.assertEqual(
+            [(hit["id"], hit["name"], hit["detail"]) for hit in hits], [(contact.id, contact.with_user(user).display_name, "")]
+        )
 
     def test_number_matching_and_open_before_closed_or_archived(self) -> None:
         if ORDER_MODEL not in self.env:
@@ -75,6 +81,29 @@ class TestRecordSearch(TransactionCase):
         self.assertEqual([hit["id"] for hit in hits], [other.id, customer.id])
         self.assertTrue(hits[1]["status"])
 
+    def test_sales_completion_uses_invoice_and_delivery_status(self) -> None:
+        if ORDER_MODEL not in self.env:
+            self.skipTest("Sales is installed by the focused test add-on")
+        partner = self.env["res.partner"].create({"name": "Search Order Customer"})
+        orders = self.env[ORDER_MODEL]
+        open_order, invoiced, manual, canceled = orders.create(
+            [
+                {"name": f"Sales completion {index}", "partner_id": partner.id, "state": state}
+                for index, state in enumerate(("sale", "sale", "sale", "cancel"))
+            ]
+        )
+        manual.invoicing_closed = True
+        invoiced.invoice_status = "invoiced"
+        search = self.env["house.record.search"]
+        for order, closed in ((open_order, False), (invoiced, True), (manual, True), (canceled, True)):
+            (hit,) = search._find("orders", order.name)["hits"]
+            self.assertEqual((hit["id"], bool(hit["status"])), (order.id, closed))
+        if "delivery_status" in orders._fields:
+            invoiced.delivery_status = "partial"
+            self.assertFalse(search._find("orders", invoiced.name)["hits"][0]["status"])
+            invoiced.delivery_status = "full"
+            self.assertTrue(search._find("orders", invoiced.name)["hits"][0]["status"])
+
     def test_dependent_addon_can_register_a_kind_and_reorder_an_existing_kind(self) -> None:
         search = self.env["house.record.search"]
         kinds = search._search_kinds()
@@ -84,6 +113,32 @@ class TestRecordSearch(TransactionCase):
         with patch.object(type(search), "_search_kinds", return_value=kinds):
             self.assertEqual(search._find("contacts", "company")["sequence"], 90)
             self.assertEqual([hit["id"] for hit in search._find("companies", company.name)["hits"]], [company.id])
+
+    def test_scope_filters_direct_and_alternate_matches(self) -> None:
+        company, person = self.env["res.partner"].create(
+            [
+                {"name": "Outside query", "city": "Scoped-902"},
+                {"name": "Scoped-902", "city": "Scoped-902"},
+            ]
+        )
+        search = self.env["house.record.search"]
+        kinds = search._search_kinds()
+        scope = fields.Domain("id", "=", company.id)
+        kinds["contacts"] = replace(
+            kinds["contacts"],
+            exact_fields=("name",),
+            number_fields=(),
+            extra_matches=lambda operator, query: fields.Domain("city", operator, query),
+            scope=scope,
+        )
+        with patch.object(type(search), "_search_kinds", return_value=kinds):
+            for term, exact in ((person.name, True), ("Scoped", False)):
+                result = search._find("contacts", term)
+                self.assertEqual([(hit["id"], hit["exact"]) for hit in result["hits"]], [(company.id, exact)])
+                self.assertEqual(
+                    self.env["res.partner"].search(fields.Domain(result["scope"]) & fields.Domain("id", "=", person.id)),
+                    person.browse(),
+                )
 
 
 @tagged("-at_install", "post_install")
@@ -96,6 +151,16 @@ class TestRecordSearchBrowser(HttpCase):
             product_name = _create_optional_fixture(
                 self.env, PRODUCT_MODEL, {"name": "Searchproof", "default_code": "SP-48277"}
             ).display_name
+        search = self.env["house.record.search"]
+        kinds = search._search_kinds()
+        kinds["contacts"] = replace(
+            kinds["contacts"],
+            scope=fields.Domain("id", "in", (other | contact).ids),
+            list_action="base.action_partner_form",
+        )
+        configured_kinds = patch.object(type(search), "_search_kinds", return_value=kinds)
+        configured_kinds.start()
+        self.addCleanup(configured_kinds.stop)
         self.browser_js(
             "/odoo",
             f"""(async () => {{
@@ -125,11 +190,17 @@ class TestRecordSearchBrowser(HttpCase):
                 await waitFor(() => !document.querySelector(palette) && document.activeElement === trigger);
                 trigger.dispatchEvent(new FocusEvent("focus"));
                 if (document.querySelector(palette)) throw new Error("Restored focus reopened Home search");
-                for (const [key, options] of [["a", {{ ctrlKey: true }}], ["a", {{ isComposing: true }}], ["F2", {{}}]]) {{
+                const nonSearchKeys = [["a", {{ ctrlKey: true }}], ["a", {{ isComposing: true }}], ["F2", {{}}], ["#", {{}}]];
+                for (const [key, options] of nonSearchKeys) {{
                     if (!keydown(trigger, key, options)) throw new Error("Home intercepted a non-search key");
                 }}
-                for (const digit of "555123") keydown(trigger, digit);
-                await waitFor(() => document.querySelector(palette + " input")?.value === "555123");
+                for (const key of "555-12/#. ") keydown(trigger, key);
+                for (let i = 0; i < 4; i++) keydown(trigger, "Backspace", {{ repeat: i > 0 }});
+                keydown(trigger, "3");
+                const bufferedInput = await waitFor(() => document.querySelector(palette + " input"));
+                if (bufferedInput.value !== "555-123") {{
+                    throw new Error("Home lost characters while opening: " + bufferedInput.value);
+                }}
                 const otherName = {json.dumps(other.name)};
                 await waitFor(() => findRecord(otherName));
                 findRecord(otherName).click();
@@ -181,8 +252,112 @@ class TestRecordSearchBrowser(HttpCase):
                 again.dispatchEvent(new InputEvent("input", {{ bubbles: true }}));
                 await waitFor(() => findRecord(otherName));
                 document.querySelector(".o_house_record_show_all").click();
-                await waitFor(() => document.querySelector(".o_searchview_facet")?.textContent.includes("Searchproof Other"));
-                await waitFor(() => document.querySelectorAll(".o_list_view .o_data_row").length === 1);
+                const facet = await waitFor(() => [...document.querySelectorAll(".o_searchview_facet")]
+                    .find((node) => node.textContent.includes(otherName)));
+                const rows = () => [...document.querySelectorAll(".o_list_view .o_data_row")];
+                await waitFor(() => rows().length === 1 && rows()[0].textContent.includes(otherName));
+                facet.querySelector(".o_facet_remove").click();
+                await waitFor(() => !facet.isConnected && rows().length === 2 &&
+                    rows().some((row) => row.textContent.includes(contactName)));
+                console.log({json.dumps(DEFAULT_SUCCESS_SIGNAL)});
+            }})()""",
+            ready="Boolean(document.querySelector('.o_house_record_search button'))",
+            login="admin",
+        )
+
+    def test_early_enter_waits_for_the_exact_query(self) -> None:
+        unique, duplicate, _other, replacement = self.env["res.partner"].create(
+            [{"name": name} for name in ("Waitkey-10001", "Waitkey-10002", "Waitkey-10002", "Waitkey-10003")]
+        )
+        self.browser_js(
+            "/odoo/house-home",
+            f"""(async () => {{
+                async function waitFor(check, message) {{
+                    const deadline = Date.now() + 15000;
+                    while (Date.now() < deadline) {{
+                        const result = check();
+                        if (result) return result;
+                        await new Promise((resolve) => setTimeout(resolve, 25));
+                    }}
+                    throw new Error(message);
+                }}
+                const palette = ".o_command_palette";
+                const input = () => document.querySelector(palette + " input");
+                const opened = () => document.querySelector(".o_form_view [name=name] input")?.value;
+                const key = (target, value, preventive = false) => {{
+                    const event = new KeyboardEvent("keydown", {{ key: value, bubbles: true, cancelable: true }});
+                    if (preventive) event.preventDefault();
+                    target.dispatchEvent(event);
+                }};
+                const originalOpen = XMLHttpRequest.prototype.open;
+                const originalSend = XMLHttpRequest.prototype.send;
+                const held = new Map();
+                XMLHttpRequest.prototype.open = function(method, url, ...args) {{
+                    this.holdSearch = url === "/house_record_search/find";
+                    return originalOpen.call(this, method, url, ...args);
+                }};
+                XMLHttpRequest.prototype.send = function(body) {{
+                    const request = this.holdSearch && JSON.parse(body).params;
+                    if (request?.term?.startsWith("Waitkey-")) {{
+                        const queue = held.get(request.term) || [];
+                        queue.push([request.kind, () => new Promise((resolve) => {{
+                            this.addEventListener("loadend", resolve, {{ once: true }});
+                            originalSend.call(this, body);
+                        }})]);
+                        held.set(request.term, queue);
+                        return;
+                    }}
+                    return originalSend.call(this, body);
+                }};
+                const send = async (value, kind) => {{
+                    const requests = await waitFor(() => held.get(value)?.length && held.get(value),
+                        "Search never started: " + value);
+                    const selected = requests.filter(([key]) => !kind || key === kind);
+                    held.set(value, requests.filter((request) => !selected.includes(request)));
+                    await Promise.all(selected.map(([, release]) => release()));
+                }};
+                const unique = {json.dumps(unique.name)};
+                const duplicate = {json.dumps(duplicate.name)};
+                const replacement = {json.dumps(replacement.name)};
+                const trigger = document.querySelector(".o_house_record_search button");
+                for (const character of unique) key(document.body, character);
+                key(document.body, "Enter", true);
+                await send(unique, "contacts");
+                await waitFor(
+                    () => document.querySelector(palette + " .o_house_record_hit")?.textContent.includes(unique),
+                    "The first provider did not return the exact match"
+                );
+                await send(unique);
+                await waitFor(() => opened() === unique, "Early Enter did not open the unique exact match");
+
+                document.activeElement.dispatchEvent(new KeyboardEvent("keydown", {{
+                    key: "k", code: "KeyK", ctrlKey: true, bubbles: true,
+                }}));
+                await waitFor(input, "Shortcut did not open the palette");
+                const type = (value) => {{
+                    input().value = value;
+                    input().dispatchEvent(new InputEvent("input", {{ bubbles: true }}));
+                }};
+                type(duplicate);
+                key(input(), "Enter");
+                await send(duplicate);
+                const hits = () => [...document.querySelectorAll(palette + " .o_house_record_hit")];
+                await waitFor(() => hits().filter((hit) => hit.textContent.includes(duplicate)).length === 2,
+                    "The two exact results were not left open");
+
+                type(unique);
+                await waitFor(() => held.get(unique)?.length, "First lookup was not delayed");
+                key(input(), "Enter");
+                type(replacement);
+                await send(replacement);
+                await send(unique);
+                if (!hits().some((hit) => hit.textContent.includes(replacement))) {{
+                    throw new Error("A queued Enter opened a result after the text changed");
+                }}
+                type(unique);
+                key(input(), "Enter");
+                await send(unique);
+                await waitFor(() => !input() && opened() === unique, "Early Enter in the open palette did not open the match");
                 console.log({json.dumps(DEFAULT_SUCCESS_SIGNAL)});
             }})()""",
             ready="Boolean(document.querySelector('.o_house_record_search button'))",

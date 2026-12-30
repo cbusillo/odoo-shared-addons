@@ -293,7 +293,8 @@ was typed through the search view's `name` field.
 
 A product add-on can depend on `house_record_search` and its own model's
 add-on, then extend the search kinds. Each kind has one group of results, with
-closed records last. Kinds with an exact match come first, then lower sequences.
+closed records last. Lower `priority` values put groups first, followed by
+stronger matches and lower sequences.
 
 ```text
 from dataclasses import replace
@@ -320,6 +321,20 @@ class RecordSearch(models.AbstractModel):
         )
         return kinds
 ```
+
+Use `scope` for a fixed model subset. It applies to search and to the list
+opened by Show all, so use a domain the web client can receive. Use
+`list_action` for an existing native window action. The list keeps the kind's
+scope and uses a removable filter for the typed text and any serializable
+match extension. Set `closed_order` to order exact and partial finished
+matches by a model field, such as completion date.
+Use `title_fields` to choose title segments in display order. Each segment
+lists fallback fields, and the normal display name is the fallback for an
+empty title. The main text and details use the same read checks. Set
+`detail_limit` to include more than the first readable detail.
+An `extra_matches(operator, term)` callback can supply another domain in the
+searcher's environment, for example for identifiers kept on a related model.
+It receives the raw term with either `=ilike` or `ilike`.
 
 Use a `closed` Odoo domain and a translated `closed_label` to include and
 mark older records. Set `exact_fields` for literal matches and `number_fields`

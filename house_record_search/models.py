@@ -1,4 +1,5 @@
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from odoo import models
@@ -23,8 +24,15 @@ class SearchKind:
     contains_fields: tuple[str, ...] = ()
     closed: Domain = field(default_factory=lambda: Domain.FALSE)
     closed_label: str = ""
+    closed_order: str = ""
     icon: str = "search"
     detail_fields: tuple[str, ...] = ()
+    scope: Domain = field(default_factory=lambda: Domain.TRUE)
+    extra_matches: Callable[[str, str], Domain] | None = None
+    priority: int = 0
+    title_fields: tuple[tuple[str, ...], ...] = ()
+    detail_limit: int = 1
+    list_action: str = ""
 
 
 def _number_domain(field_name: str, digits: str) -> Domain:
@@ -55,19 +63,16 @@ def _phone_domain(term: str) -> Domain:
     return Domain.custom(to_sql=to_sql)
 
 
-def _partial_matches(records: BaseModel, kind: SearchKind, term: str, domain: Domain, limit: int) -> BaseModel:
+def _partial_matches(records: BaseModel, term: str, domain: Domain, extra: Domain, limit: int) -> BaseModel:
     ids = [record_id for record_id, _label in records.name_search(term, domain=domain, limit=limit)]
-    if remaining := limit - len(ids):
-        extra = Domain.OR(Domain(name, "ilike", escape_like_value(term)) for name in kind.contains_fields)
-        if kind.model == "res.partner":
-            extra |= _phone_domain(term)
-        if not extra.is_false():
-            ids += records.search(domain & Domain("id", "not in", ids) & extra, limit=remaining).ids
+    if (remaining := limit - len(ids)) and not extra.is_false():
+        ids += records.search(domain & Domain("id", "not in", ids) & extra, limit=remaining).ids
     return records.browse(ids)._filtered_access("read")
 
 
 def _read_details(records: BaseModel, kind: SearchKind) -> dict[int, dict]:
-    fields = records.fields_get(kind.detail_fields, attributes=("type", "relation")) if kind.detail_fields else {}
+    text_fields = set(kind.detail_fields).union(*kind.title_fields)
+    fields = records.fields_get(text_fields, attributes=("type", "relation")) if text_fields else {}
     readable = {name: info for name, info in fields.items() if info["type"] in ("char", "many2one")}
     rows = records.read(["display_name", *readable], load="")
     for name, info in readable.items():
@@ -83,8 +88,13 @@ def _read_details(records: BaseModel, kind: SearchKind) -> dict[int, dict]:
             row[name] = labels.get(row[name], "")
     return {
         row["id"]: {
-            "name": row["display_name"],
-            "detail": next((row[name] for name in kind.detail_fields if row.get(name)), ""),
+            "name": " · ".join(
+                piece for group in kind.title_fields if (piece := next((row[name] for name in group if row.get(name)), ""))
+            )
+            or row["display_name"],
+            "detail": " · ".join(
+                list(dict.fromkeys(row[name] for name in kind.detail_fields if row.get(name)))[: kind.detail_limit]
+            ),
         }
         for row in rows
     }
@@ -95,6 +105,9 @@ class RecordSearch(models.AbstractModel):
     _description = "House Record Search"
 
     def _search_kinds(self) -> dict[str, SearchKind]:
+        sales_finished = Domain("invoice_status", "=", "invoiced")
+        if "sale.order" in self.env and "delivery_status" in self.env["sale.order"]._fields:
+            sales_finished &= Domain("delivery_status", "in", (False, "full"))
         return {
             "contacts": SearchKind(
                 "res.partner",
@@ -124,7 +137,7 @@ class RecordSearch(models.AbstractModel):
                 exact_fields=("name", "client_order_ref"),
                 number_fields=("name", "client_order_ref"),
                 contains_fields=("client_order_ref",),
-                closed=Domain("state", "=", "cancel") | Domain([("invoicing_closed", "=", True)]),
+                closed=Domain("state", "=", "cancel") | sales_finished,
                 closed_label=self.env._("Closed"),
                 icon="receipt_long",
                 detail_fields=("partner_id",),
@@ -146,29 +159,53 @@ class RecordSearch(models.AbstractModel):
         if not kind or len(term) < MIN_TERM_LENGTH:
             return {}
         records = self.env[kind.model].with_context(active_test=False)
-        exact = _exact_domain(kind, term)
+        exact_extra = kind.extra_matches("=ilike", term) if kind.extra_matches else Domain.FALSE
+        exact = _exact_domain(kind, term) | exact_extra
+        partial_extra = kind.extra_matches("ilike", term) if kind.extra_matches else Domain.FALSE
+        partial = Domain.OR(Domain(name, "ilike", escape_like_value(term)) for name in kind.contains_fields) | partial_extra
+        if kind.model == "res.partner":
+            partial |= _phone_domain(term)
+        lookup_fields = dict.fromkeys(("display_name", *kind.exact_fields, *kind.contains_fields))
+        contains = Domain.OR(Domain(name, "ilike", escape_like_value(term)) for name in lookup_fields)
         hits = []
         found = records.browse()
-        for domain, limit, status in (
+        for lifecycle, limit, status in (
             (~kind.closed, OPEN_LIMIT, ""),
             (kind.closed, CLOSED_LIMIT, kind.closed_label or self.env._("Closed")),
         ):
+            domain = kind.scope & lifecycle
             if domain.is_false():
                 continue
-            matches = records.search(domain & exact, limit=limit)
+            order = kind.closed_order if status else ""
+            matches = records.search(domain & exact, limit=limit, order=order or None)
             remainder = records.browse()
             if remaining := limit - len(matches):
                 scope = domain & Domain("id", "not in", matches.ids)
-                remainder = _partial_matches(records, kind, term, scope, remaining)
+                remainder = (
+                    records.search(scope & (contains | partial_extra), order=order, limit=remaining)
+                    if order
+                    else _partial_matches(records, term, scope, partial, remaining)
+                )
             for is_exact, batch in ((True, matches), (False, remainder)):
                 found |= batch
                 hits.extend({"id": record_id, "exact": is_exact, "status": status} for record_id in batch.ids)
         details = _read_details(found, kind) if found else {}
+        list_filter = Domain.TRUE
+        if kind.list_action:
+            wanted = contains | exact_extra | partial_extra
+            if term.isascii() and term.isdecimal():
+                wanted |= Domain.OR(Domain(name, "ilike", term.lstrip("0") or "0") for name in kind.number_fields)
+            list_filter = wanted
         return {
             "model": kind.model,
             "label": kind.label,
             "sequence": kind.sequence,
+            "priority": kind.priority,
+            "list_action": kind.list_action,
+            "scope": list(kind.scope),
+            "list_filter": list(list_filter),
             "icon": kind.icon,
+            "has_title_fields": bool(kind.title_fields),
             "hits": [hit | details[hit["id"]] for hit in hits],
         }
 
@@ -180,6 +217,6 @@ class IrHttp(models.AbstractModel):
         info = super().session_info()
         kinds = self.env["house.record.search"]._readable_kinds()
         info["house_record_search_kinds"] = {
-            key: kind.label for key, kind in sorted(kinds.items(), key=lambda item: item[1].sequence)
+            key: kind.label for key, kind in sorted(kinds.items(), key=lambda item: (item[1].priority, item[1].sequence))
         }
         return info

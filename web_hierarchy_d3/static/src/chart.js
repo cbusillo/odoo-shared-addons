@@ -175,15 +175,21 @@ export function createChart(library, container, data, options) {
     const chart = new library.OrgChart()
         .container(container)
         .data(data)
+        .layout(options.layout)
         .nodeWidth((node) => (node.id === LAYOUT_ROOT ? 0 : CARD_WIDTH))
         .nodeHeight((node) => (node.id === LAYOUT_ROOT ? 0 : CARD_HEIGHT))
         .nodeButtonWidth(() => 36)
         .nodeButtonHeight(() => 36)
         .nodeButtonX(() => -18)
         .nodeButtonY(() => -18)
-        .siblingsMargin(() => 24)
-        .neighbourMargin(() => 30)
-        .childrenMargin(() => 42)
+        .siblingsMargin(() => (chart.layout() === "left" ? 20 : 24))
+        .neighbourMargin(() => (chart.layout() === "left" ? 24 : 30))
+        .childrenMargin((node) => {
+            if (node.id === LAYOUT_ROOT) {
+                return 0;
+            }
+            return chart.layout() === "left" ? 48 : 42;
+        })
         .minPagingVisibleNodes(() => data.length)
         .initialExpandLevel(data.length)
         .scaleExtent([MIN_ZOOM, MAX_ZOOM])
@@ -200,8 +206,8 @@ export function createChart(library, container, data, options) {
             this.setAttribute("display", node.parent.id === LAYOUT_ROOT ? "none" : "inline");
             this.setAttribute("stroke", COLORS.border);
             this.setAttribute("stroke-width", 1.5);
-        })
-        .render();
+        });
+    chart.render();
 
     function setView(box, scale) {
         const { centerG, svg, svgWidth, svgHeight, zoomBehavior } = chart.getChartState();
@@ -215,14 +221,19 @@ export function createChart(library, container, data, options) {
         );
     }
 
+    function bounds(nodes) {
+        const { layout, layoutBindings } = chart.getChartState();
+        const edges = layoutBindings[layout];
+        const left = Math.min(...nodes.map((node) => node.x + edges.nodeLeftX(node)));
+        const right = Math.max(...nodes.map((node) => node.x + edges.nodeRightX(node)));
+        const top = Math.min(...nodes.map((node) => node.y + edges.nodeTopY(node)));
+        const bottom = Math.max(...nodes.map((node) => node.y + edges.nodeBottomY(node)));
+        return { x: left, y: top, width: right - left, height: bottom - top };
+    }
+
     function fit() {
         const { root, svgWidth, svgHeight } = chart.getChartState();
-        const nodes = root.descendants().slice(1);
-        const left = Math.min(...nodes.map(({ x }) => x)) - CARD_WIDTH / 2;
-        const right = Math.max(...nodes.map(({ x }) => x)) + CARD_WIDTH / 2;
-        const top = Math.min(...nodes.map(({ y }) => y));
-        const bottom = Math.max(...nodes.map(({ y }) => y)) + CARD_HEIGHT;
-        const box = { x: left, y: top, width: right - left, height: bottom - top };
+        const box = bounds(root.descendants().slice(1));
         const scale = Math.min(svgWidth / (box.width + 32), svgHeight / (box.height + 32), 1);
         setView(box, Math.max(scale, MIN_ZOOM));
     }
@@ -230,6 +241,10 @@ export function createChart(library, container, data, options) {
     let fitted = false;
     return {
         fit,
+        setLayout(layout) {
+            chart.layout(layout).render();
+            fit();
+        },
         resize({ width, height }) {
             chart.svgWidth(width).svgHeight(height);
             chart.getChartState().svg.attr("width", width).attr("height", height);
@@ -245,11 +260,8 @@ export function createChart(library, container, data, options) {
         find(id, focus = true) {
             chart.clearHighlighting().setHighlighted(id).render();
             const { root, svg, lastTransform } = chart.getChartState();
-            const { x, y } = root.descendants().find(({ data }) => data.id === id);
-            setView(
-                { x: x - CARD_WIDTH / 2, y, width: CARD_WIDTH, height: CARD_HEIGHT },
-                Math.max(lastTransform.k, 1),
-            );
+            const node = root.descendants().find(({ data }) => data.id === id);
+            setView(bounds([node]), Math.max(lastTransform.k, 1));
             if (focus) {
                 svg.select(`[data-record-id="${id}"]`).node()?.focus({ preventScroll: true });
             }

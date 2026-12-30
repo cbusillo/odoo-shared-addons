@@ -1,5 +1,6 @@
 import { Component, onMounted, onPatched, onWillUnmount, signal, t, useProps } from "@odoo/owl";
 import { loadJS } from "@web/core/assets";
+import "@web/core/browser/browser";
 import { _t } from "@web/core/l10n/translation";
 import { useService } from "@web/core/utils/hooks";
 
@@ -7,7 +8,16 @@ import { createChart } from "./chart";
 import { buildForest } from "./forest";
 import { exportPng } from "./png";
 
+const LAYOUT_STORAGE_KEY = "web_hierarchy_d3.layout";
 const LIBRARY_URL = "/web_hierarchy_d3/static/lib/org-chart.min.js";
+
+function savedLayout() {
+    try {
+        return window.localStorage.getItem(LAYOUT_STORAGE_KEY) === "left" ? "left" : "top";
+    } catch {
+        return "top";
+    }
+}
 
 export class HierarchyD3Renderer extends Component {
     static template = "web_hierarchy_d3.HierarchyD3Renderer";
@@ -19,6 +29,7 @@ export class HierarchyD3Renderer extends Component {
     });
 
     canvas = signal.ref();
+    layout = signal(savedLayout());
     query = signal("");
     showMatches = signal(false);
     hasCycles = signal(false);
@@ -80,6 +91,7 @@ export class HierarchyD3Renderer extends Component {
             this.chart = createChart(window.OdooHierarchyD3, container, forest.nodes, {
                 ...archInfo.chartFields,
                 avatarField: archInfo.avatarField,
+                layout: this.layout(),
                 resModel: model.resModel,
                 openRecord: (resId, newWindow) => this.props.openRecord({ resId }, newWindow),
             });
@@ -95,6 +107,15 @@ export class HierarchyD3Renderer extends Component {
                 console.error(error);
             }
         }
+    }
+
+    switchLayout() {
+        const layout = this.layout() === "top" ? "left" : "top";
+        this.layout.set(layout);
+        this.chart?.setLayout(layout);
+        try {
+            window.localStorage.setItem(LAYOUT_STORAGE_KEY, layout);
+        } catch {}
     }
 
     onInput(event) {

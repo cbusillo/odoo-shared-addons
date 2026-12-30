@@ -1,4 +1,5 @@
 from io import BytesIO
+from math import hypot
 
 from odoo import http
 from odoo.addons.environment_banner.models.ir_http import PWA_ICON_PATH
@@ -6,17 +7,34 @@ from odoo.addons.web.controllers.webmanifest import WebManifest
 from odoo.http import request
 from PIL import Image, ImageOps
 
-MASKABLE_LOGO_SCALE = 0.56
+MASKABLE_SAFE_DIAMETER = 0.8
+MEASURE_SIZE = (256, 256)
+VISIBLE_ALPHA = 16
 INVALID_LOGO_ERRORS = (OSError, Image.DecompressionBombError)
+
+
+def _visible_diameter(logo: Image.Image) -> float:
+    sample = ImageOps.contain(logo.getchannel("A"), MEASURE_SIZE)
+    center_x, center_y = (sample.width - 1) / 2, (sample.height - 1) / 2
+    radius = max(
+        hypot(index % sample.width - center_x, index // sample.width - center_y)
+        for index, alpha in enumerate(sample.tobytes())
+        if alpha > VISIBLE_ALPHA
+    )
+    return 2 * (radius + 1) * logo.width / sample.width
 
 
 def render_pwa_icon(logo: bytes, size: int) -> bytes:
     with Image.open(BytesIO(logo)) as source:
-        safe_size = round(size * MASKABLE_LOGO_SCALE)
-        logo_image = ImageOps.contain(ImageOps.exif_transpose(source).convert("RGBA"), (safe_size, safe_size))
+        logo_image = ImageOps.exif_transpose(source).convert("RGBA")
+    visible = logo_image.getchannel("A").point(lambda alpha: 255 * (alpha > VISIBLE_ALPHA)).getbbox()
     icon = Image.new("RGB", (size, size), "white")
-    offset = ((size - logo_image.width) // 2, (size - logo_image.height) // 2)
-    icon.paste(logo_image, offset, logo_image)
+    if visible:
+        logo_image = logo_image.crop(visible)
+        scale = size * MASKABLE_SAFE_DIAMETER / _visible_diameter(logo_image)
+        logo_image = ImageOps.scale(logo_image, scale)
+        offset = ((size - logo_image.width) // 2, (size - logo_image.height) // 2)
+        icon.paste(logo_image, offset, logo_image)
     with BytesIO() as output:
         icon.save(output, format="PNG")
         return output.getvalue()

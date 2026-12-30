@@ -3,9 +3,10 @@ from io import BytesIO
 from unittest.mock import patch
 
 from lxml import html
+from odoo.addons.environment_banner.controllers.webmanifest import render_pwa_icon
 from odoo.tests import HttpCase, tagged
 from odoo.tools import BinaryBytes
-from PIL import Image
+from PIL import Image, ImageChops, ImageDraw
 
 
 @tagged("-at_install", "post_install")
@@ -50,6 +51,36 @@ class TestEnvironmentWebManifest(HttpCase):
             self.assertEqual(manifest["name"], self.company.name)
             self._assert_odoo_icons(manifest)
             self.assertEqual(self._apple_touch_icon(), "/web/static/img/odoo-icon-ios.png")
+
+    def test_default_logo_keeps_the_products_own_touch_icon(self) -> None:
+        self.company.logo = False
+        view = self.env["ir.ui.view"].create(
+            {
+                "name": "Product touch icon",
+                "type": "qweb",
+                "inherit_id": self.env.ref("web.webclient_bootstrap").id,
+                "arch": """<xpath expr="//link[@rel='apple-touch-icon']" position="attributes">
+                    <attribute name="href">/product/icon.png</attribute>
+                </xpath>""",
+            }
+        )
+        self.authenticate("admin", "admin")
+        for priority in (1, 99):
+            view.priority = priority
+            with self.subTest(priority=priority), patch.dict(os.environ, {"PLATFORM_INSTANCE": "prod"}):
+                self.assertEqual(self._apple_touch_icon(), "/product/icon.png")
+
+    def test_empty_space_around_a_round_logo_does_not_shrink_it(self) -> None:
+        logo = Image.new("RGBA", (400, 300))
+        ImageDraw.Draw(logo).ellipse((150, 100, 249, 199), fill="navy")
+        with BytesIO() as output:
+            logo.save(output, format="PNG")
+            content = output.getvalue()
+        with Image.open(BytesIO(render_pwa_icon(content, 500))) as icon:
+            left, top, right, bottom = ImageChops.invert(icon).getbbox() or (0, 0, 0, 0)
+        self.assertAlmostEqual(right - left, 400, delta=12)
+        self.assertAlmostEqual(bottom - top, 400, delta=12)
+        self.assertGreaterEqual(min(left, top, 500 - right, 500 - bottom), 49)
 
     def _apple_touch_icon(self) -> str:
         response = self.url_open("/odoo")

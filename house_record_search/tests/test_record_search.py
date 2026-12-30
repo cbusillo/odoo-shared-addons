@@ -246,9 +246,11 @@ class TestRecordSearchBrowser(HttpCase):
                 const palette = ".o_command_palette";
                 const input = () => document.querySelector(palette + " input");
                 const opened = () => document.querySelector(".o_form_view [name=name] input")?.value;
-                const key = (target, value) => target.dispatchEvent(new KeyboardEvent("keydown", {{
-                    key: value, bubbles: true, cancelable: true,
-                }}));
+                const key = (target, value, preventive = false) => {{
+                    const event = new KeyboardEvent("keydown", {{ key: value, bubbles: true, cancelable: true }});
+                    if (preventive) event.preventDefault();
+                    target.dispatchEvent(event);
+                }};
                 const originalOpen = XMLHttpRequest.prototype.open;
                 const originalSend = XMLHttpRequest.prototype.send;
                 const held = new Map();
@@ -281,8 +283,7 @@ class TestRecordSearchBrowser(HttpCase):
                 const replacement = {json.dumps(replacement.name)};
                 const trigger = document.querySelector(".o_house_record_search button");
                 for (const character of unique) key(document.body, character);
-                await waitFor(() => input()?.value === unique, "Home did not transfer the buffered text");
-                key(document.body, "Enter");
+                key(document.body, "Enter", true);
                 await send(unique, "contacts");
                 await waitFor(
                     () => document.querySelector(palette + " .o_house_record_hit")?.textContent.includes(unique),

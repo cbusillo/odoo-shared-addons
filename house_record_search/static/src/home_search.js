@@ -23,7 +23,7 @@ export class RecordSearchBox extends Component {
         const buffering = this.homeSearch?.pending != null;
         if (
             (event.target !== document.body && event.target !== this.trigger()) ||
-            event.defaultPrevented ||
+            (event.defaultPrevented && !(buffering && event.key === "Enter")) ||
             event.isComposing ||
             event.metaKey ||
             ((event.ctrlKey || event.altKey) && !(buffering && event.getModifierState("AltGraph")))

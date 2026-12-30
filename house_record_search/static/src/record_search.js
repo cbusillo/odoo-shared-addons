@@ -233,7 +233,8 @@ patch(CommandPalette.prototype, {
             !event.altKey &&
             !event.shiftKey &&
             !event.isComposing &&
-            kinds.length &&
+            this.state.namespace === "default" &&
+            this.providersByNamespace.default.includes(providers.get("house_record_search", null)) &&
             isRecordQuery(term) &&
             (this.state.isLoading || this.state.recordSearchPending)
         ) {

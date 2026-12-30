@@ -1,7 +1,9 @@
 import json
+from collections.abc import Callable
+from unittest.mock import patch
 
 from odoo.tests import HttpCase, tagged
-from odoo.tests.common import new_test_user
+from odoo.tests.common import ChromeBrowser, new_test_user
 from odoo.tools import file_open
 
 
@@ -56,12 +58,35 @@ class TestHierarchyD3(HttpCase):
         )
         with file_open("web_hierarchy_d3/tests/chart_checks.js") as script:
             code = f"({script.read()})({json.dumps(check)}, {json.dumps(case_data)});"
-        self.browser_js(
-            f"/odoo/action-{action.id}",
-            code,
-            ready="Boolean(document.querySelector('.o_hierarchy_d3_canvas'))",
-            login=self.reader.login,
-        )
+        path = f"/odoo/action-{action.id}"
+        original_wait_code_ok = ChromeBrowser._wait_code_ok
+
+        def verify_after_reload(
+            browser: ChromeBrowser, source: str, timeout: int, error_checker: Callable[[str], bool] | None = None
+        ) -> None:
+            original_wait_code_ok(browser, source, timeout, error_checker=error_checker)
+            if check != "behavior":
+                return
+            browser.navigate_to(f"{self.base_url()}{path}")
+            self.assertTrue(
+                browser._wait_ready(
+                    f"""
+                    const root = document.querySelector('[data-record-id="{case_data["root"]}"]');
+                    const child = document.querySelector('[data-record-id="{case_data["child"]}"]');
+                    Boolean(root && child && child.getBoundingClientRect().left > root.getBoundingClientRect().right)
+                    """,
+                    timeout=20,
+                ),
+                "The left to right layout did not survive a reload",
+            )
+
+        with patch.object(ChromeBrowser, "_wait_code_ok", verify_after_reload):
+            self.browser_js(
+                path,
+                code,
+                ready="Boolean(document.querySelector('.o_hierarchy_d3_canvas'))",
+                login=self.reader.login,
+            )
 
     def test_chart_uses_the_action_domain_and_record_rules(self) -> None:
         root, second, protected, excluded = self.category.create(
@@ -79,6 +104,7 @@ class TestHierarchyD3(HttpCase):
                 {"name": "Inactive chart tag", "active": False},
             ]
         )
+        grandchild = self.category.create({"name": "Synthetic seedling", "parent_id": child.id})
         self.env["ir.access"].create(
             {
                 "name": "Hide synthetic restricted tag",
@@ -89,12 +115,13 @@ class TestHierarchyD3(HttpCase):
         )
         self.assertFalse(self.category.with_user(self.reader).search([("id", "=", protected.id)]))
         self.open_chart(
-            (root | second | child | detached | protected | inactive).ids,
+            (root | second | child | grandchild | detached | protected | inactive).ids,
             "behavior",
             {
                 "root": root.id,
                 "second": second.id,
                 "child": child.id,
+                "grandchild": grandchild.id,
                 "detached": detached.id,
                 "protected": protected.id,
                 "excluded": excluded.id,

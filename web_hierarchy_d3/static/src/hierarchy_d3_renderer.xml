@@ -23,6 +23,11 @@
                     <button type="button" class="btn btn-secondary" aria-label="Fit chart"
                         t-on-click="() => this.chart?.fit()" t-att-disabled="this.chartUnavailable()">Fit</button>
                 </div>
+                <button type="button" class="btn btn-secondary o_hierarchy_d3_layout"
+                    t-on-click="this.switchLayout" t-att-disabled="this.chartUnavailable()">
+                    <t t-if="this.layout() === 'top'">Left to right</t>
+                    <t t-else="">Top to bottom</t>
+                </button>
                 <button type="button" class="btn btn-secondary" t-on-click="this.download"
                     t-att-disabled="this.exportPending() || this.chartUnavailable()">Export PNG</button>
             </div>

@@ -32,6 +32,11 @@ record ID. If more matches exist, it asks you to narrow Odoo’s search.
 A record with a parent outside the result appears as a root. Find in chart
 searches within the loaded records and reveals a selected result.
 
+The chart starts top to bottom. Use **Left to right** beside **Fit** to
+switch directions, or **Top to bottom** to switch back. The chart fits the
+visible branches after each switch and keeps collapsed branches closed.
+Your browser remembers the direction for all D3 hierarchy charts on that site.
+
 PNG contains the currently expanded branches, regardless of pan and zoom.
 If the expanded chart is too large for a readable PNG, collapse branches or
 narrow the Odoo search and export again.

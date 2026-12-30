@@ -7,6 +7,9 @@ async function checkHierarchy(test, ids) {
         [...document.querySelectorAll(".o_hierarchy_d3_toolbar button")].find(
             (button) => button.textContent.trim() === "Export PNG",
         );
+    const fitButton = () => select('button[aria-label="Fit chart"]');
+    const zoomButton = () => select('button[aria-label="Zoom in"]');
+    const layoutSelector = ".o_hierarchy_d3_layout";
     const toggle = (id) => card(id)?.parentElement.querySelector(".node-button-g");
     const click = (element) => element.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     const assert = (condition, message) => {
@@ -16,13 +19,42 @@ async function checkHierarchy(test, ids) {
     };
 
     async function waitFor(predicate, message) {
-        for (let attempt = 0; attempt < 200; attempt++) {
+        const deadline = performance.now() + 8000;
+        while (performance.now() < deadline) {
             if (predicate()) {
                 return;
             }
-            await new Promise((resolve) => requestAnimationFrame(resolve));
+            await new Promise((resolve) => setTimeout(resolve, 25));
         }
         throw new Error(message);
+    }
+
+    async function checkPng(direction) {
+        const originalClick = HTMLAnchorElement.prototype.click;
+        let pngUrl;
+        HTMLAnchorElement.prototype.click = function () {
+            if (this.download === "hierarchy.png") {
+                pngUrl = this.href;
+            } else {
+                originalClick.call(this);
+            }
+        };
+        try {
+            click(exportButton());
+            await waitFor(() => pngUrl, `The ${direction} chart did not offer a PNG download`);
+            const bitmap = new Image();
+            bitmap.src = pngUrl;
+            await bitmap.decode();
+            assert(
+                pngUrl.startsWith("data:image/png;base64,") &&
+                    bitmap.width > 1 &&
+                    bitmap.height > 1,
+                `Export did not render a PNG bitmap in the ${direction} layout`,
+            );
+            return bitmap.width / bitmap.height;
+        } finally {
+            HTMLAnchorElement.prototype.click = originalClick;
+        }
     }
 
     await waitFor(() => allCards().length, "The opted-in native action did not render the chart");
@@ -42,7 +74,7 @@ async function checkHierarchy(test, ids) {
         return;
     }
 
-    assert(allCards().length === 4, "A focused action replaced the permission-filtered forest");
+    assert(allCards().length === 5, "A focused action replaced the permission-filtered forest");
     assert(
         card(ids.child)?.querySelector('rect[stroke-width="2.5"]'),
         "The action target was not highlighted",
@@ -58,39 +90,102 @@ async function checkHierarchy(test, ids) {
     );
     assert(
         document.querySelectorAll('.o_hierarchy_d3_canvas path.link[display="inline"]').length ===
-            1,
+            2,
         "The chart linked separate roots",
     );
-    click(toggle(ids.root));
-    await waitFor(() => !card(ids.child), "Collapse did not hide the child");
-    click(toggle(ids.root));
-    await waitFor(() => card(ids.child), "Expand did not restore the child");
-    click(toggle(ids.root));
-    await waitFor(() => !card(ids.child), "The child stayed expanded");
-
-    const find = select('input[aria-label="Find in chart"]');
-    find.value = "Limes";
-    find.dispatchEvent(new Event("input", { bubbles: true }));
-    await waitFor(
-        () => select(".o_hierarchy_d3_matches button"),
-        "Find did not return a hidden child",
-    );
-    click(select(".o_hierarchy_d3_matches button"));
-    await waitFor(
-        () => card(ids.child)?.querySelector('rect[stroke-width="2.5"]'),
-        "Find did not reveal and highlight the match",
-    );
-
-    click(select('button[aria-label="Fit chart"]'));
-    const fitted = transform();
-    click(select('button[aria-label="Zoom in"]'));
-    const zoomed = transform();
-    assert(zoomed !== fitted, "Zoom did not change the chart transform");
-    click(select('button[aria-label="Fit chart"]'));
-    assert(transform() === fitted, "Fit did not restore the chart bounds");
-
-    click(select('button[aria-label="Zoom in"]'));
     const canvas = select(".o_hierarchy_d3_canvas");
+    const layoutButton = select(layoutSelector);
+    const initialLayoutLabel = layoutButton.textContent.trim();
+    const insideCanvas = (element) => {
+        const box = element.getBoundingClientRect();
+        const view = canvas.getBoundingClientRect();
+        return (
+            box.left >= view.left &&
+            box.right <= view.right &&
+            box.top >= view.top &&
+            box.bottom <= view.bottom
+        );
+    };
+
+    let topPngAspect;
+    for (const direction of ["top", "left"]) {
+        if (direction === "left") {
+            if (!card(ids.grandchild)) {
+                click(toggle(ids.child));
+                await waitFor(() => card(ids.grandchild), "The grandchild branch did not open");
+            }
+            click(toggle(ids.child));
+            await waitFor(() => !card(ids.grandchild), "The grandchild branch did not close");
+            click(zoomButton());
+            click(layoutButton);
+            await waitFor(
+                () => layoutButton.textContent.trim() !== initialLayoutLabel,
+                "The layout button did not offer to switch back",
+            );
+            assert(
+                card(ids.child) && !card(ids.grandchild),
+                "Changing directions altered open branches",
+            );
+            const switched = transform();
+            click(fitButton());
+            assert(transform() === switched, "Changing directions did not fit the chart");
+        }
+        click(toggle(ids.root));
+        await waitFor(() => !card(ids.child), `Collapse did not hide the ${direction} child`);
+        click(toggle(ids.root));
+        await waitFor(() => {
+            const child = card(ids.child)?.getBoundingClientRect();
+            const parent = card(ids.root).getBoundingClientRect();
+            return (
+                child &&
+                (direction === "top" ? child.top > parent.bottom : child.left > parent.right)
+            );
+        }, `The expanded child did not follow its parent in the ${direction} layout`);
+        click(toggle(ids.root));
+        await waitFor(() => !card(ids.child), `The ${direction} child stayed expanded`);
+
+        const find = select('input[aria-label="Find in chart"]');
+        find.value = "Limes";
+        find.dispatchEvent(new Event("input", { bubbles: true }));
+        await waitFor(
+            () => select(".o_hierarchy_d3_matches button"),
+            `Find did not return the hidden ${direction} child`,
+        );
+        click(select(".o_hierarchy_d3_matches button"));
+        await waitFor(
+            () => card(ids.child)?.querySelector('rect[stroke-width="2.5"]'),
+            `Find did not reveal and highlight the ${direction} match`,
+        );
+        await waitFor(() => {
+            const match = card(ids.child).getBoundingClientRect();
+            const view = canvas.getBoundingClientRect();
+            return (
+                insideCanvas(card(ids.child)) &&
+                Math.abs(match.left + match.width / 2 - (view.left + view.width / 2)) < 1 &&
+                Math.abs(match.top + match.height / 2 - (view.top + view.height / 2)) < 1
+            );
+        }, `Find did not center the match in the ${direction} layout`);
+
+        click(fitButton());
+        const fitted = transform();
+        assert(allCards().every(insideCanvas), `Fit clipped a card in the ${direction} layout`);
+        click(zoomButton());
+        assert(transform() !== fitted, `Zoom did not change the ${direction} transform`);
+        click(fitButton());
+        assert(transform() === fitted, `Fit did not restore the ${direction} bounds`);
+        const pngAspect = await checkPng(direction);
+        if (direction === "top") {
+            topPngAspect = pngAspect;
+        } else {
+            assert(
+                pngAspect < topPngAspect,
+                "The left layout PNG did not reflect the taller chart",
+            );
+        }
+    }
+
+    click(zoomButton());
+    const zoomed = transform();
     const viewport = canvas.querySelector(".svg-chart-container");
     const initialHeight = viewport.getAttribute("height");
     canvas.style.minHeight = `${canvas.clientHeight + 32}px`;
@@ -99,29 +194,6 @@ async function checkHierarchy(test, ids) {
         "The SVG did not follow the available space",
     );
     assert(transform() === zoomed, "Resizing reset the user's zoom");
-
-    const originalClick = HTMLAnchorElement.prototype.click;
-    let pngUrl;
-    HTMLAnchorElement.prototype.click = function () {
-        if (this.download === "hierarchy.png") {
-            pngUrl = this.href;
-        } else {
-            originalClick.call(this);
-        }
-    };
-    try {
-        click(exportButton());
-        await waitFor(() => pngUrl, "The chart did not offer a PNG download");
-        const bitmap = new Image();
-        bitmap.src = pngUrl;
-        await bitmap.decode();
-        assert(
-            pngUrl.startsWith("data:image/png;base64,") && bitmap.width > 1 && bitmap.height > 1,
-            "Export did not render a PNG bitmap",
-        );
-    } finally {
-        HTMLAnchorElement.prototype.click = originalClick;
-    }
 
     click(select(".o_searchview_dropdown_toggler"));
     const filter = () =>

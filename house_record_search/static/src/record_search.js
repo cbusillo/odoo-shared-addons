@@ -233,6 +233,7 @@ patch(CommandPalette.prototype, {
 
     onKeyDown(event) {
         const term = event.target.value;
+        const search = searches.get(this);
         if (
             event.key === "Enter" &&
             !event.altKey &&
@@ -241,10 +242,9 @@ patch(CommandPalette.prototype, {
             this.state.namespace === "default" &&
             this.providersByNamespace.default.includes(providers.get("house_record_search", null)) &&
             isRecordQuery(term) &&
-            (this.state.isLoading || this.state.recordSearchPending)
+            (this.state.isLoading || this.state.recordSearchPending || search?.term !== term || search?.preview)
         ) {
-            const search = searches.get(this);
-            const selected = search?.term === term && search.selection;
+            const selected = search?.term === term && search?.selection;
             this.houseEnter = event.ctrlKey || event.metaKey || selected ? null : term;
             event.preventDefault();
             event.stopPropagation();
@@ -296,6 +296,7 @@ patch(CommandPalette.prototype, {
 
         const search = {
             term: options.searchValue,
+            preview: options.preview,
             selection: previous?.term === options.searchValue ? previous.selection : null,
             results: [],
             remaining: kinds.length,

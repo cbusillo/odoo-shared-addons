@@ -270,7 +270,8 @@ class TestRecordSearchBrowser(HttpCase):
                     return originalSend.call(this, body);
                 }};
                 const send = async (value, kind) => {{
-                    const requests = await waitFor(() => held.get(value), "Search never started: " + value);
+                    const requests = await waitFor(() => held.get(value)?.length && held.get(value),
+                        "Search never started: " + value);
                     const selected = requests.filter(([key]) => !kind || key === kind);
                     held.set(value, requests.filter((request) => !selected.includes(request)));
                     await Promise.all(selected.map(([, release]) => release()));
@@ -313,6 +314,10 @@ class TestRecordSearchBrowser(HttpCase):
                 if (!hits().some((hit) => hit.textContent.includes(replacement))) {{
                     throw new Error("A queued Enter opened a result after the text changed");
                 }}
+                type(unique);
+                key(input(), "Enter");
+                await send(unique);
+                await waitFor(() => !input() && opened() === unique, "Early Enter in the open palette did not open the match");
                 console.log({json.dumps(DEFAULT_SUCCESS_SIGNAL)});
             }})()""",
             ready="Boolean(document.querySelector('.o_house_record_search button'))",

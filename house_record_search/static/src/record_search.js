@@ -1,6 +1,7 @@
 import "@web/webclient/menus/menu_providers";
 import { Component, onWillDestroy, t, useOnChange, useProps } from "@odoo/owl";
 import { CommandPalette, defaultCommandItemProps } from "@web/core/commands/command_palette";
+import { Domain } from "@web/core/domain";
 import { _t } from "@web/core/l10n/translation";
 import { rpc } from "@web/core/network/rpc";
 import { registry } from "@web/core/registry";
@@ -60,7 +61,26 @@ function alignPalette(root) {
     return observer;
 }
 
-function openRecords(action, result, { id, term }) {
+export function isRecordQuery(term) {
+    return kinds.length > 0 && term?.trim().length >= 3 && !/^[\/@#]/.test(term);
+}
+
+async function openRecords(action, result, { id, term }) {
+    const { list_action: listAction, list_filter: listFilter, scope } = result;
+    if (!id && listAction) {
+        const list = await action.loadAction(listAction);
+        await action.doAction({
+            ...list,
+            views: list.views.filter(([, type]) => type !== "search"),
+            domain: Domain.and([list.domain, scope]).toList({}),
+        }, {
+            props: {
+                activateFavorite: false,
+                dynamicFilters: [{ description: term.trim(), domain: listFilter }],
+            },
+        });
+        return;
+    }
     action.doAction({
         type: "ir.actions.act_window",
         name: result.label,
@@ -72,6 +92,7 @@ function openRecords(action, result, { id, term }) {
                   [false, "list"],
                   [false, "form"],
               ],
+        domain: id ? [] : scope,
         context: term ? { search_default_name: term } : {},
     });
 }
@@ -84,13 +105,15 @@ function recordGroups(results, term) {
     return [...results]
         .map(([kind, result, action]) => {
             const category = `house_record_${kind}`;
-            const hits = result.hits.toSorted((a, b) => rankOf(a) - rankOf(b));
+            const hits = result.hits;
             const records = hits.map((hit) => ({
                 name: hit.name,
                 Component: RecordCommandItem,
                 props: { detail: hit.detail, status: hit.status, kindIcon: result.icon },
                 action: () => openRecords(action, result, { id: hit.id }),
-                className: "o_house_record_hit",
+                className: result.has_title_fields
+                    ? "o_house_record_hit o_house_record_composed_title"
+                    : "o_house_record_hit",
                 recordKey: `${kind}:${hit.id}`,
                 category,
             }));
@@ -104,12 +127,13 @@ function recordGroups(results, term) {
             return {
                 category,
                 label: result.label,
-                rank: rankOf(hits[0]),
+                rank: Math.min(...hits.map(rankOf)),
                 sequence: result.sequence,
+                priority: result.priority,
                 commands: [showAll, ...records],
             };
         })
-        .sort((a, b) => a.rank - b.rank || a.sequence - b.sequence);
+        .sort((a, b) => a.priority - b.priority || a.rank - b.rank || a.sequence - b.sequence);
 }
 
 const menu = providers.get("menu");
@@ -169,6 +193,7 @@ function selectionKey(command) {
 }
 
 function rememberSelection(palette) {
+    palette.houseSearch.enter = null;
     const search = searches.get(palette);
     if (search) {
         search.selection = selectionKey(palette.state.selectedCommand);
@@ -179,14 +204,17 @@ patch(CommandPalette.prototype, {
     setup() {
         super.setup();
         const homeSearch = this.props.config.houseHomeSearch;
+        this.houseSearch = homeSearch || {};
         if (homeSearch) {
             useAutofocus({ ref: this.inputRef, mobile: true });
             useOnChange(
                 () => [this.inputRef()],
                 (input) => {
+                    homeSearch.queueEnter = input ? (event) => this.queueEnter(event) : null;
                     if (input && homeSearch.pending !== null) {
                         if (input.value !== homeSearch.pending) {
-                            this.debounceSearch(homeSearch.pending);
+                            input.value = homeSearch.pending;
+                            this.debounceSearch(input.value);
                         }
                         homeSearch.pending = null;
                     }
@@ -210,6 +238,53 @@ patch(CommandPalette.prototype, {
             observer?.disconnect();
             searches.delete(this);
         });
+    },
+
+    queueEnter(event) {
+        const term = this.houseSearch.pending ?? this.inputRef()?.value;
+        const search = searches.get(this);
+        if (
+            event.key === "Enter" &&
+            !event.altKey &&
+            !event.shiftKey &&
+            !event.isComposing &&
+            this.state.namespace === "default" &&
+            this.providersByNamespace.default.includes(providers.get("house_record_search", null)) &&
+            isRecordQuery(term) &&
+            (this.state.isLoading || this.state.recordSearchPending || search?.term !== term || search?.preview)
+        ) {
+            const selected = search?.term === term && search?.selection;
+            this.houseSearch.enter = event.ctrlKey || event.metaKey || selected ? null : term;
+            event.preventDefault();
+            event.stopPropagation();
+            return true;
+        }
+        return false;
+    },
+
+    onKeyDown(event) {
+        if (this.queueEnter(event)) {
+            return;
+        }
+        if (event.key === "Escape") {
+            this.houseSearch.enter = null;
+        }
+        return super.onKeyDown(event);
+    },
+
+    onSearchInput(event) {
+        this.houseSearch.enter = null;
+        return super.onSearchInput(event);
+    },
+
+    onWindowMouseDown(event) {
+        this.houseSearch.enter = null;
+        return super.onWindowMouseDown(event);
+    },
+
+    onCommandClicked(event, index) {
+        this.houseSearch.enter = null;
+        return super.onCommandClicked(event, index);
     },
 
     selectCommandAndScrollTo(direction) {
@@ -237,6 +312,7 @@ patch(CommandPalette.prototype, {
 
         const search = {
             term: options.searchValue,
+            preview: options.preview,
             selection: previous?.term === options.searchValue ? previous.selection : null,
             results: [],
             remaining: kinds.length,
@@ -272,33 +348,50 @@ patch(CommandPalette.prototype, {
                 this.selectCommand(commands.indexOf(selected));
             }
         };
+        const isCurrent = () =>
+            searches.get(this) === search &&
+            this.state.namespace === "default" &&
+            this.state.searchValue === options.searchValue;
         const publish = async (key, result, action) => {
             await initial;
-            if (
-                searches.get(this) !== search ||
-                this.state.namespace !== "default" ||
-                this.state.searchValue !== options.searchValue
-            ) {
+            if (!isCurrent()) {
                 return;
             }
-            this.state.recordSearchPending = --search.remaining > 0;
-            if (result === null) {
+            if (!Array.isArray(result?.hits)) {
                 this.state.recordSearchFailed = true;
             }
-            if (!result?.hits?.length) {
+            if (result?.hits?.length) {
+                search.results.push([key, result, action]);
+                const groups = recordGroups(search.results, search.term.trim());
+                this.configByNamespace[RECORD_RESULTS] = {
+                    ...base,
+                    categories: [...groups.map((group) => group.category), ...categories],
+                    categoryNames: {
+                        ...categoryNames,
+                        ...Object.fromEntries(groups.map(({ category, label }) => [category, label])),
+                    },
+                };
+                search.rendered = render({ recordCommands: groups.flatMap((group) => group.commands) });
+            }
+            if (--search.remaining) {
                 return;
             }
-            search.results.push([key, result, action]);
-            const groups = recordGroups(search.results, search.term.trim());
-            this.configByNamespace[RECORD_RESULTS] = {
-                ...base,
-                categories: [...groups.map((group) => group.category), ...categories],
-                categoryNames: {
-                    ...categoryNames,
-                    ...Object.fromEntries(groups.map(({ category, label }) => [category, label])),
-                },
-            };
-            await render({ recordCommands: groups.flatMap((group) => group.commands) });
+            await search.rendered;
+            if (!isCurrent()) {
+                return;
+            }
+            this.state.recordSearchPending = false;
+            if (this.houseSearch.enter === search.term) {
+                this.houseSearch.enter = null;
+                const exact = search.results.flatMap(([, result, action]) =>
+                    result.hits.filter((hit) => hit.exact).map(({ id }) =>
+                        () => openRecords(action, result, { id })
+                    )
+                );
+                if (!this.state.recordSearchFailed && exact.length === 1) {
+                    this.executeCommand({ action: exact[0] });
+                }
+            }
         };
         const initial = render({ publish });
         return initial;

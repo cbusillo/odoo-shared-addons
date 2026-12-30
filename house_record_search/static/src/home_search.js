@@ -2,7 +2,7 @@ import { Component, signal, useListener } from "@odoo/owl";
 import { AppGrid } from "@house_standard/app_grid/app_grid";
 import { patch } from "@web/core/utils/patch";
 import { useService } from "@web/core/utils/hooks";
-import { searchPlaceholder } from "./record_search";
+import { isRecordQuery, searchPlaceholder } from "./record_search";
 
 export class RecordSearchBox extends Component {
     static template = "house_record_search.RecordSearchBox";
@@ -12,26 +12,50 @@ export class RecordSearchBox extends Component {
     setup() {
         this.commandService = useService("command");
         useListener(document, "keydown", (event) => this.startTyping(event));
+        useListener(document, "mousedown", () => {
+            if (this.homeSearch) {
+                this.homeSearch.enter = null;
+            }
+        });
     }
 
     startTyping(event) {
+        const buffering = this.homeSearch?.pending != null;
         if (
             (event.target !== document.body && event.target !== this.trigger()) ||
-            event.target !== document.activeElement ||
-            event.defaultPrevented ||
+            (event.defaultPrevented && !(buffering && event.key === "Enter")) ||
             event.isComposing ||
-            event.repeat ||
-            event.ctrlKey ||
             event.metaKey ||
-            event.altKey ||
-            !/^[\p{L}\p{N}]$/u.test(event.key)
+            ((event.ctrlKey || event.altKey) && !(buffering && event.getModifierState("AltGraph")))
         ) {
             return;
         }
-        if (this.homeSearch && this.homeSearch.pending !== null) {
-            this.homeSearch.pending += event.key;
+        if (event.key === "Enter" && this.homeSearch && !event.shiftKey && !event.getModifierState("AltGraph")) {
+            if (this.homeSearch.queueEnter) {
+                this.homeSearch.queueEnter(event);
+            } else if (isRecordQuery(this.homeSearch.pending)) {
+                this.homeSearch.enter = this.homeSearch.pending;
+                event.preventDefault();
+                event.stopPropagation();
+            }
+            return;
+        }
+        if (this.homeSearch) {
+            this.homeSearch.enter = null;
+        }
+        if (event.target !== document.activeElement) {
+            return;
+        }
+        if (buffering) {
+            if (event.key === "Backspace") {
+                this.homeSearch.pending = [...this.homeSearch.pending].slice(0, -1).join("");
+            } else if (/^[\p{L}\p{M}\p{N}\p{P}\p{S}\p{Zs}]$/u.test(event.key)) {
+                this.homeSearch.pending += event.key;
+            } else {
+                return;
+            }
             event.preventDefault();
-        } else if (this.openRecordSearch(event.key)) {
+        } else if (!event.repeat && /^[\p{L}\p{N}]$/u.test(event.key) && this.openRecordSearch(event.key)) {
             event.preventDefault();
         }
     }

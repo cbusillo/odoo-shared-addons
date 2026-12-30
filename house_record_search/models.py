@@ -156,11 +156,11 @@ class RecordSearch(models.AbstractModel):
         exact = _exact_domain(kind, term)
         hits = []
         found = records.browse()
-        for domain, limit, status in (
+        for lifecycle, limit, status in (
             (~kind.closed, OPEN_LIMIT, ""),
             (kind.closed, CLOSED_LIMIT, kind.closed_label or self.env._("Closed")),
         ):
-            domain &= kind.scope
+            domain = kind.scope & lifecycle
             if domain.is_false():
                 continue
             matches = records.search(domain & exact, limit=limit)

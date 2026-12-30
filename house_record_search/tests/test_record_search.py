@@ -99,7 +99,7 @@ class TestRecordSearch(TransactionCase):
             kinds["contacts"],
             exact_fields=("name",),
             number_fields=(),
-            extra_matches=lambda operator, term: fields.Domain("city", operator, term),
+            extra_matches=lambda operator, query: fields.Domain("city", operator, query),
             scope=scope,
         )
         with patch.object(type(search), "_search_kinds", return_value=kinds):

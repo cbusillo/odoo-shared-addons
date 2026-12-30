@@ -24,6 +24,7 @@ class SearchKind:
     contains_fields: tuple[str, ...] = ()
     closed: Domain = field(default_factory=lambda: Domain.FALSE)
     closed_label: str = ""
+    closed_order: str = ""
     icon: str = "search"
     detail_fields: tuple[str, ...] = ()
     scope: Domain = field(default_factory=lambda: Domain.TRUE)
@@ -47,7 +48,7 @@ def _exact_domain(kind: SearchKind, term: str) -> Domain:
     if term.isascii() and term.isdecimal():
         digits = term.lstrip("0") or "0"
         exact |= Domain.OR(_number_domain(field_name, digits) for field_name in kind.number_fields)
-    return exact | kind.extra_matches("=ilike", term) if kind.extra_matches else exact
+    return exact
 
 
 def _phone_domain(term: str) -> Domain:
@@ -111,6 +112,9 @@ class RecordSearch(models.AbstractModel):
     _description = "House Record Search"
 
     def _search_kinds(self) -> dict[str, SearchKind]:
+        sales_finished = Domain("invoice_status", "=", "invoiced")
+        if "sale.order" in self.env and "delivery_status" in self.env["sale.order"]._fields:
+            sales_finished &= Domain("delivery_status", "in", (False, "full"))
         return {
             "contacts": SearchKind(
                 "res.partner",
@@ -140,7 +144,7 @@ class RecordSearch(models.AbstractModel):
                 exact_fields=("name", "client_order_ref"),
                 number_fields=("name", "client_order_ref"),
                 contains_fields=("client_order_ref",),
-                closed=Domain("state", "=", "cancel") | Domain([("invoicing_closed", "=", True)]),
+                closed=Domain("state", "=", "cancel") | sales_finished,
                 closed_label=self.env._("Closed"),
                 icon="receipt_long",
                 detail_fields=("partner_id",),
@@ -162,7 +166,10 @@ class RecordSearch(models.AbstractModel):
         if not kind or len(term) < MIN_TERM_LENGTH:
             return {}
         records = self.env[kind.model].with_context(active_test=False)
-        exact = _exact_domain(kind, term)
+        exact_extra = kind.extra_matches("=ilike", term) if kind.extra_matches else Domain.FALSE
+        exact = _exact_domain(kind, term) | exact_extra
+        lookup_fields = dict.fromkeys(("display_name", *kind.exact_fields, *kind.contains_fields))
+        contains = Domain.OR(Domain(name, "ilike", escape_like_value(term)) for name in lookup_fields)
         hits = []
         found = records.browse()
         for lifecycle, limit, status in (
@@ -171,6 +178,12 @@ class RecordSearch(models.AbstractModel):
         ):
             domain = kind.scope & lifecycle
             if domain.is_false():
+                continue
+            if status and kind.closed_order:
+                matches = records.search(domain & (exact | contains), order=kind.closed_order, limit=limit)
+                exact_ids = set(records.search(Domain("id", "in", matches.ids) & exact).ids)
+                found |= matches
+                hits.extend({"id": record_id, "exact": record_id in exact_ids, "status": status} for record_id in matches.ids)
                 continue
             matches = records.search(domain & exact, limit=limit)
             remainder = records.browse()
@@ -183,8 +196,7 @@ class RecordSearch(models.AbstractModel):
         details = _read_details(found, kind) if found else {}
         list_domain = kind.scope
         if kind.list_action:
-            lookup_fields = dict.fromkeys(("display_name", *kind.exact_fields, *kind.contains_fields))
-            wanted = Domain.OR(Domain(name, "ilike", escape_like_value(term)) for name in lookup_fields)
+            wanted = contains | exact_extra
             if term.isascii() and term.isdecimal():
                 wanted |= Domain.OR(Domain(name, "ilike", term.lstrip("0") or "0") for name in kind.number_fields)
             list_domain &= wanted

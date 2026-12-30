@@ -81,6 +81,29 @@ class TestRecordSearch(TransactionCase):
         self.assertEqual([hit["id"] for hit in hits], [other.id, customer.id])
         self.assertTrue(hits[1]["status"])
 
+    def test_sales_completion_uses_invoice_and_delivery_status(self) -> None:
+        if ORDER_MODEL not in self.env:
+            self.skipTest("Sales is installed by the focused test add-on")
+        partner = self.env["res.partner"].create({"name": "Search Order Customer"})
+        orders = self.env[ORDER_MODEL]
+        open_order, invoiced, manual, canceled = orders.create(
+            [
+                {"name": f"Sales completion {index}", "partner_id": partner.id, "state": state}
+                for index, state in enumerate(("sale", "sale", "sale", "cancel"))
+            ]
+        )
+        manual.invoicing_closed = True
+        invoiced.invoice_status = "invoiced"
+        search = self.env["house.record.search"]
+        for order, closed in ((open_order, False), (invoiced, True), (manual, True), (canceled, True)):
+            (hit,) = search._find("orders", order.name)["hits"]
+            self.assertEqual((hit["id"], bool(hit["status"])), (order.id, closed))
+        if "delivery_status" in orders._fields:
+            invoiced.delivery_status = "partial"
+            self.assertFalse(search._find("orders", invoiced.name)["hits"][0]["status"])
+            invoiced.delivery_status = "full"
+            self.assertTrue(search._find("orders", invoiced.name)["hits"][0]["status"])
+
     def test_dependent_addon_can_register_a_kind_and_reorder_an_existing_kind(self) -> None:
         search = self.env["house.record.search"]
         kinds = search._search_kinds()

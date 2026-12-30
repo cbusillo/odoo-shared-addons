@@ -100,7 +100,7 @@ function recordGroups(results, term) {
     return [...results]
         .map(([kind, result, action]) => {
             const category = `house_record_${kind}`;
-            const hits = result.hits.toSorted((a, b) => rankOf(a) - rankOf(b));
+            const hits = result.hits;
             const records = hits.map((hit) => ({
                 name: hit.name,
                 Component: RecordCommandItem,
@@ -122,7 +122,7 @@ function recordGroups(results, term) {
             return {
                 category,
                 label: result.label,
-                rank: rankOf(hits[0]),
+                rank: Math.min(...hits.map(rankOf)),
                 sequence: result.sequence,
                 priority: result.priority,
                 commands: result.show_all ? [showAll, ...records] : records,

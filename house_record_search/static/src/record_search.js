@@ -66,13 +66,18 @@ export function isRecordQuery(term) {
 }
 
 async function openRecords(action, result, { id, term }) {
-    const { list_action: listAction, list_domain: listDomain } = result;
+    const { list_action: listAction, list_filter: listFilter, scope } = result;
     if (!id && listAction) {
         const list = await action.loadAction(listAction);
         await action.doAction({
             ...list,
             views: list.views.filter(([, type]) => type !== "search"),
-            domain: Domain.and([list.domain, listDomain]).toList({}),
+            domain: Domain.and([list.domain, scope]).toList({}),
+        }, {
+            props: {
+                activateFavorite: false,
+                dynamicFilters: [{ description: term.trim(), domain: listFilter }],
+            },
         });
         return;
     }
@@ -87,7 +92,7 @@ async function openRecords(action, result, { id, term }) {
                   [false, "list"],
                   [false, "form"],
               ],
-        domain: id ? [] : listDomain,
+        domain: id ? [] : scope,
         context: term ? { search_default_name: term } : {},
     });
 }

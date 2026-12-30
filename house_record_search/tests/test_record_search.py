@@ -136,7 +136,7 @@ class TestRecordSearch(TransactionCase):
                 result = search._find("contacts", term)
                 self.assertEqual([(hit["id"], hit["exact"]) for hit in result["hits"]], [(company.id, exact)])
                 self.assertEqual(
-                    self.env["res.partner"].search(fields.Domain(result["list_domain"]) & fields.Domain("id", "=", person.id)),
+                    self.env["res.partner"].search(fields.Domain(result["scope"]) & fields.Domain("id", "=", person.id)),
                     person.browse(),
                 )
 
@@ -151,6 +151,16 @@ class TestRecordSearchBrowser(HttpCase):
             product_name = _create_optional_fixture(
                 self.env, PRODUCT_MODEL, {"name": "Searchproof", "default_code": "SP-48277"}
             ).display_name
+        search = self.env["house.record.search"]
+        kinds = search._search_kinds()
+        kinds["contacts"] = replace(
+            kinds["contacts"],
+            scope=fields.Domain("id", "in", (other | contact).ids),
+            list_action="base.action_partner_form",
+        )
+        configured_kinds = patch.object(type(search), "_search_kinds", return_value=kinds)
+        configured_kinds.start()
+        self.addCleanup(configured_kinds.stop)
         self.browser_js(
             "/odoo",
             f"""(async () => {{
@@ -242,8 +252,13 @@ class TestRecordSearchBrowser(HttpCase):
                 again.dispatchEvent(new InputEvent("input", {{ bubbles: true }}));
                 await waitFor(() => findRecord(otherName));
                 document.querySelector(".o_house_record_show_all").click();
-                await waitFor(() => document.querySelector(".o_searchview_facet")?.textContent.includes("Searchproof Other"));
-                await waitFor(() => document.querySelectorAll(".o_list_view .o_data_row").length === 1);
+                const facet = await waitFor(() => [...document.querySelectorAll(".o_searchview_facet")]
+                    .find((node) => node.textContent.includes(otherName)));
+                const rows = () => [...document.querySelectorAll(".o_list_view .o_data_row")];
+                await waitFor(() => rows().length === 1 && rows()[0].textContent.includes(otherName));
+                facet.querySelector(".o_facet_remove").click();
+                await waitFor(() => !facet.isConnected && rows().length === 2 &&
+                    rows().some((row) => row.textContent.includes(contactName)));
                 console.log({json.dumps(DEFAULT_SUCCESS_SIGNAL)});
             }})()""",
             ready="Boolean(document.querySelector('.o_house_record_search button'))",

@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-name="house_record_search.AppGrid" t-inherit="house_standard.AppGrid" t-inherit-mode="extension">
+        <xpath expr="//nav[hasclass('o_house_app_grid_apps')]" position="before">
+            <RecordSearchBox/>
+        </xpath>
+    </t>
+    <t t-name="house_record_search.RecordSearchBox">
+        <div class="o_house_record_search mx-auto px-3 pt-4" role="search">
+            <button type="button" class="form-control d-flex align-items-center gap-2 text-start" aria-haspopup="dialog"
+                    t-ref="this.trigger" t-on-focus="this.openOnFocus" t-on-blur="this.onTriggerBlur"
+                    t-on-click="() => this.openRecordSearch()">
+                <i class="oi text-muted" data-icon="search" aria-hidden="true"/>
+                <span class="text-truncate" t-out="this.placeholder"/>
+            </button>
+        </div>
+    </t>
+    <t t-name="house_record_search.RecordCommandItem">
+        <div class="o_command_default d-flex align-items-center gap-2 px-4 py-2">
+            <t t-call-slot="name"/>
+            <span t-if="this.props.detail" class="o_house_record_detail small text-muted text-truncate" t-out="this.props.detail"/>
+            <span t-if="this.props.status" class="badge rounded-pill text-bg-secondary flex-shrink-0" t-out="this.props.status"/>
+        </div>
+    </t>
+    <t t-name="house_record_search.CommandPalette" t-inherit="web.CommandPalette" t-inherit-mode="extension">
+        <xpath expr="//div[hasclass('o_command_category')]" position="attributes">
+            <attribute name="t-att-role">category.commands.at(-1).props?.kindIcon ? 'group' : undefined</attribute>
+            <attribute name="t-att-aria-label">category.commands.at(-1).props?.kindIcon ? category.name : undefined</attribute>
+        </xpath>
+        <xpath expr="//span[@t-out='category.name']" position="before">
+            <i t-if="category.commands.at(-1).props?.kindIcon" class="oi oi-fw ms-3 text-muted"
+               t-att-data-icon="category.commands.at(-1).props.kindIcon" aria-hidden="true"/>
+        </xpath>
+        <xpath expr="//i[@t-if='this.state.isLoading']" position="attributes">
+            <attribute name="t-if">this.state.isLoading or this.state.recordSearchPending</attribute>
+        </xpath>
+        <xpath expr="//div[hasclass('o_command_palette_search')]" position="inside">
+            <button t-if="this.uiService.isSmall" type="button" class="btn-close p-2 align-self-center"
+                    aria-label="Close search" t-on-click="() => this.props.close()"/>
+        </xpath>
+        <xpath expr="//div[@id='o_command_empty']" position="after">
+            <div t-if="this.state.recordSearchFailed" class="px-4 py-2 text-muted" role="status">
+                Some record results are unavailable.
+            </div>
+        </xpath>
+        <xpath expr="//div[@id='o_command_empty']" position="attributes">
+            <attribute name="t-if">!this.state.commands.length and !this.state.isLoading and !this.state.recordSearchPending and !this.state.recordSearchFailed</attribute>
+        </xpath>
+    </t>
+</templates>

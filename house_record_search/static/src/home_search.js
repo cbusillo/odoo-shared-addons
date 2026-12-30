@@ -23,7 +23,6 @@ export class RecordSearchBox extends Component {
         const buffering = this.homeSearch?.pending != null;
         if (
             (event.target !== document.body && event.target !== this.trigger()) ||
-            event.target !== document.activeElement ||
             event.defaultPrevented ||
             event.isComposing ||
             event.metaKey ||
@@ -31,13 +30,17 @@ export class RecordSearchBox extends Component {
         ) {
             return;
         }
+        const term = this.homeSearch?.pending ?? this.homeSearch?.input?.value;
+        if (event.key === "Enter" && !event.shiftKey && !event.getModifierState("AltGraph") && term && isRecordQuery(term)) {
+            this.homeSearch.enter = term;
+            event.preventDefault();
+            event.stopPropagation();
+            return;
+        }
+        if (event.target !== document.activeElement) {
+            return;
+        }
         if (buffering) {
-            if (event.key === "Enter" && !event.shiftKey && isRecordQuery(this.homeSearch.pending)) {
-                this.homeSearch.enter = this.homeSearch.pending;
-                event.preventDefault();
-                event.stopPropagation();
-                return;
-            }
             this.homeSearch.enter = null;
             if (event.key === "Backspace") {
                 this.homeSearch.pending = [...this.homeSearch.pending].slice(0, -1).join("");

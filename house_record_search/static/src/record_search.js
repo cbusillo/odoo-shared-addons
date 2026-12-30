@@ -186,7 +186,7 @@ function selectionKey(command) {
 }
 
 function rememberSelection(palette) {
-    palette.houseEnter = null;
+    palette.houseSearch.enter = null;
     const search = searches.get(palette);
     if (search) {
         search.selection = selectionKey(palette.state.selectedCommand);
@@ -197,13 +197,14 @@ patch(CommandPalette.prototype, {
     setup() {
         super.setup();
         const homeSearch = this.props.config.houseHomeSearch;
+        this.houseSearch = homeSearch || {};
         if (homeSearch) {
             useAutofocus({ ref: this.inputRef, mobile: true });
             useOnChange(
                 () => [this.inputRef()],
                 (input) => {
+                    homeSearch.input = input;
                     if (input && homeSearch.pending !== null) {
-                        this.houseEnter = homeSearch.enter;
                         if (input.value !== homeSearch.pending) {
                             input.value = homeSearch.pending;
                             this.debounceSearch(input.value);
@@ -233,7 +234,7 @@ patch(CommandPalette.prototype, {
     },
 
     onKeyDown(event) {
-        const term = event.target.value;
+        const term = this.houseSearch.pending ?? event.target.value;
         const search = searches.get(this);
         if (
             event.key === "Enter" &&
@@ -246,29 +247,29 @@ patch(CommandPalette.prototype, {
             (this.state.isLoading || this.state.recordSearchPending || search?.term !== term || search?.preview)
         ) {
             const selected = search?.term === term && search?.selection;
-            this.houseEnter = event.ctrlKey || event.metaKey || selected ? null : term;
+            this.houseSearch.enter = event.ctrlKey || event.metaKey || selected ? null : term;
             event.preventDefault();
             event.stopPropagation();
             return;
         }
         if (event.key === "Escape") {
-            this.houseEnter = null;
+            this.houseSearch.enter = null;
         }
         return super.onKeyDown(event);
     },
 
     onSearchInput(event) {
-        this.houseEnter = null;
+        this.houseSearch.enter = null;
         return super.onSearchInput(event);
     },
 
     onWindowMouseDown(event) {
-        this.houseEnter = null;
+        this.houseSearch.enter = null;
         return super.onWindowMouseDown(event);
     },
 
     onCommandClicked(event, index) {
-        this.houseEnter = null;
+        this.houseSearch.enter = null;
         return super.onCommandClicked(event, index);
     },
 
@@ -366,8 +367,8 @@ patch(CommandPalette.prototype, {
                 return;
             }
             this.state.recordSearchPending = false;
-            if (this.houseEnter === search.term) {
-                this.houseEnter = null;
+            if (this.houseSearch.enter === search.term) {
+                this.houseSearch.enter = null;
                 const exact = search.results.flatMap(([, result, action]) =>
                     result.hits.filter((hit) => hit.exact).map(({ id }) =>
                         () => openRecords(action, result, { id })

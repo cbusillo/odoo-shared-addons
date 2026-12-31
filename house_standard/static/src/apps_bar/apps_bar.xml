@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-name="house_standard.AppsBar" t-inherit="muk_web_appsbar.AppsBar" t-inherit-mode="extension">
+        <xpath expr="//a[hasclass('nav-link')]" position="attributes">
+            <attribute name="t-att-data-tooltip">app.label</attribute>
+            <attribute name="data-tooltip-position">right</attribute>
+            <attribute name="data-tooltip-delay">100</attribute>
+        </xpath>
+    </t>
+</templates>

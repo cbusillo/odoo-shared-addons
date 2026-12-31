@@ -59,6 +59,49 @@ class TestAppGridBrowser(HttpCase):
             login=staff.login,
         )
 
+    def test_sidebar_names_an_icon_only_while_names_are_hidden(self) -> None:
+        staff = new_test_user(self.env, login="house-sidebar-staff", groups="base.group_user,base.group_partner_manager")
+        self.browser_js(
+            "/odoo",
+            f"""(async () => {{
+                {WAIT_FOR_JS}
+                const link = document.querySelector('.mk_apps_sidebar [data-menu-xmlid="contacts.menu_contacts"]');
+                const name = link.querySelector(".mk_apps_sidebar_name");
+                const tooltip = () => document.querySelector(".o-tooltip");
+                const point = async () => {{
+                    link.dispatchEvent(new MouseEvent("mouseleave"));
+                    await waitFor(() => !tooltip(), "The tooltip stayed after the pointer left");
+                    link.dispatchEvent(new MouseEvent("mouseenter"));
+                }};
+                const width = () => document.querySelector("#mk_apps_sidebar").getBoundingClientRect().width;
+                const toggleUntil = async (namesShown) => {{
+                    for (let step = 0; step < 3; step++) {{
+                        if (width() && Boolean(name.getClientRects().length) === namesShown) return;
+                        const before = width();
+                        document.querySelector(".mk_apps_sidebar_toggle").click();
+                        await waitFor(
+                            () => width() !== before,
+                            "The sidebar button did not resize the sidebar"
+                        );
+                    }}
+                    throw new Error("The sidebar button never reached the wanted width");
+                }};
+                await toggleUntil(true);
+                await point();
+                await new Promise((resolve) => setTimeout(resolve, 1000));
+                if (tooltip()) throw new Error("A tooltip repeated a name already on screen");
+                await toggleUntil(false);
+                await point();
+                await waitFor(
+                    () => tooltip()?.textContent.trim() === link.getAttribute("aria-label"),
+                    "The icon-only sidebar did not show the app's name"
+                );
+                console.log({json.dumps(DEFAULT_SUCCESS_SIGNAL)});
+            }})()""",
+            ready="Boolean(document.querySelector('.mk_apps_sidebar .nav-link'))",
+            login=staff.login,
+        )
+
     def test_explicit_home_action_still_opens_on_login(self) -> None:
         action = self.env.ref("contacts.action_contacts")
         staff = new_test_user(

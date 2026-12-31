@@ -1,12 +1,13 @@
 import json
 from dataclasses import replace
+from typing import Any
 from unittest.mock import patch
 
 from odoo import Command, api, fields
 from odoo.addons.house_record_search.models import SearchKind
 from odoo.models import BaseModel
 from odoo.tests import HttpCase, TransactionCase, tagged
-from odoo.tests.common import DEFAULT_SUCCESS_SIGNAL, new_test_user
+from odoo.tests.common import DEFAULT_SUCCESS_SIGNAL, ChromeBrowser, new_test_user
 
 PRODUCT_MODEL = "product.product"
 ORDER_MODEL = "sale.order"
@@ -372,26 +373,53 @@ class TestRecordSearchBrowser(HttpCase):
 class TestRecordSearchTouch(HttpCase):
     touch_enabled = True
 
-    def test_tap_focuses_a_text_input_before_the_search_renders(self) -> None:
-        self.browser_js(
-            "/odoo/house-home",
-            """(async () => {
-                const trigger = document.querySelector(".o_house_record_search button");
-                trigger.click();
-                const holder = document.activeElement;
-                if (holder.tagName !== "INPUT") throw new Error("The tap focused no text input");
-                holder.value = "Sa";
-                const deadline = Date.now() + 15000;
-                while (!document.activeElement.matches(".o_command_palette input")) {
-                    if (Date.now() > deadline) throw new Error("The search never took the focus");
-                    await new Promise((resolve) => setTimeout(resolve, 25));
-                }
-                if (document.activeElement.value !== "Sa") throw new Error("Early text was lost");
-                if (holder !== document.activeElement && holder.isConnected) throw new Error("An extra input stayed");
-                console.log("""
-            + json.dumps(DEFAULT_SUCCESS_SIGNAL)
-            + """);
-            })()""",
-            ready="Boolean(document.querySelector('.o_house_record_search button'))",
-            login="admin",
-        )
+    def test_tap_keeps_a_text_input_focused_until_the_search_is_ready(self) -> None:
+        wait_for_code = ChromeBrowser._wait_code_ok
+
+        def tap_search_then_wait(browser: ChromeBrowser, *args: Any, **kwargs: Any) -> None:
+            center = browser._websocket_request(
+                "Runtime.evaluate",
+                params={
+                    "expression": """(({ x, y, width, height }) => ({ x: x + width / 2, y: y + height / 2 }))(
+                        document.querySelector(".o_house_record_search button").getBoundingClientRect())""",
+                    "returnByValue": True,
+                },
+            )["result"]["value"]
+            for event, points in (("touchStart", [center]), ("touchEnd", [])):
+                browser._websocket_request("Input.dispatchTouchEvent", params={"type": event, "touchPoints": points})
+            wait_for_code(browser, *args, **kwargs)
+
+        with patch.object(ChromeBrowser, "_wait_code_ok", tap_search_then_wait):
+            self.browser_js(
+                "/odoo/house-home",
+                """(async () => {
+                    const deadline = Date.now() + 15000;
+                    while (!document.activeElement.matches(".o_command_palette input")) {
+                        if (Date.now() > deadline) throw new Error("The search never took the focus");
+                        await new Promise((resolve) => setTimeout(resolve, 25));
+                    }
+                    await new Promise((resolve) => setTimeout(resolve, 500));
+                    const { focused, afterClick } = window.tapRecord;
+                    if (afterClick !== "INPUT") throw new Error("The tap ended without a text input focused");
+                    if (focused.slice(focused.indexOf("INPUT")).some((tag) => tag !== "INPUT")) {
+                        throw new Error("Focus left the text inputs: " + focused.join(" > "));
+                    }
+                    if (document.activeElement.value !== "Sa") throw new Error("Early text was lost");
+                    console.log("""
+                + json.dumps(DEFAULT_SUCCESS_SIGNAL)
+                + """);
+                })()""",
+                ready="""(() => {
+                    if (!document.querySelector(".o_house_record_search button")) return false;
+                    if (!window.tapRecord) {
+                        window.tapRecord = { focused: [] };
+                        document.addEventListener("focusin", (event) => tapRecord.focused.push(event.target.tagName), true);
+                        window.addEventListener("click", () => {
+                            tapRecord.afterClick = document.activeElement.tagName;
+                            document.activeElement.value = "Sa";
+                        }, { once: true });
+                    }
+                    return true;
+                })()""",
+                login="admin",
+            )

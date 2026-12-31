@@ -1,13 +1,16 @@
-import { Component, onWillUnmount, signal, useListener } from "@odoo/owl";
+import { Component, signal, useListener } from "@odoo/owl";
 import { AppGrid } from "@house_standard/app_grid/app_grid";
 import { hasTouch } from "@web/core/browser/feature_detection";
+import { Dialog } from "@web/core/dialog/dialog";
 import { patch } from "@web/core/utils/patch";
 import { useService } from "@web/core/utils/hooks";
 import { isRecordQuery, searchPlaceholder } from "./record_search";
 
+const KEYBOARD_HOLDER = "o_house_record_keyboard_holder";
+
 function focusKeyboardHolder() {
     const holder = document.createElement("input");
-    holder.className = "o_house_record_keyboard_holder position-fixed top-0 start-0 opacity-0 pe-none";
+    holder.className = `${KEYBOARD_HOLDER} position-fixed top-0 start-0 opacity-0 pe-none`;
     holder.tabIndex = -1;
     holder.setAttribute("aria-hidden", "true");
     document.body.append(holder);
@@ -28,7 +31,6 @@ export class RecordSearchBox extends Component {
                 this.homeSearch.enter = null;
             }
         });
-        onWillUnmount(() => this.homeSearch?.keyboardHolder?.remove());
     }
 
     startTyping(event) {
@@ -104,5 +106,14 @@ export class RecordSearchBox extends Component {
         return true;
     }
 }
+
+patch(Dialog.prototype, {
+    setup() {
+        super.setup();
+        if (document.activeElement?.classList.contains(KEYBOARD_HOLDER)) {
+            this.bodyTabIndex = undefined;
+        }
+    },
+});
 
 patch(AppGrid, { components: { ...AppGrid.components, RecordSearchBox } });

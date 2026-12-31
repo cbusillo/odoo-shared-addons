@@ -18,3 +18,7 @@
     --NavBar-entry-backgroundColor--active: rgba(0, 0, 0, 0.25);
     background: var(--EnvironmentNavBar-background);
 }
+
+.o_web_client:has(.environment-banner) #oe_neutralize_banner {
+    display: none !important;
+}

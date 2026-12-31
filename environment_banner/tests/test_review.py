@@ -156,7 +156,7 @@ class TestReleaseReview(HttpCase):
                         version: 1, stage: ready.stage, says: ready.says, at: ready.at,
                         changes: ready.changes, window: "https://launchplane.example/release-reviews/42",
                     };
-                    for (const malformed of [{...ready, version: 2}, legacy]) {
+                    for (const malformed of [{...ready, version: 2}, {...ready, says: undefined}, legacy]) {
                         answer = malformed;
                         focus();
                         await wait(() => !bar());
@@ -172,17 +172,30 @@ class TestReleaseReview(HttpCase):
                         check(!find(".o_client_release_changes"), "Changed addresses reopened a seen review list");
                     }
 
-                    answer = {
+                    const going = {
                         ...ready, stage: "going", says: "Going live now",
                         changes: [], accept: null, reject: null,
                     };
-                    focus();
+                    const backup = {...going, stage: "backup", says: "Waiting for another backup to finish"};
+                    bar().querySelector(".o-dropdown-caret").click();
+                    await wait(() => find(".o_client_release_changes"));
+                    for (const status of [
+                        {...ready, stage: "future", says: "Checking the new version", at: "2026-12-26T23:00:00+00:00"},
+                        {...going, stage: "late", says: "It didn't start. The old version is still running."},
+                        {...going, stage: "future", says: "The new version is answering", at: undefined},
+                        backup,
+                    ]) {
+                        answer = status;
+                        focus();
+                        await wait(() => bar()?.textContent.trim() === status.says && !find(".o_client_release_changes"));
+                        check(!bar().querySelector("button, a"), "A status offered a release action");
+                    }
+                    answer = going;
                     await wait(() => bar()?.textContent.includes("Going live now"));
-                    const going = answer;
                     answer = {...going, version: 2};
                     await wait(() => !bar());
                     answer = {...going, stage: "live", says: "Live since", at: "2026-12-26T23:00:00+00:00"};
-                    await wait(() => bar()?.textContent.includes("Live since"));
+                    await wait(() => bar()?.textContent.trim().startsWith(answer.says + " "));
                     bar().querySelector(".btn-close").click();
                     await wait(() => !bar());
                     focus();

@@ -1,10 +1,17 @@
 .o_house_record_search {
     max-width: 34rem;
-}
 
-.o_house_record_keyboard_holder {
-    width: 1px;
-    font-size: 16px;
+    input {
+        padding-inline-start: 2.5rem;
+
+        &::placeholder {
+            color: inherit;
+        }
+
+        @media (pointer: coarse) {
+            font-size: 16px;
+        }
+    }
 }
 
 .o_house_record_palette {

@@ -1,5 +1,6 @@
 import "@web/webclient/menus/menu_providers";
 import { Component, onWillDestroy, t, useOnChange, useProps } from "@odoo/owl";
+import { hasTouch } from "@web/core/browser/feature_detection";
 import { CommandPalette, defaultCommandItemProps } from "@web/core/commands/command_palette";
 import { Domain } from "@web/core/domain";
 import { _t } from "@web/core/l10n/translation";
@@ -49,7 +50,7 @@ function alignPalette(root) {
     const align = () => {
         const { left, right } = page.getBoundingClientRect();
         const offset = sidebar.offsetWidth ? (left + right - window.innerWidth) / 2 : 0;
-        const trigger = page.querySelector(".o_house_record_search button");
+        const trigger = page.querySelector(".o_house_record_search input");
         const top = offset && trigger?.getBoundingClientRect().top;
         panel.style.translate = offset ? `${offset}px 0` : "";
         panel.style.top = top > 0 ? `${top}px` : "";
@@ -215,14 +216,15 @@ patch(CommandPalette.prototype, {
                 () => [this.inputRef()],
                 (input) => {
                     homeSearch.queueEnter = input ? (event) => this.queueEnter(event) : null;
-                    if (input && homeSearch.pending !== null) {
-                        const term = homeSearch.pending + (homeSearch.keyboardHolder?.value ?? "");
-                        homeSearch.keyboardHolder?.remove();
-                        if (input.value !== term) {
-                            input.value = term;
+                    const { source } = homeSearch;
+                    if (input && source) {
+                        if (input.value !== source.value) {
+                            input.value = source.value;
                             this.debounceSearch(input.value);
                         }
-                        homeSearch.pending = null;
+                        homeSearch.source = null;
+                        source.value = "";
+                        source.inert = hasTouch();
                     }
                 },
             );
@@ -241,13 +243,16 @@ patch(CommandPalette.prototype, {
             },
         );
         onWillDestroy(() => {
+            if (homeSearch) {
+                setTimeout(() => (homeSearch.input.inert = false));
+            }
             observer?.disconnect();
             searches.delete(this);
         });
     },
 
     queueEnter(event) {
-        const term = this.houseSearch.pending ?? this.inputRef()?.value;
+        const term = this.houseSearch.source?.value ?? this.inputRef()?.value;
         const search = searches.get(this);
         if (
             event.key === "Enter" &&

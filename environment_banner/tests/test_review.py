@@ -177,15 +177,17 @@ class TestReleaseReview(HttpCase):
                         changes: [], accept: null, reject: null,
                     };
                     const backup = {...going, stage: "backup", says: "Waiting for another backup to finish"};
+                    bar().querySelector(".o-dropdown-caret").click();
+                    await wait(() => find(".o_client_release_changes"));
                     for (const status of [
+                        {...ready, stage: "future", says: "Checking the new version", at: "2026-12-26T23:00:00+00:00"},
                         {...going, stage: "late", says: "It didn't start. The old version is still running."},
-                        {...going, stage: "future", says: "Checking the new version", at: "2026-12-26T23:00:00+00:00"},
                         {...going, stage: "future", says: "The new version is answering", at: undefined},
                         backup,
                     ]) {
                         answer = status;
                         focus();
-                        await wait(() => bar()?.textContent.trim() === status.says);
+                        await wait(() => bar()?.textContent.trim() === status.says && !find(".o_client_release_changes"));
                         check(!bar().querySelector("button, a"), "A status offered a release action");
                     }
                     answer = going;

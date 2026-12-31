@@ -40,9 +40,10 @@ Set `LAUNCHPLANE_ORIGIN` on Testing to the Launchplane HTTPS origin, such as
 `/client-bar` there using the Authorization header and no cookies. It checks
 when the tab regains focus and polls while a release is going live or waiting
 for another backup. If the release missed its window, the bar says the old
-version is still running. An unfamiliar stage shows Launchplane's text without
-buttons or an added timestamp. A missing message or a temporary failure hides
-the bar and keeps the pass for a later check. An ended review clears the pass.
+version is still running. An unfamiliar stage shows only Launchplane's status
+text, even when the response includes a timestamp, changes, or action links.
+A missing message or a temporary failure hides the bar and keeps the pass for
+a later check. An ended review clears the pass.
 
 The first change list for a review opens automatically. Closing a finished
 release keeps it closed in that browser. Accept and Reject save the open form

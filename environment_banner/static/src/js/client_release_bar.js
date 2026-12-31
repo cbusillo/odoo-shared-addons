@@ -10,6 +10,7 @@ import { WebClient } from "@web/webclient/webclient";
 import { PASS_KEY, reviewStorage, urlOnOrigin } from "./review_urls";
 
 const { DateTime } = luxon;
+const UNTIMED_STATUS_STAGES = new Set(["waiting", "going", "failed", "rejected", "late", "backup"]);
 const REVIEW_ORIGIN = session.environment_banner?.review_origin;
 const REQUEST_TIMEOUT = 4000;
 const POLL_INTERVAL = 3000;
@@ -37,7 +38,12 @@ function decodeRelease(answer) {
     ) {
         return null;
     }
+    const key = `environment_banner.review:${review}`;
     const ready = stage === "ready";
+    const timed = stage === "scheduled" || stage === "live";
+    if (!ready && !timed && !UNTIMED_STATUS_STAGES.has(stage)) {
+        return { stage, says, key, changes: [] };
+    }
     if (
         ready
             ? typeof accept !== "string" || typeof reject !== "string"
@@ -45,9 +51,8 @@ function decodeRelease(answer) {
     ) {
         return null;
     }
-    const timed = stage === "scheduled" || stage === "live";
     const time = timed && typeof at === "string" ? DateTime.fromISO(at, { setZone: true }) : null;
-    if (timed && !time?.isValid) {
+    if (timed ? !time?.isValid : at !== null) {
         return null;
     }
     if (
@@ -67,7 +72,7 @@ function decodeRelease(answer) {
         time: time?.toMillis(),
         accept: urlOnOrigin(accept, REVIEW_ORIGIN, false),
         reject: urlOnOrigin(reject, REVIEW_ORIGIN, false),
-        key: `environment_banner.review:${review}`,
+        key,
         changes: changes.map(({ text, path }) => ({
             text,
             href: urlOnOrigin(path, window.location.origin),

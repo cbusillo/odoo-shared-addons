@@ -1,6 +1,7 @@
 import "@web/webclient/menus/menu_providers";
 import { Component, onWillDestroy, t, useOnChange, useProps } from "@odoo/owl";
 import { CommandPalette, defaultCommandItemProps } from "@web/core/commands/command_palette";
+import { Dialog } from "@web/core/dialog/dialog";
 import { Domain } from "@web/core/domain";
 import { _t } from "@web/core/l10n/translation";
 import { rpc } from "@web/core/network/rpc";
@@ -203,6 +204,15 @@ function rememberSelection(palette) {
         search.selection = selectionKey(palette.state.selectedCommand);
     }
 }
+
+class CommandPaletteDialog extends Dialog {
+    setup() {
+        super.setup();
+        this.bodyTabIndex = undefined;
+    }
+}
+
+patch(CommandPalette, { components: { ...CommandPalette.components, Dialog: CommandPaletteDialog } });
 
 patch(CommandPalette.prototype, {
     setup() {

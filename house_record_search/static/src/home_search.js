@@ -1,6 +1,5 @@
 import { Component, signal, useListener } from "@odoo/owl";
 import { AppGrid } from "@house_standard/app_grid/app_grid";
-import { Dialog } from "@web/core/dialog/dialog";
 import { patch } from "@web/core/utils/patch";
 import { useService } from "@web/core/utils/hooks";
 import { isRecordQuery, searchPlaceholder } from "./record_search";
@@ -96,14 +95,5 @@ export class RecordSearchBox extends Component {
         });
     }
 }
-
-patch(Dialog.prototype, {
-    setup() {
-        super.setup();
-        if (document.activeElement?.closest(".o_house_record_search")) {
-            this.bodyTabIndex = undefined;
-        }
-    },
-});
 
 patch(AppGrid, { components: { ...AppGrid.components, RecordSearchBox } });

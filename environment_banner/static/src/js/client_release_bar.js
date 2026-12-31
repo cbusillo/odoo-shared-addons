@@ -47,7 +47,7 @@ function decodeRelease(answer) {
     }
     const timed = stage === "scheduled" || stage === "live";
     const time = timed && typeof at === "string" ? DateTime.fromISO(at, { setZone: true }) : null;
-    if (timed ? !time?.isValid : at !== null) {
+    if (timed && !time?.isValid) {
         return null;
     }
     if (

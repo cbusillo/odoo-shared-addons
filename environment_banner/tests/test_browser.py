@@ -2,6 +2,7 @@ import json
 import os
 from unittest.mock import patch
 
+from odoo.modules.neutralize import neutralize_database
 from odoo.tests import HttpCase, tagged
 
 
@@ -78,3 +79,34 @@ class TestEnvironmentBannerBrowser(HttpCase):
                     ready="Boolean(document.querySelector('.o_menu_brand')) && document.title.endsWith('Apps')",
                     login="admin",
                 )
+
+    def test_neutralized_database_shows_one_warning_per_page(self) -> None:
+        neutralize_database(self.env.cr)
+        self.env.invalidate_all()
+        self.env.transaction.invalidate_ormcache("templates")
+        with patch.dict(os.environ, {"PLATFORM_INSTANCE": "testing"}):
+            self.browser_js(
+                "/web/login",
+                """
+                if (!document.querySelector("#oe_neutralize_banner")?.checkVisibility() ||
+                    document.querySelector(".environment-banner")) {
+                    throw new Error("Expected Odoo's neutralized warning alone on sign-in");
+                }
+                console.log("test successful");
+                """,
+            )
+            self.browser_js(
+                "/odoo/apps",
+                """
+                if (!document.querySelector(".environment-banner")?.checkVisibility()) {
+                    throw new Error("The backend warning is missing");
+                }
+                const nativeWarning = document.querySelector("#oe_neutralize_banner");
+                if (!nativeWarning || nativeWarning.checkVisibility()) {
+                    throw new Error(nativeWarning ? "Both backend warnings are visible" : "Odoo's warning is missing");
+                }
+                console.log("test successful");
+                """,
+                ready="Boolean(document.querySelector('.environment-banner'))",
+                login="admin",
+            )

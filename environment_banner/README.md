@@ -2,7 +2,9 @@
 
 The Odoo backend shows “This is not production. Data you enter here can be
 lost.” on testing, previews, local development and any other non-production
-lane.
+lane. While it is visible, it takes the place of Odoo's neutralized database
+warning. The Odoo warning still appears on pages without the backend banner,
+including sign-in.
 
 The addon reads the Odoo process's `PLATFORM_INSTANCE`. Launchplane sets it
 for deployed lanes, and Odoo Devkit sets it for local runtimes. Only `prod`
@@ -36,9 +38,11 @@ other lanes.
 Set `LAUNCHPLANE_ORIGIN` on Testing to the Launchplane HTTPS origin, such as
 `https://launchplane.example.com`. With a pass, the Odoo backend reads
 `/client-bar` there using the Authorization header and no cookies. It checks
-when the tab regains focus and polls while a release is going live. Temporary
-failures hide the bar and keep the pass for a later check. An ended review
-clears the pass.
+when the tab regains focus and polls while a release is going live or waiting
+for another backup. If the release missed its window, the bar says the old
+version is still running. Other valid untimed stages show Launchplane's status
+text without buttons. Temporary failures hide the bar and keep the pass for a
+later check. An ended review clears the pass.
 
 The first change list for a review opens automatically. Closing a finished
 release keeps it closed in that browser. Accept and Reject save the open form

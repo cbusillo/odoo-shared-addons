@@ -172,13 +172,23 @@ class TestReleaseReview(HttpCase):
                         check(!find(".o_client_release_changes"), "Changed addresses reopened a seen review list");
                     }
 
-                    answer = {
+                    const going = {
                         ...ready, stage: "going", says: "Going live now",
                         changes: [], accept: null, reject: null,
                     };
-                    focus();
+                    const backup = {...going, stage: "backup", says: "Waiting for another backup to finish"};
+                    for (const status of [
+                        {...going, stage: "late", says: "It didn't start. The old version is still running."},
+                        {...going, stage: "future", says: "Checking the new version"},
+                        backup,
+                    ]) {
+                        answer = status;
+                        focus();
+                        await wait(() => bar()?.textContent.trim() === status.says);
+                        check(!bar().querySelector("button, a"), "A status offered a release action");
+                    }
+                    answer = going;
                     await wait(() => bar()?.textContent.includes("Going live now"));
-                    const going = answer;
                     answer = {...going, version: 2};
                     await wait(() => !bar());
                     answer = {...going, stage: "live", says: "Live since", at: "2026-12-26T23:00:00+00:00"};

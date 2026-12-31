@@ -12,26 +12,26 @@ import { PASS_KEY, reviewStorage, urlOnOrigin } from "./review_urls";
 const { DateTime } = luxon;
 const REVIEW_ORIGIN = session.environment_banner?.review_origin;
 const REQUEST_TIMEOUT = 4000;
-const GOING_INTERVAL = 3000;
+const POLL_INTERVAL = 3000;
 const LOCAL_TIME = new Intl.DateTimeFormat(undefined, { timeStyle: "short" });
 const LOCAL_DATE_TIME = new Intl.DateTimeFormat(undefined, {
     dateStyle: "medium",
     timeStyle: "short",
 });
-const STAGES = new Set(["ready", "scheduled", "waiting", "going", "live", "failed", "rejected"]);
 
 function decodeRelease(answer) {
     if (answer?.version !== 1) {
         return null;
     }
     const { stage, says, at, changes, review, accept, reject } = answer;
-    if (stage === "ended" && Object.keys(answer).length === 2) {
-        return { stage };
+    if (stage === "ended") {
+        return Object.keys(answer).length === 2 ? { stage } : null;
     }
     if (
-        !STAGES.has(stage) ||
+        typeof stage !== "string" ||
+        !stage.trim() ||
         typeof says !== "string" ||
-        !says ||
+        !says.trim() ||
         !Number.isSafeInteger(review) ||
         review < 0
     ) {
@@ -178,8 +178,8 @@ class ClientReleaseBar extends Component {
         window.clearTimeout(this.timer);
         this.request?.abort();
         const pass = reviewStorage(PASS_KEY);
-        if (this.goingPass !== pass) {
-            this.goingPass = null;
+        if (this.pollingPass !== pass) {
+            this.pollingPass = null;
         }
         if (!pass) {
             this.request = null;
@@ -196,7 +196,7 @@ class ClientReleaseBar extends Component {
         }
         this.request = null;
         if (release) {
-            this.goingPass = release.stage === "going" ? pass : null;
+            this.pollingPass = ["going", "backup"].includes(release.stage) ? pass : null;
         }
         if (release?.stage === "ended") {
             reviewStorage(PASS_KEY, null);
@@ -212,8 +212,8 @@ class ClientReleaseBar extends Component {
             this.menu.close();
         }
         this.state.release = release && reviewStorage(release.key) !== "closed" ? release : null;
-        if (this.goingPass === pass) {
-            this.timer = window.setTimeout(() => void this.refresh(), GOING_INTERVAL);
+        if (this.pollingPass === pass) {
+            this.timer = window.setTimeout(() => void this.refresh(), POLL_INTERVAL);
         }
     }
 

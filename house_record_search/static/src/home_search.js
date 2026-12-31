@@ -1,8 +1,19 @@
-import { Component, signal, useListener } from "@odoo/owl";
+import { Component, onWillUnmount, signal, useListener } from "@odoo/owl";
 import { AppGrid } from "@house_standard/app_grid/app_grid";
+import { hasTouch } from "@web/core/browser/feature_detection";
 import { patch } from "@web/core/utils/patch";
 import { useService } from "@web/core/utils/hooks";
 import { isRecordQuery, searchPlaceholder } from "./record_search";
+
+function focusKeyboardHolder() {
+    const holder = document.createElement("input");
+    holder.className = "o_house_record_keyboard_holder position-fixed top-0 start-0 opacity-0 pe-none";
+    holder.tabIndex = -1;
+    holder.setAttribute("aria-hidden", "true");
+    document.body.append(holder);
+    holder.focus({ preventScroll: true });
+    return holder;
+}
 
 export class RecordSearchBox extends Component {
     static template = "house_record_search.RecordSearchBox";
@@ -17,12 +28,13 @@ export class RecordSearchBox extends Component {
                 this.homeSearch.enter = null;
             }
         });
+        onWillUnmount(() => this.homeSearch?.keyboardHolder?.remove());
     }
 
     startTyping(event) {
         const buffering = this.homeSearch?.pending != null;
         if (
-            (event.target !== document.body && event.target !== this.trigger()) ||
+            ![document.body, this.trigger(), this.homeSearch?.keyboardHolder].includes(event.target) ||
             (event.defaultPrevented && !(buffering && event.key === "Enter")) ||
             event.isComposing ||
             event.metaKey ||
@@ -76,9 +88,13 @@ export class RecordSearchBox extends Component {
         if (this.homeSearch || document.body.classList.contains("modal-open")) {
             return false;
         }
-        const homeSearch = { pending: searchValue };
+        const homeSearch = {
+            pending: searchValue,
+            keyboardHolder: hasTouch() ? focusKeyboardHolder() : null,
+        };
         this.homeSearch = homeSearch;
         this.commandService.openMainPalette({ searchValue, houseHomeSearch: homeSearch }, () => {
+            homeSearch.keyboardHolder?.remove();
             this.restoringFocus = true;
             requestAnimationFrame(() => {
                 this.trigger()?.focus({ preventScroll: true });

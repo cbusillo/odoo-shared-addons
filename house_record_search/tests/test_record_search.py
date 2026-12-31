@@ -366,3 +366,30 @@ class TestRecordSearchBrowser(HttpCase):
             ready="Boolean(document.querySelector('.o_house_record_search button'))",
             login="admin",
         )
+
+
+@tagged("-at_install", "post_install")
+class TestRecordSearchTouch(HttpCase):
+    touch_enabled = True
+
+    def test_tap_focuses_a_text_input_before_the_search_renders(self) -> None:
+        self.browser_js(
+            "/odoo/house-home",
+            """(async () => {
+                const trigger = document.querySelector(".o_house_record_search button");
+                trigger.click();
+                const holder = document.activeElement;
+                if (holder.tagName !== "INPUT") throw new Error("The tap focused no text input");
+                holder.value = "Sa";
+                const deadline = Date.now() + 15000;
+                while (!document.activeElement.matches(".o_command_palette input")) {
+                    if (Date.now() > deadline) throw new Error("The search never took the focus");
+                    await new Promise((resolve) => setTimeout(resolve, 25));
+                }
+                if (document.activeElement.value !== "Sa") throw new Error("Early text was lost");
+                if (holder.isConnected) throw new Error("The temporary input stayed on the page");
+                console.log("test successful");
+            })()""",
+            ready="Boolean(document.querySelector('.o_house_record_search button'))",
+            login="admin",
+        )

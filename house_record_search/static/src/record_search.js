@@ -216,8 +216,10 @@ patch(CommandPalette.prototype, {
                 (input) => {
                     homeSearch.queueEnter = input ? (event) => this.queueEnter(event) : null;
                     if (input && homeSearch.pending !== null) {
-                        if (input.value !== homeSearch.pending) {
-                            input.value = homeSearch.pending;
+                        const term = homeSearch.pending + (homeSearch.keyboardHolder?.value ?? "");
+                        homeSearch.keyboardHolder?.remove();
+                        if (input.value !== term) {
+                            input.value = term;
                             this.debounceSearch(input.value);
                         }
                         homeSearch.pending = null;

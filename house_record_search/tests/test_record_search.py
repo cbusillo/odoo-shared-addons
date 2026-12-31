@@ -139,6 +139,9 @@ class TestRecordSearch(TransactionCase):
                     self.env["res.partner"].search(fields.Domain(result["scope"]) & fields.Domain("id", "=", person.id)),
                     person.browse(),
                 )
+                listed = self.env["res.partner"].search(fields.Domain(result["list_filter"]))
+                self.assertIn(company, listed)
+                self.assertNotIn(self.env.user.partner_id, listed)
 
 
 @tagged("-at_install", "post_install")

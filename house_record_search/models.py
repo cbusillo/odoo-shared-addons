@@ -190,12 +190,12 @@ class RecordSearch(models.AbstractModel):
                 found |= batch
                 hits.extend({"id": record_id, "exact": is_exact, "status": status} for record_id in batch.ids)
         details = _read_details(found, kind) if found else {}
-        list_filter = Domain.TRUE
-        if kind.list_action:
+        list_filter = []
+        if kind.list_action or kind.extra_matches:
             wanted = contains | exact_extra | partial_extra
             if term.isascii() and term.isdecimal():
                 wanted |= Domain.OR(Domain(name, "ilike", term.lstrip("0") or "0") for name in kind.number_fields)
-            list_filter = wanted
+            list_filter = list(wanted)
         return {
             "model": kind.model,
             "label": kind.label,
@@ -203,7 +203,7 @@ class RecordSearch(models.AbstractModel):
             "priority": kind.priority,
             "list_action": kind.list_action,
             "scope": list(kind.scope),
-            "list_filter": list(list_filter),
+            "list_filter": list_filter,
             "icon": kind.icon,
             "has_title_fields": bool(kind.title_fields),
             "hits": [hit | details[hit["id"]] for hit in hits],

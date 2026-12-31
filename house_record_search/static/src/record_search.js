@@ -1,6 +1,5 @@
 import "@web/webclient/menus/menu_providers";
 import { Component, onWillDestroy, t, useOnChange, useProps } from "@odoo/owl";
-import { hasTouch } from "@web/core/browser/feature_detection";
 import { CommandPalette, defaultCommandItemProps } from "@web/core/commands/command_palette";
 import { Domain } from "@web/core/domain";
 import { _t } from "@web/core/l10n/translation";
@@ -224,7 +223,7 @@ patch(CommandPalette.prototype, {
                         }
                         homeSearch.source = null;
                         source.value = "";
-                        source.inert = hasTouch();
+                        source.inert = homeSearch.touch;
                     }
                 },
             );

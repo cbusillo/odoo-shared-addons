@@ -383,6 +383,7 @@ class TestRecordSearchTouch(HttpCase):
                     "returnByValue": True,
                 },
             )["result"]["value"]
+            browser._websocket_request("Emulation.setTouchEmulationEnabled", params={"enabled": True})
             for event, points in (("touchStart", [center]), ("touchEnd", [])):
                 browser._websocket_request("Input.dispatchTouchEvent", params={"type": event, "touchPoints": points})
             wait_for_code(browser, *args, **kwargs)

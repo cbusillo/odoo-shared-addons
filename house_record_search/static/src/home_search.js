@@ -1,6 +1,5 @@
 import { Component, signal, useListener } from "@odoo/owl";
 import { AppGrid } from "@house_standard/app_grid/app_grid";
-import { hasTouch } from "@web/core/browser/feature_detection";
 import { Dialog } from "@web/core/dialog/dialog";
 import { patch } from "@web/core/utils/patch";
 import { useService } from "@web/core/utils/hooks";
@@ -82,13 +81,14 @@ export class RecordSearchBox extends Component {
             return;
         }
         const input = this.trigger();
-        const homeSearch = { input, source: input };
+        const touch = window.matchMedia("(pointer: coarse)").matches;
+        const homeSearch = { input, source: input, touch };
         this.homeSearch = homeSearch;
         this.commandService.openMainPalette({ searchValue: input.value, houseHomeSearch: homeSearch }, () => {
             input.value = "";
-            this.restoringFocus = !hasTouch();
+            this.restoringFocus = !touch;
             requestAnimationFrame(() => {
-                if (!hasTouch()) {
+                if (!touch) {
                     this.trigger()?.focus({ preventScroll: true });
                 }
                 this.homeSearch = null;

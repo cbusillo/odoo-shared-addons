@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <templates xml:space="preserve">
     <t t-name="direct_scanner.PracticeScanner">
-        <div t-if="this.labels.length" class="o_direct_scanner_practice position-fixed end-0 me-2">
+        <div t-if="this.labels.length" class="o_direct_scanner_practice position-fixed end-0 me-2"
+             t-att-style="`--practice-bottom-inset: ${this.bottomInset()}px`">
             <section t-if="this.open()" class="card shadow" aria-label="Practice scanner">
                 <div class="card-header d-flex align-items-center justify-content-between gap-3">
                     <strong>Practice scanner</strong>

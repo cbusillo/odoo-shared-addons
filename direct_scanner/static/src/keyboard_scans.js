@@ -1,3 +1,5 @@
+export const practiceKeyEvents = new WeakSet();
+
 const LONGEST_KEY_GAP_MS = 30;
 const SHORTEST_CODE = 4;
 const END_KEYS = ["Enter", "Tab"];

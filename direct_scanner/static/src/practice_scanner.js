@@ -1,6 +1,7 @@
-import { Component, signal } from "@odoo/owl";
+import { Component, signal, useListener } from "@odoo/owl";
 import { registry } from "@web/core/registry";
 import { session } from "@web/session";
+import { practiceKeyEvents } from "./keyboard_scans";
 
 function insertKey(key) {
     const field = document.activeElement;
@@ -21,7 +22,9 @@ function sendCode(code) {
     for (const key of [...code, "Enter"]) {
         const target = document.activeElement || document.body;
         const options = { key, bubbles: true, cancelable: true, composed: true };
-        if (target.dispatchEvent(new KeyboardEvent("keydown", options)) && key !== "Enter") {
+        const keydown = new KeyboardEvent("keydown", options);
+        practiceKeyEvents.add(keydown);
+        if (target.dispatchEvent(keydown) && key !== "Enter") {
             insertKey(key);
         }
         (document.activeElement || target).dispatchEvent(new KeyboardEvent("keyup", options));
@@ -31,7 +34,20 @@ function sendCode(code) {
 export class PracticeScanner extends Component {
     static template = "direct_scanner.PracticeScanner";
     open = signal(false);
+    bottomInset = signal(0);
     sendCode = sendCode;
+
+    setup() {
+        const viewport = window.visualViewport;
+        if (viewport && this.labels.length) {
+            const update = () => {
+                this.bottomInset.set(Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop));
+            };
+            useListener(viewport, "resize", update);
+            useListener(viewport, "scroll", update);
+            update();
+        }
+    }
 
     get labels() {
         return session.direct_scanner_practice_labels || [];

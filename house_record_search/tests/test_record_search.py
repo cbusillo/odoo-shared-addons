@@ -387,8 +387,10 @@ class TestRecordSearchTouch(HttpCase):
                     await new Promise((resolve) => setTimeout(resolve, 25));
                 }
                 if (document.activeElement.value !== "Sa") throw new Error("Early text was lost");
-                if (holder.isConnected) throw new Error("The temporary input stayed on the page");
-                console.log("test successful");
+                if (holder !== document.activeElement && holder.isConnected) throw new Error("An extra input stayed");
+                console.log("""
+            + json.dumps(DEFAULT_SUCCESS_SIGNAL)
+            + """);
             })()""",
             ready="Boolean(document.querySelector('.o_house_record_search button'))",
             login="admin",

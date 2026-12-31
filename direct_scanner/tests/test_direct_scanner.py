@@ -1,4 +1,5 @@
 import json
+import os
 from base64 import b64decode
 from itertools import pairwise
 from unittest.mock import patch
@@ -28,6 +29,56 @@ class TestDirectScanner(HttpCase):
             "/web/session/get_session_info", data=json.dumps({"params": {}}), headers={"Content-Type": "application/json"}
         )
         return response.json()["result"]["direct_scanner_enabled"]
+
+    def _practice_session(self, lane: str | None, user: "odoo.model.res_users | None") -> dict:
+        self.authenticate(user.login if user else None, user.login if user else None)
+        scanner = self.env["direct.scanner"]
+        labels = [{"group": "Sample job", "name": "Sample label", "code": "DEMO-123"}]
+        with patch.dict(os.environ), patch.object(type(scanner), "_practice_labels", return_value=labels) as provide:
+            if lane is None:
+                os.environ.pop("PLATFORM_INSTANCE", None)
+            else:
+                os.environ["PLATFORM_INSTANCE"] = lane
+            response = self.url_open(
+                "/web/session/get_session_info",
+                data=json.dumps({"params": {}}),
+                headers={"Content-Type": "application/json"},
+            ).json()
+            if lane == "preview" and user == self.staff:
+                provide.assert_called_once()
+            else:
+                provide.assert_not_called()
+        return response
+
+    def test_preview_shares_practice_labels_with_signed_in_staff(self) -> None:
+        self.assertEqual(
+            self._practice_session("preview", self.staff)["result"]["direct_scanner_practice_labels"],
+            [{"group": "Sample job", "name": "Sample label", "code": "DEMO-123"}],
+        )
+
+    def test_testing_does_not_share_practice_labels(self) -> None:
+        self.assertNotIn("direct_scanner_practice_labels", self._practice_session("testing", self.staff)["result"])
+
+    def test_production_does_not_share_practice_labels(self) -> None:
+        for lane in ("prod", "production"):
+            with self.subTest(lane=lane):
+                self.assertNotIn("direct_scanner_practice_labels", self._practice_session(lane, self.staff)["result"])
+
+    def test_missing_platform_does_not_share_practice_labels(self) -> None:
+        self.assertNotIn("direct_scanner_practice_labels", self._practice_session(None, self.staff)["result"])
+
+    def test_unknown_platform_does_not_share_practice_labels(self) -> None:
+        for lane in ("unknown", "Preview", "preview "):
+            with self.subTest(lane=lane):
+                self.assertNotIn("direct_scanner_practice_labels", self._practice_session(lane, self.staff)["result"])
+
+    def test_preview_does_not_share_practice_labels_with_portal_users(self) -> None:
+        self.assertNotIn("direct_scanner_practice_labels", self._practice_session("preview", self.portal)["result"])
+
+    def test_preview_does_not_share_practice_labels_when_signed_out(self) -> None:
+        response = self._practice_session("preview", None)
+        self.assertIn("error", response)
+        self.assertNotIn("direct_scanner_practice_labels", json.dumps(response))
 
     def test_scanner_stays_off_until_the_setting_is_saved(self) -> None:
         self.assertFalse(self._enabled_in_browser())

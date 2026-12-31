@@ -22,6 +22,8 @@ class TestDirectScanner(HttpCase):
         super().setUpClass()
         cls.staff = new_test_user(cls.env, "scanner_staff", groups="base.group_user")
         cls.portal = new_test_user(cls.env, "scanner_portal", groups="base.group_portal")
+        for user in cls.staff | cls.portal:
+            cls.env["res.users.settings"]._find_or_create_for_user(user)
 
     def _enabled_in_browser(self) -> bool:
         self.authenticate(self.staff.login, self.staff.login)

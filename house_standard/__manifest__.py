@@ -1,6 +1,6 @@
 {
     "name": "House Standard",
-    "version": "20.0.1.13.0",
+    "version": "20.0.1.14.0",
     "summary": "Install the house backend look and defaults every product shares",
     "category": "Hidden",
     "author": "Chris Busillo (Shiny Computers)",
@@ -40,6 +40,7 @@
         ],
         "web.assets_backend": [
             "house_standard/static/src/app_grid/*",
+            "house_standard/static/src/apps_bar/*",
             "house_standard/static/src/color_scheme.js",
             "house_standard/static/src/house_assistant.js",
             "house_standard/static/src/search/*",

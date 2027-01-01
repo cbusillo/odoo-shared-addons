@@ -1,0 +1,185 @@
+import os
+from datetime import timedelta
+from unittest.mock import patch
+
+from odoo import fields
+from odoo.addons.mail_resend_inbound import resend_api
+from odoo.addons.mail_resend_inbound.models import mail_resend_inbound
+from odoo.addons.mail_resend_inbound.tests.fixtures.resend import LIVE_ENVIRONMENT, FakeResend, message
+from odoo.exceptions import AccessError
+from odoo.tests import TransactionCase, mute_logger, new_test_user, tagged
+from odoo.tools.binary import BinaryBytes
+
+MODEL_LOGGER = "odoo.addons.mail_resend_inbound.models.mail_resend_inbound"
+CLAIMS = "claims@inbox.example.com"
+
+
+@tagged("post_install", "-at_install")
+class TestDelivery(TransactionCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        super().setUpClass()
+        domain = cls.env["mail.alias.domain"].create({"name": "inbox.example.com"})
+        cls.alias = cls.env["mail.alias"].create(
+            {"alias_name": "claims", "alias_domain_id": domain.id, "alias_model_id": cls.env["ir.model"]._get_id("res.partner")}
+        )
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.resend = FakeResend()
+        self.enterContext(patch.dict(os.environ, LIVE_ENVIRONMENT))
+        self.enterContext(patch.object(resend_api.requests, "get", side_effect=self.resend.get))
+        self.rows = self.env["mail.resend.inbound"]
+
+    def _run(self, cron: str = "ir_cron_process_received") -> None:
+        with self.enter_registry_test_mode():
+            self.assertIs(self.env.ref(f"mail_resend_inbound.{cron}").method_direct_trigger(), True)
+        self.env.invalidate_all()
+
+    def _receive(self, resend_id: str, original: bytes, **details: object) -> "odoo.model.mail_resend_inbound":
+        self.resend.receive(resend_id, original, **details)
+        self.rows._add_missing([resend_id])
+        return self.rows.search([("resend_id", "=", resend_id)])
+
+    def _open_alerts(self, model: str = "mail.resend.inbound") -> int:
+        activity_type = self.env.ref("mail_resend_inbound.mail_activity_type_attention")
+        return self.env["mail.activity"].search_count([("activity_type_id", "=", activity_type.id), ("res_model", "=", model)])
+
+    def test_mail_to_an_alias_is_done_with_its_original_and_a_link(self) -> None:
+        original = message(CLAIMS)
+        row = self._receive("one", original, authentication={"spf": "pass", "dkim": "gray", "dmarc": "fail"})
+        self._run()
+        self.assertEqual((row.state, row.name, row.original.content), ("done", "Made-up claim", original))
+        self.assertEqual(row.result.email_normalized, "sam@sender.example.com")
+        self.assertEqual((row.spf, row.dkim, row.dmarc), ("pass", "gray", "fail"))
+
+    def test_forwarded_mail_follows_the_address_resend_received_it_for(self) -> None:
+        row = self._receive("one", message("desk@school.example.com"), received_for=[CLAIMS])
+        self._run()
+        self.assertEqual((row.state, row.delivered_to), ("done", CLAIMS))
+
+    def test_mail_to_no_address_raises_one_alert_and_can_be_tried_again(self) -> None:
+        first = self._receive("one", message("nobody@inbox.example.com"))
+        second = self._receive("two", message("nobody@inbox.example.com"))
+        with mute_logger(MODEL_LOGGER):
+            self._run()
+        self.assertEqual((first + second).mapped("state"), ["no_address", "no_address"])
+        self.assertEqual(self._open_alerts(), 1)
+
+        self.alias.copy({"alias_name": "nobody"})
+        self.resend.calls.clear()
+        self.env.ref("mail_resend_inbound.ir_cron_process_received").active = False
+        with self.enter_registry_test_mode():
+            first.action_process()
+        self.assertEqual(first.state, "done")
+        self.assertFalse(self.resend.calls)
+
+    def test_a_message_odoo_drops_quietly_is_not_done(self) -> None:
+        self._receive("one", message(CLAIMS, message_id="<same@sender.example.com>"))
+        repeat = self._receive("two", message(CLAIMS, message_id="<same@sender.example.com>"))
+        self._run()
+        self.assertEqual((repeat.state, bool(repeat.result)), ("rejected", False))
+        self.assertEqual(self._open_alerts(), 1)
+
+    def test_an_allowed_sender_can_send_a_burst(self) -> None:
+        self.env["mail.gateway.allowed"].create({"email": "sam@sender.example.com"})
+        for number in range(60):
+            self._receive(f"burst-{number}", message(CLAIMS))
+        self._run()
+        self.assertEqual(set(self.rows.search([]).mapped("state")), {"done"})
+        self.assertEqual(self.env["res.partner"].search_count([("email_normalized", "=", "sam@sender.example.com")]), 60)
+
+    def test_one_email_keeps_all_of_110_files(self) -> None:
+        row = self._receive("one", message(CLAIMS, attachments=110))
+        self._run()
+        self.assertEqual(len(row.result.message_ids.attachment_ids), 110)
+
+    def test_a_failed_fetch_is_tried_again_without_stopping_the_others(self) -> None:
+        late = self._receive("late", message(CLAIMS))
+        prompt = self._receive("prompt", message(CLAIMS))
+        self.resend.unavailable.add("https://files.example.com/late")
+        with mute_logger(MODEL_LOGGER):
+            self._run()
+        self.assertEqual((late.state, late.tries, bool(late.original), prompt.state), ("waiting", 1, False, "done"))
+
+        self.resend.unavailable.clear()
+        self._run()
+        self.assertEqual(late.state, "waiting")
+        late.next_try = fields.Datetime.now() - timedelta(seconds=1)
+        self._run()
+        self.assertEqual(late.state, "done")
+
+    def test_a_message_that_keeps_failing_ends_as_failed_with_an_alert(self) -> None:
+        row = self._receive("one", message(CLAIMS))
+        self.resend.unavailable.add("https://files.example.com/one")
+        for _attempt in range(mail_resend_inbound.TRY_LIMIT):
+            row.next_try = False
+            with mute_logger(MODEL_LOGGER):
+                self._run()
+        self.assertEqual((row.state, row.tries), ("failed", mail_resend_inbound.TRY_LIMIT))
+        self.assertEqual(self._open_alerts(), 1)
+
+    def test_a_message_that_kept_killing_the_job_ends_as_failed(self) -> None:
+        row = self._receive("one", message(CLAIMS))
+        row.tries = mail_resend_inbound.TRY_LIMIT
+        self._run()
+        self.assertEqual(row.state, "failed")
+        self.assertFalse(self.resend.calls)
+
+    def test_retries_do_not_bounce_the_sender_again(self) -> None:
+        self.alias.alias_defaults = "{'type': 'not-a-contact-type'}"
+        row = self._receive("one", message(CLAIMS))
+        with patch.object(self.registry["mail.thread"], "_routing_create_bounce_email") as bounce:
+            for _attempt in range(3):
+                row.next_try = False
+                with mute_logger(MODEL_LOGGER, "odoo.addons.mail.models.mail_thread"):
+                    self._run()
+        self.assertEqual((row.state, row.tries, bounce.call_count), ("waiting", 3, 1))
+
+    def test_catch_up_adds_what_the_webhook_missed(self) -> None:
+        self._receive("known", message(CLAIMS))
+        self.resend.receive("missed", message(CLAIMS))
+        with patch.object(resend_api, "PAGE_SIZE", 1):
+            self._run("ir_cron_catch_up")
+        self.assertEqual(sorted(self.rows.search([]).mapped("resend_id")), ["known", "missed"])
+
+    def test_catch_up_keeps_its_mark_when_a_page_fails(self) -> None:
+        parameters = self.env["ir.config_parameter"]
+        parameters.set_str(mail_resend_inbound.CATCH_UP_MARK, "2026-01-10 07:00:00")
+        self.resend.receive("first", message(CLAIMS))
+        self.resend.receive("second", message(CLAIMS))
+        self.resend.unavailable.add("page 1")
+        with patch.object(resend_api, "PAGE_SIZE", 1), mute_logger(MODEL_LOGGER):
+            self._run("ir_cron_catch_up")
+        self.assertEqual(self.resend.calls[0][1]["start_date"], "2026-01-08T07:00:00Z")
+        self.assertEqual(parameters.get_str(mail_resend_inbound.CATCH_UP_MARK), "2026-01-10 07:00:00")
+        self.assertEqual(self._open_alerts("res.partner"), 1)
+
+        self.resend.unavailable.clear()
+        self._run("ir_cron_catch_up")
+        self.assertGreater(parameters.get_str(mail_resend_inbound.CATCH_UP_MARK), "2026-01-10 07:00:00")
+        self.assertEqual(sorted(self.rows.search([]).mapped("resend_id")), ["first", "second"])
+
+    def test_outside_production_only_uploads_are_processed(self) -> None:
+        fetched = self._receive("one", message(CLAIMS))
+        upload = self.rows.create({"original": BinaryBytes(message(CLAIMS))})
+        for change in ({"PLATFORM_INSTANCE": "testing"}, {resend_api.API_KEY_VARIABLE: ""}):
+            with patch.dict(os.environ, change):
+                self._run()
+                self._run("ir_cron_catch_up")
+        self.assertEqual((upload.state, fetched.state, fetched.tries), ("done", "waiting", 0))
+        self.assertFalse(self.resend.calls)
+
+    def test_a_neutralized_database_does_not_talk_to_resend(self) -> None:
+        self.env["ir.config_parameter"].set_bool("database.is_neutralized", True)
+        row = self._receive("one", message(CLAIMS))
+        self._run()
+        self._run("ir_cron_catch_up")
+        self.assertEqual(row.state, "waiting")
+        self.assertFalse(self.resend.calls)
+
+    def test_only_administrators_read_received_email(self) -> None:
+        row = self._receive("one", message(CLAIMS))
+        employee = new_test_user(self.env, login="resend_employee", groups="base.group_user")
+        with self.assertRaises(AccessError):
+            row.with_user(employee).check_access("read")

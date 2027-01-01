@@ -45,7 +45,7 @@
             <attribute name="t-if">this.state.isLoading or this.state.recordSearchPending</attribute>
         </xpath>
         <xpath expr="//div[hasclass('o_command_palette_search')]" position="inside">
-            <RecordScanButton t-if="this.isRecordSearch" onScan.bind="this.onScan"/>
+            <RecordScanButton t-if="this.isRecordSearch and this.state.namespace === 'default'" onScan.bind="this.onScan"/>
             <button t-if="this.uiService.isSmall" type="button" class="btn-close p-2 align-self-center"
                     aria-label="Close search" t-on-click="() => this.props.close()"/>
         </xpath>

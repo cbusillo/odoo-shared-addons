@@ -521,6 +521,10 @@ class TestRecordSearchScan(HttpCase):
             await waitFor(camera, "The search button did not open the camera again");
             window.scannedCode = second;
             await results(second);
+
+            input().value = "/";
+            input().dispatchEvent(new InputEvent("input", {{ bubbles: true }}));
+            await waitFor(() => !paletteButton(), "The menu-only search still offers a scan");
             """,
         )
 

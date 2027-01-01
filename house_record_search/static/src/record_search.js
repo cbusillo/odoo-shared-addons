@@ -85,9 +85,13 @@ export function isRecordQuery(term) {
     return kinds.length > 0 && term?.trim().length >= 3 && !/^[\/@#]/.test(term);
 }
 
-async function openRecords(action, result, { id, term }) {
+async function openRecords({ action, orm }, result, { id, term }) {
+    if (id) {
+        action.doAction(await orm.call(result.model, "get_record_default_action", [[id]]));
+        return;
+    }
     const { list_action: listAction, list_filter: listFilter, scope } = result;
-    const filtered = !id && listFilter.length > 0;
+    const filtered = listFilter.length > 0;
     const options = filtered
         ? {
               props: {
@@ -96,7 +100,7 @@ async function openRecords(action, result, { id, term }) {
               },
           }
         : {};
-    if (!id && listAction) {
+    if (listAction) {
         const list = await action.loadAction(listAction);
         await action.doAction({
             ...list,
@@ -109,14 +113,11 @@ async function openRecords(action, result, { id, term }) {
         type: "ir.actions.act_window",
         name: result.label,
         res_model: result.model,
-        res_id: id,
-        views: id
-            ? [[false, "form"]]
-            : [
-                  [false, "list"],
-                  [false, "form"],
-              ],
-        domain: id ? [] : scope,
+        views: [
+            [false, "list"],
+            [false, "form"],
+        ],
+        domain: scope,
         context: term && !filtered ? { search_default_name: term } : {},
     }, options);
 }
@@ -127,14 +128,14 @@ function rankOf(hit) {
 
 function recordGroups(results, term) {
     return [...results]
-        .map(([kind, result, action]) => {
+        .map(([kind, result, services]) => {
             const category = `house_record_${kind}`;
             const hits = result.hits;
             const records = hits.map((hit) => ({
                 name: hit.name,
                 Component: RecordCommandItem,
                 props: { detail: hit.detail, status: hit.status, kindIcon: result.icon },
-                action: () => openRecords(action, result, { id: hit.id }),
+                action: () => openRecords(services, result, { id: hit.id }),
                 className: result.has_title_fields
                     ? "o_house_record_hit o_house_record_composed_title"
                     : "o_house_record_hit",
@@ -143,7 +144,7 @@ function recordGroups(results, term) {
             }));
             const showAll = {
                 name: _t("Show all"),
-                action: () => openRecords(action, result, { term }),
+                action: () => openRecords(services, result, { term }),
                 className: SHOW_ALL_CLASS,
                 recordKey: kind,
                 category,
@@ -189,7 +190,7 @@ if (kinds.length) {
     providers.add("house_record_search", {
         providePreview: findMenus,
         provide(options) {
-            const action = useService("action");
+            const services = { action: useService("action"), orm: useService("orm") };
             const term = options.searchValue.trim();
             if (term.length >= 3 && options.publish) {
                 const companyIds = user.context.allowed_company_ids;
@@ -199,8 +200,8 @@ if (kinds.length) {
                         { kind, term, company_ids: companyIds },
                         { silent: true },
                     ).then(
-                        (result) => options.publish(kind, result, action),
-                        () => options.publish(kind, null, action),
+                        (result) => options.publish(kind, result, services),
+                        () => options.publish(kind, null, services),
                     );
                 }
             }
@@ -409,7 +410,7 @@ patch(CommandPalette.prototype, {
             searches.get(this) === search &&
             this.state.namespace === "default" &&
             this.state.searchValue === options.searchValue;
-        const publish = async (key, result, action) => {
+        const publish = async (key, result, services) => {
             await initial;
             if (!isCurrent()) {
                 return;
@@ -418,7 +419,7 @@ patch(CommandPalette.prototype, {
                 this.state.recordSearchFailed = true;
             }
             if (result?.hits?.length) {
-                search.results.push([key, result, action]);
+                search.results.push([key, result, services]);
                 const groups = recordGroups(search.results, search.term.trim());
                 this.configByNamespace[RECORD_RESULTS] = {
                     ...base,
@@ -440,9 +441,9 @@ patch(CommandPalette.prototype, {
             this.state.recordSearchPending = false;
             if (this.houseSearch.enter === search.term) {
                 this.houseSearch.enter = null;
-                const exact = search.results.flatMap(([, result, action]) =>
+                const exact = search.results.flatMap(([, result, services]) =>
                     result.hits.filter((hit) => hit.exact).map(({ id }) =>
-                        () => openRecords(action, result, { id })
+                        () => openRecords(services, result, { id })
                     )
                 );
                 if (!this.state.recordSearchFailed && exact.length === 1) {

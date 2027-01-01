@@ -334,6 +334,34 @@ class TestRecordSearchBrowser(HttpCase):
             login="admin",
         )
 
+    def test_chosen_record_opens_on_the_page_its_model_asks_for(self) -> None:
+        chosen, page = self.env["res.partner"].create([{"name": "Pageproof Chosen"}, {"name": "Pageproof Own Page"}])
+
+        def open_own_page(records: BaseModel) -> dict:
+            target = page if records == chosen else records
+            return {"type": "ir.actions.act_window", "res_model": target._name, "res_id": target.id, "views": [(False, "form")]}
+
+        own_page = patch.object(type(chosen), "get_record_default_action", open_own_page)
+        own_page.start()
+        self.addCleanup(own_page.stop)
+        self.browser_js(
+            "/odoo/house-home",
+            f"""(async () => {{
+                {SCAN_HELPERS}
+                press(document.querySelector(".o_house_record_search input"));
+                await waitFor(input, "The search did not open");
+                input().value = {json.dumps(chosen.name)};
+                input().dispatchEvent(new InputEvent("input", {{ bubbles: true }}));
+                const hit = await waitFor(() => document.querySelector(".o_house_record_hit"), "The record was not found");
+                hit.click();
+                await waitFor(() => !input() && document.querySelector(".o_form_view [name=name] input")?.value ===
+                    {json.dumps(page.name)}, "The record did not open on its own page");
+                console.log({json.dumps(DEFAULT_SUCCESS_SIGNAL)});
+            }})()""",
+            ready="Boolean(document.querySelector('.o_house_record_search input'))",
+            login="admin",
+        )
+
     def test_early_enter_waits_for_the_exact_query(self) -> None:
         unique, duplicate, _other, replacement = self.env["res.partner"].create(
             [{"name": name} for name in ("Waitkey-10001", "Waitkey-10002", "Waitkey-10002", "Waitkey-10003")]

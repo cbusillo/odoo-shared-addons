@@ -25,11 +25,12 @@ class HouseAssistant(Controller):
         return bool(chat) and chat._show_house_assistant_typing(assistant)
 
     @route("/house_standard/assistant/unavailable", type="jsonrpc", auth="user", methods=["POST"])
-    def unavailable(self) -> None:
+    def unavailable(self) -> bool:
         user = request.env.user
         if not house_assistant_origin() or not user.active or not user._is_internal():
-            return
+            return False
         assistant = request.env.ref("house_standard.user_house_assistant").sudo()
         chat = request.env["discuss.channel"]._find_house_assistant_chat(user.partner_id, assistant.partner_id)
         if chat:
             chat._post_house_assistant_unavailable(assistant)
+        return False

@@ -38,9 +38,8 @@ registry.category("services").add("house_assistant", {
             nextRing = browser.setTimeout(ringIfDue, TYPING_REFRESH_MS);
         }
         async function ring() {
-            if (!(await isListening(origin))) {
-                await ask("/house_standard/assistant/unavailable");
-            } else if ((await ask("/house_standard/assistant/typing")) !== false) {
+            const route = (await isListening(origin)) ? "typing" : "unavailable";
+            if ((await ask(`/house_standard/assistant/${route}`)) !== false) {
                 ringLater();
             }
         }

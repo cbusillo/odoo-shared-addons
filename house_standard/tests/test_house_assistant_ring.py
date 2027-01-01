@@ -208,7 +208,9 @@ class TestHouseAssistantRing(HttpCase):
         with patch.dict(os.environ, PLATFORM_INSTANCE="preview", LAUNCHPLANE_ORIGIN=ORIGIN):
             self._question(self.staff)
             with self._typing_signs() as signs:
-                self._browse_with_launchplane(False, f"await waitFor(() => shows({json.dumps(NOTICE)}) && !typing());")
+                self._browse_with_launchplane(
+                    False, f"await waitFor(() => shows({json.dumps(NOTICE)}) && !typing());", dropped=("unavailable",)
+                )
             self.assertNotIn(True, signs)
 
     def test_notice_is_private_and_once_until_an_answer(self) -> None:

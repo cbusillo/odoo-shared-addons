@@ -1,0 +1,21 @@
+<odoo noupdate="1">
+    <record id="ir_cron_process_received" model="ir.cron">
+        <field name="name">Resend Inbound: Process Received Email</field>
+        <field name="model_id" ref="model_mail_resend_inbound"/>
+        <field name="state">code</field>
+        <field name="code">model._process_waiting()</field>
+        <field name="user_id" ref="base.user_root"/>
+        <field name="interval_number">5</field>
+        <field name="interval_type">minutes</field>
+    </record>
+    <record id="ir_cron_catch_up" model="ir.cron">
+        <field name="name">Resend Inbound: Nightly Catch-Up</field>
+        <field name="model_id" ref="model_mail_resend_inbound"/>
+        <field name="state">code</field>
+        <field name="code">model._catch_up()</field>
+        <field name="user_id" ref="base.user_root"/>
+        <field name="interval_number">1</field>
+        <field name="interval_type">days</field>
+        <field name="nextcall" eval="(DateTime.now() + timedelta(days=1)).strftime('%Y-%m-%d 07:00:00')"/>
+    </record>
+</odoo>

@@ -1,0 +1,6 @@
+<odoo noupdate="1">
+    <record id="mail_activity_type_attention" model="mail.activity.type">
+        <field name="name">Received email needs attention</field>
+        <field name="icon">fa-envelope</field>
+    </record>
+</odoo>

@@ -50,6 +50,8 @@ image. Docker Buildx exports the dependency source files without starting Odoo.
 
 - [`website_consent_analytics`](website_consent_analytics/README.md) loads GA4 after native optional-cookie consent on selected websites.
 
+- [`mail_resend_inbound`](mail_resend_inbound/README.md) hands mail received by Resend to Odoo's mail aliases.
+
 - [`website_cover_preload`](website_cover_preload/README.md) starts loading the first native cover photo from the page head.
 
 - [`website_site_editor`](website_site_editor/README.md) lets assigned editors maintain prepared website pages, navigation and site settings.

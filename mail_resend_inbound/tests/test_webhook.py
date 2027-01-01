@@ -37,8 +37,9 @@ class TestWebhook(HttpCase):
             "svix-signature": "v1,rAvfW3dJ/X/qxhsaXPOyyCGmRKsaKWcsNccKXlIktD0=",
         }
         body = b'{"event_type":"ping","data":{"success":true}}'
+        secret = "whsec_" + base64.b64encode(bytes.fromhex("a652779e6c820c604a2276af74e2b5e63b25")).decode()
         with (
-            patch.dict(os.environ, {resend_api.WEBHOOK_SIGNING_VARIABLE: "whsec_plJ3nmyCDGBKInavdOK15jsl"}),
+            patch.dict(os.environ, {resend_api.WEBHOOK_SIGNING_VARIABLE: secret}),
             patch.object(resend_api.time, "time", return_value=1731705121),
         ):
             self.assertTrue(resend_api.is_signature_valid(headers, body))

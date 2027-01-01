@@ -22,7 +22,7 @@ updates. The add-on receives only; sending is unchanged.
 5. In Odoo, add the subdomain as an alias domain and create the aliases.
 
 Odoo talks to Resend only when `PLATFORM_INSTANCE` is `prod`, the database is
-not neutralized and both variables are set. Otherwise the webhook answers 404
+not neutralized and both variables are set. Otherwise, the webhook answers 404
 and no received email is fetched or listed.
 
 ### What the API key can do

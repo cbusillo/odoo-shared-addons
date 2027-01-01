@@ -4,9 +4,20 @@ from odoo import http
 from odoo.addons.mail_resend_inbound import resend_api
 from odoo.http import request
 
+MAX_EVENT_BYTES = 1024 * 1024
+
 
 class ResendInboundWebhook(http.Controller):
-    @http.route("/mail_resend_inbound/webhook", type="http", auth="public", methods=["POST"], csrf=False, save_session=False)
+    # noinspection PyArgumentList
+    @http.route(
+        "/mail_resend_inbound/webhook",
+        type="http",
+        auth="public",
+        methods=["POST"],
+        csrf=False,
+        save_session=False,
+        max_content_length=MAX_EVENT_BYTES,
+    )
     def receive(self) -> http.Response:
         if not resend_api.is_live(request.env):
             raise request.not_found()

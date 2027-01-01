@@ -6,6 +6,7 @@ import time
 from unittest.mock import patch
 
 from odoo.addons.mail_resend_inbound import resend_api
+from odoo.addons.mail_resend_inbound.controllers import webhook
 from odoo.addons.mail_resend_inbound.tests.fixtures.resend import LIVE_ENVIRONMENT
 from odoo.tests import HttpCase, tagged
 
@@ -58,6 +59,11 @@ class TestWebhook(HttpCase):
         self.assertEqual(self._post(age=-resend_api.SIGNATURE_TOLERANCE_SECONDS - 60), 401)
         self.assertEqual(self._post(event_type="email.sent"), 200)
         self.assertEqual(self._saved(), 0)
+
+    def test_an_oversized_body_is_refused_before_the_signature_is_checked(self) -> None:
+        with patch.object(resend_api, "is_signature_valid") as check:
+            self.assertEqual(self.url_open(ROUTE, data=b" " * (webhook.MAX_EVENT_BYTES + 1)).status_code, 413)
+        check.assert_not_called()
 
     def test_only_a_live_production_database_answers(self) -> None:
         with patch.dict(os.environ, {"PLATFORM_INSTANCE": "preview"}):

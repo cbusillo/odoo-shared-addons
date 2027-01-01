@@ -19,12 +19,15 @@ def message(
     subject: str = "Made-up claim",
     message_id: str | None = None,
     attachments: int = 0,
+    references: str | None = None,
 ) -> bytes:
     mail = EmailMessage()
     mail["From"] = sender
     mail["To"] = to
     mail["Subject"] = subject
     mail["Message-Id"] = message_id or make_msgid(domain="sender.example.com")
+    if references:
+        mail["References"] = references
     mail.set_content("Please see the attached files.")
     for number in range(attachments):
         mail.add_attachment(f"row,{number}\n".encode(), maintype="text", subtype="csv", filename=f"claim-{number}.csv")

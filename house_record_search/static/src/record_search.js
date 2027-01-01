@@ -1,4 +1,7 @@
 import "@web/webclient/menus/menu_providers";
+import * as BarcodeScanner from "@web/core/barcode/barcode_dialog";
+import { isBarcodeScannerSupported } from "@web/core/barcode/barcode_video_scanner";
+import { isMobileOS } from "@web/core/browser/feature_detection";
 import { Component, onWillDestroy, t, useOnChange, useProps } from "@odoo/owl";
 import { CommandPalette, defaultCommandItemProps } from "@web/core/commands/command_palette";
 import { Dialog } from "@web/core/dialog/dialog";
@@ -37,6 +40,22 @@ export class RecordCommandItem extends Component {
         status: t.string(),
         kindIcon: t.string(),
     });
+}
+
+export class RecordScanButton extends Component {
+    static template = "house_record_search.RecordScanButton";
+    props = useProps({ onScan: t.function() });
+
+    get isAvailable() {
+        return isMobileOS() && isBarcodeScannerSupported();
+    }
+
+    async scan() {
+        const code = (await BarcodeScanner.scanBarcode(this.env))?.trim();
+        if (code) {
+            this.props.onScan(code);
+        }
+    }
 }
 
 function alignPalette(root) {
@@ -212,7 +231,9 @@ class CommandPaletteDialog extends Dialog {
     }
 }
 
-patch(CommandPalette, { components: { ...CommandPalette.components, Dialog: CommandPaletteDialog } });
+patch(CommandPalette, {
+    components: { ...CommandPalette.components, Dialog: CommandPaletteDialog, RecordScanButton },
+});
 
 patch(CommandPalette.prototype, {
     setup() {
@@ -260,6 +281,18 @@ patch(CommandPalette.prototype, {
         });
     },
 
+    get isRecordSearch() {
+        return this.providersByNamespace.default.includes(providers.get("house_record_search", null));
+    },
+
+    onScan(code) {
+        const input = this.inputRef();
+        if (input) {
+            input.value = code;
+            input.dispatchEvent(new Event("input"));
+        }
+    },
+
     queueEnter(event) {
         const term = this.houseSearch.source?.value ?? this.inputRef()?.value;
         const search = searches.get(this);
@@ -298,6 +331,9 @@ patch(CommandPalette.prototype, {
     },
 
     onWindowMouseDown(event) {
+        if (this.root()?.closest(".o_inactive_modal")) {
+            return;
+        }
         this.houseSearch.enter = null;
         return super.onWindowMouseDown(event);
     },

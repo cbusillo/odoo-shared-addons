@@ -2,10 +2,11 @@ import { Component, signal, useListener } from "@odoo/owl";
 import { AppGrid } from "@house_standard/app_grid/app_grid";
 import { patch } from "@web/core/utils/patch";
 import { useService } from "@web/core/utils/hooks";
-import { isRecordQuery, searchPlaceholder } from "./record_search";
+import { isRecordQuery, RecordScanButton, searchPlaceholder } from "./record_search";
 
 export class RecordSearchBox extends Component {
     static template = "house_record_search.RecordSearchBox";
+    static components = { RecordScanButton };
     placeholder = searchPlaceholder;
     trigger = signal.ref();
 
@@ -61,6 +62,10 @@ export class RecordSearchBox extends Component {
             event.preventDefault();
             event.stopPropagation();
         }
+    }
+
+    openScanned(code) {
+        this.commandService.openMainPalette({ searchValue: code });
     }
 
     openOnFocus() {

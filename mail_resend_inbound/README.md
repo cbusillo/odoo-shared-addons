@@ -58,8 +58,8 @@ database does not talk to Resend, it works for uploaded messages only.
 
 A row that needs a person raises one activity on the company's contact, for the
 administrator who signed in most recently. No further one is raised while an
-administrator has it open, so filter on **Needs Attention** before marking it
-done. Override `_attention_users` to choose who is asked.
+administrator has it open; rows that fail meanwhile raise the next one once it
+is done. Filter on **Needs Attention** to see them all. Override `_attention_users` to choose who is asked.
 
 A message addressed to several aliases shows **Done** when at least one takes
 it. Odoo bounces the refusal to the sender as usual.
@@ -68,7 +68,9 @@ A nightly job lists what Resend received since its last complete run, with a
 two-day overlap, and adds anything the webhook missed. Its first run takes
 everything Resend still holds. If it has not completed for three days, it raises
 the same activity. A production database that has completed it before does so
-even when a key has since gone missing. Resend
+even when a key has since gone missing. It also raises it after a gap that long
+even once listing works again, and when a row has sat in **Waiting** untouched
+for that long. Resend
 [keeps received mail for a limited time](https://resend.com/docs/knowledge-base/account-quotas-and-limits),
 and received mail counts toward the plan.
 

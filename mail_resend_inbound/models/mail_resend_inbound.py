@@ -107,6 +107,7 @@ class MailResendInbound(models.Model):
         started = fields.Datetime.now()
         mark = fields.Datetime.to_datetime(parameters.get_str(CATCH_UP_MARK) or None)
         live = resend_api.is_live(self.env)
+        listed = False
         if live:
             cron = self.env["ir.cron"]
             try:
@@ -118,8 +119,10 @@ class MailResendInbound(models.Model):
                 _logger.warning("The Resend catch-up did not finish: %s", error, exc_info=True)
             else:
                 parameters.set_str(CATCH_UP_MARK, started)
-                return
-        if (mark and mark < started - CATCH_UP_ALERT_AFTER) or (live and not mark):
+                listed = True
+        overdue = started - CATCH_UP_ALERT_AFTER
+        untouched = self.search_count([("state", "=", "waiting"), ("write_date", "<", overdue)], limit=1)
+        if untouched or (mark and mark < overdue) or (live and not mark and not listed):
             self._raise_alert()
 
     @api.model
@@ -143,8 +146,8 @@ class MailResendInbound(models.Model):
         if not problems:
             return
         try:
-            self._raise_alert()
-            problems.write({"alerted": True})
+            if self._raise_alert():
+                problems.write({"alerted": True})
         except Exception as error:
             self.env["ir.cron"]._rollback_progress()
             _logger.exception("No alert could be raised for received email (%s)", type(error).__name__)
@@ -211,7 +214,7 @@ class MailResendInbound(models.Model):
         return {"state": state, "error": f"{type(error).__name__}: {error}"}
 
     @api.model
-    def _raise_alert(self) -> None:
+    def _raise_alert(self) -> bool:
         contact = self.env.company.partner_id
         users = self._attention_users()
         open_alerts = Domain(
@@ -222,12 +225,14 @@ class MailResendInbound(models.Model):
                 ("user_id", "in", users.ids),
             ]
         )
-        if not self.env["mail.activity"].search_count(open_alerts, limit=1):
-            note = self.env._(
-                "Open Settings, Received Email, and filter on Needs Attention. "
-                "If nothing is listed, check the Resend keys and the server log."
-            )
-            contact.activity_schedule(ATTENTION_ACTIVITY, note=note, user_id=users[:1].id)
+        if self.env["mail.activity"].search_count(open_alerts, limit=1):
+            return False
+        note = self.env._(
+            "Open Settings, Received Email, and filter on Needs Attention. "
+            "If nothing is listed, compare it with the Resend dashboard and check the Resend keys and the server log."
+        )
+        contact.activity_schedule(ATTENTION_ACTIVITY, note=note, user_id=users[:1].id)
+        return True
 
     @api.model
     def _attention_users(self) -> "odoo.model.res_users":

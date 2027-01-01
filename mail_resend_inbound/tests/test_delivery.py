@@ -81,6 +81,13 @@ class TestDelivery(TransactionCase):
         self.assertEqual((first + second).mapped("state"), ["no_address", "no_address"])
         self.assertEqual(len(self._alerts()), 1)
 
+        self._receive("three", message("nobody@inbox.example.com"))
+        with mute_logger(MODEL_LOGGER):
+            self._run()
+        self.assertEqual(len(self._alerts()), 1)
+        self._alerts().action_done()
+        self._run()
+        self.assertEqual(len(self._alerts()), 1)
         self._alerts().action_done()
         self._run()
         self.assertFalse(self._alerts())
@@ -185,7 +192,9 @@ class TestDelivery(TransactionCase):
         self.assertEqual(len(self._alerts()), 1)
 
         self.resend.unavailable.clear()
+        self._alerts().action_done()
         self._run("ir_cron_catch_up")
+        self.assertEqual(len(self._alerts()), 1)
         self.assertGreater(parameters.get_str(mail_resend_inbound.CATCH_UP_MARK), "2026-01-10 07:00:00")
         self.assertEqual(sorted(self.rows.search([]).mapped("resend_id")), ["first", "second"])
 
@@ -215,6 +224,13 @@ class TestDelivery(TransactionCase):
             self._run("ir_cron_catch_up")
         self.assertEqual(len(self._alerts()), 1)
         self.assertFalse(self.resend.calls)
+
+    def test_mail_that_nothing_is_working_on_raises_an_alert(self) -> None:
+        row = self._receive("one", message(CLAIMS))
+        self.env.flush_all()
+        self.env.cr.execute("UPDATE mail_resend_inbound SET write_date = write_date - interval '4 days' WHERE id = %s", [row.id])
+        self._run("ir_cron_catch_up")
+        self.assertEqual(len(self._alerts()), 1)
 
     def test_an_alert_that_cannot_be_raised_is_raised_on_the_next_run(self) -> None:
         stuck = self._receive("one", message("nobody@inbox.example.com"))

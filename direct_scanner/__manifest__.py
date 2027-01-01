@@ -24,6 +24,8 @@
             "direct_scanner/static/src/scan_lines.js",
             "direct_scanner/static/src/scanner_systray.js",
             "direct_scanner/static/src/scanner_systray.xml",
+            "direct_scanner/static/src/practice_scanner.js",
+            "direct_scanner/static/src/practice_scanner.xml",
             "direct_scanner/static/src/direct_scanner.scss",
         ],
         "web.assets_unit_tests": ["direct_scanner/static/tests/**/*"],

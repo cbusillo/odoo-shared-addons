@@ -48,6 +48,35 @@ SCAN_HELPERS = """
     const homeButton = () => document.querySelector(".o_house_record_search [aria-label='Scan barcode']");
     const paletteButton = () => document.querySelector(".o_command_palette [aria-label='Scan barcode']");
 """
+HOLD_SEARCH = """
+    const originalOpen = XMLHttpRequest.prototype.open;
+    const originalSend = XMLHttpRequest.prototype.send;
+    const held = new Map();
+    XMLHttpRequest.prototype.open = function(method, url, ...args) {
+        this.holdSearch = url === "/house_record_search/find";
+        return originalOpen.call(this, method, url, ...args);
+    };
+    XMLHttpRequest.prototype.send = function(body) {
+        const request = this.holdSearch && JSON.parse(body).params;
+        if (request) {
+            const queue = held.get(request.term) || [];
+            queue.push([request.kind, () => new Promise((resolve) => {
+                this.addEventListener("loadend", resolve, { once: true });
+                originalSend.call(this, body);
+            })]);
+            held.set(request.term, queue);
+            return;
+        }
+        return originalSend.call(this, body);
+    };
+    const send = async (value, kind) => {
+        const requests = await waitFor(() => held.get(value)?.length && held.get(value),
+            "Search never started: " + value);
+        const selected = requests.filter(([key]) => !kind || key === kind);
+        held.set(value, requests.filter((request) => !selected.includes(request)));
+        await Promise.all(selected.map(([, release]) => release()));
+    };
+"""
 
 
 def _create_optional_fixture(env: api.Environment, model_name: str, values: dict) -> BaseModel:
@@ -326,33 +355,7 @@ class TestRecordSearchBrowser(HttpCase):
                 const opened = () => document.querySelector(".o_form_view [name=name] input")?.value;
                 const key = (target, value) => target.dispatchEvent(
                     new KeyboardEvent("keydown", {{ key: value, bubbles: true, cancelable: true }}));
-                const originalOpen = XMLHttpRequest.prototype.open;
-                const originalSend = XMLHttpRequest.prototype.send;
-                const held = new Map();
-                XMLHttpRequest.prototype.open = function(method, url, ...args) {{
-                    this.holdSearch = url === "/house_record_search/find";
-                    return originalOpen.call(this, method, url, ...args);
-                }};
-                XMLHttpRequest.prototype.send = function(body) {{
-                    const request = this.holdSearch && JSON.parse(body).params;
-                    if (request?.term?.startsWith("Waitkey-")) {{
-                        const queue = held.get(request.term) || [];
-                        queue.push([request.kind, () => new Promise((resolve) => {{
-                            this.addEventListener("loadend", resolve, {{ once: true }});
-                            originalSend.call(this, body);
-                        }})]);
-                        held.set(request.term, queue);
-                        return;
-                    }}
-                    return originalSend.call(this, body);
-                }};
-                const send = async (value, kind) => {{
-                    const requests = await waitFor(() => held.get(value)?.length && held.get(value),
-                        "Search never started: " + value);
-                    const selected = requests.filter(([key]) => !kind || key === kind);
-                    held.set(value, requests.filter((request) => !selected.includes(request)));
-                    await Promise.all(selected.map(([, release]) => release()));
-                }};
+                {HOLD_SEARCH}
                 const unique = {json.dumps(unique.name)};
                 const duplicate = {json.dumps(duplicate.name)};
                 const replacement = {json.dumps(replacement.name)};
@@ -487,43 +490,99 @@ class TestRecordSearchScan(HttpCase):
                 login="admin",
             )
 
-    def test_scanned_codes_become_the_search_text_from_both_buttons(self) -> None:
-        first, second = self.env["res.partner"].create([{"name": "Scanproof-7001"}, {"name": "Scanproof-7002"}])
+    def test_scan_from_the_home_button_opens_the_only_exact_match(self) -> None:
+        contact = self.env["res.partner"].create({"name": "Scanproof-7001"})
         self._run_on_phone(
             FAKE_CAMERA,
             f"""
-            const first = {json.dumps(first.name)};
-            const second = {json.dumps(second.name)};
-            const camera = () => document.querySelector(".o-barcode-modal video");
-            const found = (name) => [...document.querySelectorAll(".o_house_record_hit .o_command_name")]
-                .some((hit) => hit.textContent.trim() === name);
-            const results = async (name) => {{
-                await waitFor(() => !camera() && input()?.value === name && found(name), "Scan did not find " + name);
-                await new Promise((resolve) => setTimeout(resolve, 500));
-                if (!input() || document.querySelector(".o_form_view")) throw new Error("Scan opened a record");
-            }};
-
+            const code = {json.dumps(contact.name)};
             press(homeButton());
-            await waitFor(camera, "The home button did not open the camera");
+            await waitFor(() => document.querySelector(".o-barcode-modal video"), "The camera did not open");
             if (input() || document.activeElement.tagName === "INPUT") {{
                 throw new Error("The home button opened the search or focused the box first");
             }}
-            window.scannedCode = "  " + first + "  ";
-            await results(first);
+            window.scannedCode = "  " + code + "  ";
+            await waitFor(() => !input() && document.querySelector(".o_form_view [name=name] input")?.value === code,
+                "The scan did not open its only exact match");
+            """,
+        )
 
-            press(paletteButton());
-            await waitFor(camera, "The search button did not open the camera");
-            press(document.querySelector(".o-barcode-modal [aria-label=Close]"));
-            await waitFor(() => !camera(), "The camera did not close");
-            await results(first);
+    def test_scan_waits_for_every_kind_and_typing_cancels_it(self) -> None:
+        names = ("Scanproof-7002", "Scanproof-7002", "Scanproof-7003 Extra", "Scanproof-7004")
+        contact, twin, _partial, unique = self.env["res.partner"].create([{"name": name} for name in names])
+        search = self.env["house.record.search"]
+        kinds = search._search_kinds()
+        kinds["contacts"] = replace(kinds["contacts"], scope=fields.Domain("id", "!=", twin.id))
+        kinds["twins"] = SearchKind("res.partner", "Twins", 90, scope=fields.Domain("id", "=", twin.id))
+        with patch.object(type(search), "_search_kinds", return_value=kinds):
+            self._run_on_phone(
+                FAKE_CAMERA,
+                f"""
+                {HOLD_SEARCH}
+                const duplicate = {json.dumps(contact.name)};
+                const partial = "Scanproof-7003";
+                const unique = {json.dumps(unique.name)};
+                const camera = () => document.querySelector(".o-barcode-modal video");
+                const hits = () => document.querySelectorAll(".o_house_record_hit").length;
+                const type = (value) => {{
+                    input().value = value;
+                    input().dispatchEvent(new InputEvent("input", {{ bubbles: true }}));
+                }};
+                const scan = async (value) => {{
+                    press(paletteButton());
+                    await waitFor(camera, "The search button did not open the camera");
+                    window.scannedCode = value;
+                    await waitFor(() => !camera() && input()?.value === value, "Scan did not fill " + value);
+                }};
+                const staysListed = async (count, message) => {{
+                    await waitFor(() => hits() === count, message + ": results are missing");
+                    await new Promise((resolve) => setTimeout(resolve, 500));
+                    if (!input() || document.querySelector(".o_form_view")) throw new Error(message);
+                }};
 
-            press(paletteButton());
-            await waitFor(camera, "The search button did not open the camera again");
-            window.scannedCode = second;
-            await results(second);
+                press(document.querySelector(".o_house_record_search input"));
+                await waitFor(input, "The search did not open");
+                type(unique);
+                await send(unique);
+                await staysListed(1, "Typing a code opened a record");
 
+                await scan(duplicate);
+                await send(duplicate, "contacts");
+                await staysListed(1, "A scan opened before every kind answered");
+                await send(duplicate);
+                await staysListed(2, "Two exact matches opened a record");
+
+                press(paletteButton());
+                await waitFor(camera, "The search button did not open the camera");
+                press(document.querySelector(".o-barcode-modal [aria-label=Close]"));
+                await waitFor(() => !camera(), "The camera did not close");
+
+                await scan(partial);
+                await send(partial);
+                await staysListed(1, "A partial match opened a record");
+
+                await scan(unique);
+                await waitFor(() => held.get(unique)?.length, "The scan lookup was not delayed");
+                type(unique);
+                await new Promise((resolve) => setTimeout(resolve, 500));
+                await send(unique);
+                await staysListed(1, "A scan opened a record after the person typed");
+
+                await scan(unique);
+                await send(unique);
+                await waitFor(() => !input() && document.querySelector(".o_form_view [name=name] input")?.value === unique,
+                    "The scan did not open its only exact match");
+                """,
+            )
+
+    def test_menu_only_search_offers_no_scan(self) -> None:
+        self._run_on_phone(
+            FAKE_CAMERA,
+            """
+            press(document.querySelector(".o_house_record_search input"));
+            await waitFor(paletteButton, "The search offers no scan");
             input().value = "/";
-            input().dispatchEvent(new InputEvent("input", {{ bubbles: true }}));
+            input().dispatchEvent(new InputEvent("input", { bubbles: true }));
             await waitFor(() => !paletteButton(), "The menu-only search still offers a scan");
             """,
         )

@@ -65,7 +65,7 @@ export class RecordSearchBox extends Component {
     }
 
     openScanned(code) {
-        this.commandService.openMainPalette({ searchValue: code });
+        this.commandService.openMainPalette({ searchValue: code, houseScan: code });
     }
 
     openOnFocus() {

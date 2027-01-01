@@ -239,7 +239,7 @@ patch(CommandPalette.prototype, {
     setup() {
         super.setup();
         const homeSearch = this.props.config.houseHomeSearch;
-        this.houseSearch = homeSearch || {};
+        this.houseSearch = homeSearch || { enter: this.props.config.houseScan };
         if (homeSearch) {
             useAutofocus({ ref: this.inputRef, mobile: true });
             useOnChange(
@@ -290,6 +290,7 @@ patch(CommandPalette.prototype, {
         if (input) {
             input.value = code;
             input.dispatchEvent(new Event("input"));
+            this.houseSearch.enter = code;
         }
     },
 

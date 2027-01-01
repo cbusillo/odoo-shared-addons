@@ -1,6 +1,9 @@
+import { browser } from "@web/core/browser/browser";
 import { rpc } from "@web/core/network/rpc";
 import { registry } from "@web/core/registry";
 import { session } from "@web/session";
+
+const TYPING_REFRESH_MS = 45000;
 
 async function isListening(origin) {
     try {
@@ -28,17 +31,27 @@ registry.category("services").add("house_assistant", {
             return;
         }
         /** The chat works without a ring, so a failed check never shows the person an error. */
-        const ask = (route) => rpc(route, {}, { silent: true }).catch(() => false);
+        const ask = (route) => rpc(route, {}, { silent: true }).catch(() => undefined);
+        let nextRing;
+        function ringLater() {
+            browser.clearTimeout(nextRing);
+            nextRing = browser.setTimeout(ringIfDue, TYPING_REFRESH_MS);
+        }
         async function ring() {
-            if (!(await isListening(origin))) {
-                await ask("/house_standard/assistant/unavailable");
+            const route = (await isListening(origin)) ? "typing" : "unavailable";
+            if ((await ask(`/house_standard/assistant/${route}`)) !== false) {
+                ringLater();
+            }
+        }
+        async function ringIfDue() {
+            const due = await ask("/house_standard/assistant/waiting");
+            if (due) {
+                await ring();
+            } else if (due === undefined) {
+                ringLater();
             }
         }
         busService.subscribe("house_standard/assistant_waiting", ring);
-        ask("/house_standard/assistant/waiting").then((waiting) => {
-            if (waiting) {
-                return ring();
-            }
-        });
+        ringIfDue();
     },
 });

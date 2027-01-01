@@ -71,6 +71,11 @@ IDs, or cookies. If Launchplane says nobody is listening, fails, or takes
 longer than three seconds, the House Assistant posts one notification until a
 real reply arrives. Refreshing Testing can erase the chat.
 
+While Launchplane says an agent is listening and the question is open, the chat
+shows "House Assistant is typing...". The browser asks again every 45 seconds.
+A reply or a lost connection ends it. Five minutes after the question, it ends
+with one notification that the answer is taking longer.
+
 ## Employee hierarchy
 
 `house_standard_hr` styles Odoo's employee hierarchy for HR officers and

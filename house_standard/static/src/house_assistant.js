@@ -31,19 +31,25 @@ registry.category("services").add("house_assistant", {
             return;
         }
         /** The chat works without a ring, so a failed check never shows the person an error. */
-        const ask = (route) => rpc(route, {}, { silent: true }).catch(() => false);
+        const ask = (route) => rpc(route, {}, { silent: true }).catch(() => undefined);
         let nextRing;
+        function ringLater() {
+            browser.clearTimeout(nextRing);
+            nextRing = browser.setTimeout(ringIfDue, TYPING_REFRESH_MS);
+        }
         async function ring() {
             if (!(await isListening(origin))) {
                 await ask("/house_standard/assistant/unavailable");
-            } else if (await ask("/house_standard/assistant/typing")) {
-                browser.clearTimeout(nextRing);
-                nextRing = browser.setTimeout(ringIfDue, TYPING_REFRESH_MS);
+            } else if ((await ask("/house_standard/assistant/typing")) !== false) {
+                ringLater();
             }
         }
         async function ringIfDue() {
-            if (await ask("/house_standard/assistant/waiting")) {
+            const due = await ask("/house_standard/assistant/waiting");
+            if (due) {
                 await ring();
+            } else if (due === undefined) {
+                ringLater();
             }
         }
         busService.subscribe("house_standard/assistant_waiting", ring);

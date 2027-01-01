@@ -130,7 +130,7 @@ class TestHouseAssistantRing(HttpCase):
                 self.assertFalse(self._notices(chat, "delayed"))
                 self.assertFalse(self._notices(chat))
 
-    def _browse_with_launchplane(self, listening: bool, code: str) -> None:
+    def _browse_with_launchplane(self, listening: bool, code: str, dropped: tuple[str, ...] = ()) -> None:
         original_navigate = ChromeBrowser.navigate_to
 
         def install_launchplane(browser: ChromeBrowser, url: str, **kwargs: object) -> None:
@@ -151,6 +151,18 @@ class TestHouseAssistantRing(HttpCase):
                     const nativeTimeout = window.setTimeout.bind(window);
                     window.setTimeout = (callback, delay, ...args) =>
                         nativeTimeout(callback, delay === 45000 ? 500 : delay, ...args);
+                    window.dropped = {json.dumps(dropped)};
+                    const {{ open, send }} = XMLHttpRequest.prototype;
+                    XMLHttpRequest.prototype.open = function (method, url, ...args) {{
+                        const index = window.dropped.findIndex((name) => String(url).endsWith(`/assistant/${{name}}`));
+                        this.isDropped = index >= 0;
+                        if (this.isDropped) window.dropped.splice(index, 1);
+                        return open.call(this, method, url, ...args);
+                    }};
+                    XMLHttpRequest.prototype.send = function (body) {{
+                        if (!this.isDropped) return send.call(this, body);
+                        nativeTimeout(() => this.dispatchEvent(new Event("error")));
+                    }};
                 """
                 },
             )
@@ -185,10 +197,11 @@ class TestHouseAssistantRing(HttpCase):
             self._browse_with_launchplane(
                 True,
                 f"""
-                await waitFor(() => window.asked >= 3 && typing());
+                await waitFor(() => window.asked >= 3 && typing() && window.dropped.length === 0);
                 window.listening = false;
                 await waitFor(() => shows({json.dumps(NOTICE)}) && !typing());
                 """,
+                dropped=("waiting", "typing"),
             )
 
     def test_browser_shows_no_typing_sign_when_nobody_listens(self) -> None:

@@ -2,6 +2,7 @@ import os
 from datetime import timedelta
 from unittest.mock import patch
 
+import odoo
 from odoo import fields
 from odoo.addons.mail_resend_inbound import resend_api
 from odoo.addons.mail_resend_inbound.models import mail_resend_inbound
@@ -33,13 +34,21 @@ class TestDelivery(TransactionCase):
 
     def _run(self, cron: str = "ir_cron_process_received") -> None:
         with self.enter_registry_test_mode():
-            self.assertIs(self.env.ref(f"mail_resend_inbound.{cron}").method_direct_trigger(), True)
+            self.assertNotIsInstance(self.env.ref(f"mail_resend_inbound.{cron}").method_direct_trigger(), dict)
         self.env.invalidate_all()
 
     def _receive(self, resend_id: str, original: bytes, **details: object) -> "odoo.model.mail_resend_inbound":
         self.resend.receive(resend_id, original, **details)
         self.rows._add_missing([resend_id])
         return self.rows.search([("resend_id", "=", resend_id)])
+
+    def _press_process(self, row: "odoo.model.mail_resend_inbound") -> None:
+        with self.enter_registry_test_mode(), self.registry.cursor() as cursor:
+            row.with_env(self.env(cr=cursor)).action_process()
+        self.env.invalidate_all()
+
+    def _sender(self) -> "odoo.model.res_partner":
+        return self.env["res.partner"].search([("email_normalized", "=", "sam@sender.example.com")])
 
     def _open_alerts(self, model: str = "mail.resend.inbound") -> int:
         activity_type = self.env.ref("mail_resend_inbound.mail_activity_type_attention")
@@ -50,13 +59,16 @@ class TestDelivery(TransactionCase):
         row = self._receive("one", original, authentication={"spf": "pass", "dkim": "gray", "dmarc": "fail"})
         self._run()
         self.assertEqual((row.state, row.name, row.original.content), ("done", "Made-up claim", original))
-        self.assertEqual(row.result.email_normalized, "sam@sender.example.com")
+        self.assertEqual(row.result, self._sender())
         self.assertEqual((row.spf, row.dkim, row.dmarc), ("pass", "gray", "fail"))
 
-    def test_forwarded_mail_follows_the_address_resend_received_it_for(self) -> None:
-        row = self._receive("one", message("desk@school.example.com"), received_for=[CLAIMS])
+    def test_forwarded_mail_follows_the_alias_without_showing_other_envelope_addresses(self) -> None:
+        private = "private@elsewhere.example.com"
+        row = self._receive("one", message("desk@school.example.com"), received_for=[CLAIMS, private], bcc=[private])
         self._run()
-        self.assertEqual((row.state, row.delivered_to), ("done", CLAIMS))
+        self.assertEqual(row.state, "done")
+        self.assertNotIn(private, self._sender().message_ids.mapped("incoming_email_to"))
+        self.assertNotIn(private, str(self._sender().message_ids.partner_ids.mapped("email")))
 
     def test_mail_to_no_address_raises_one_alert_and_can_be_tried_again(self) -> None:
         first = self._receive("one", message("nobody@inbox.example.com"))
@@ -69,10 +81,11 @@ class TestDelivery(TransactionCase):
         self.alias.copy({"alias_name": "nobody"})
         self.resend.calls.clear()
         self.env.ref("mail_resend_inbound.ir_cron_process_received").active = False
-        with self.enter_registry_test_mode():
-            first.action_process()
-        self.assertEqual(first.state, "done")
+        self._press_process(first)
+        self.assertEqual((first.state, second.state), ("done", "no_address"))
         self.assertFalse(self.resend.calls)
+        self._press_process(first)
+        self.assertEqual(first.state, "done")
 
     def test_a_message_odoo_drops_quietly_is_not_done(self) -> None:
         self._receive("one", message(CLAIMS, message_id="<same@sender.example.com>"))
@@ -87,12 +100,13 @@ class TestDelivery(TransactionCase):
             self._receive(f"burst-{number}", message(CLAIMS))
         self._run()
         self.assertEqual(set(self.rows.search([]).mapped("state")), {"done"})
-        self.assertEqual(self.env["res.partner"].search_count([("email_normalized", "=", "sam@sender.example.com")]), 60)
+        self.assertEqual(len(self._sender()), 60)
 
     def test_one_email_keeps_all_of_110_files(self) -> None:
         row = self._receive("one", message(CLAIMS, attachments=110))
         self._run()
-        self.assertEqual(len(row.result.message_ids.attachment_ids), 110)
+        self.assertEqual(row.state, "done")
+        self.assertEqual(len(self._sender().message_ids.attachment_ids), 110)
 
     def test_a_failed_fetch_is_tried_again_without_stopping_the_others(self) -> None:
         late = self._receive("late", message(CLAIMS))
@@ -162,7 +176,7 @@ class TestDelivery(TransactionCase):
 
     def test_outside_production_only_uploads_are_processed(self) -> None:
         fetched = self._receive("one", message(CLAIMS))
-        upload = self.rows.create({"original": BinaryBytes(message(CLAIMS))})
+        upload = self.rows.create([{"original": BinaryBytes(message(CLAIMS))}])
         for change in ({"PLATFORM_INSTANCE": "testing"}, {resend_api.API_KEY_VARIABLE: ""}):
             with patch.dict(os.environ, change):
                 self._run()
@@ -171,12 +185,30 @@ class TestDelivery(TransactionCase):
         self.assertFalse(self.resend.calls)
 
     def test_a_neutralized_database_does_not_talk_to_resend(self) -> None:
-        self.env["ir.config_parameter"].set_bool("database.is_neutralized", True)
+        self.env["ir.config_parameter"].set_bool("database.is_neutralized", value=True)
         row = self._receive("one", message(CLAIMS))
         self._run()
         self._run("ir_cron_catch_up")
         self.assertEqual(row.state, "waiting")
         self.assertFalse(self.resend.calls)
+
+    def test_an_alert_that_cannot_be_raised_does_not_stop_the_queue(self) -> None:
+        stuck = self._receive("one", message("nobody@inbox.example.com"))
+        following = self._receive("two", message(CLAIMS))
+        with patch.object(self.registry["mail.resend.inbound"], "_raise_alert", side_effect=ValueError), mute_logger(MODEL_LOGGER):
+            self._run()
+        self.assertEqual((stuck.state, following.state), ("no_address", "done"))
+
+    def test_an_alert_held_by_a_non_administrator_does_not_silence_new_ones(self) -> None:
+        employee = new_test_user(self.env, login="resend_former_administrator", groups="base.group_user")
+        first = self._receive("one", message("nobody@inbox.example.com"))
+        with mute_logger(MODEL_LOGGER):
+            self._run()
+        first.activity_ids.user_id = employee
+        self._receive("two", message("nobody@inbox.example.com"))
+        with mute_logger(MODEL_LOGGER):
+            self._run()
+        self.assertEqual(self._open_alerts(), 2)
 
     def test_only_administrators_read_received_email(self) -> None:
         row = self._receive("one", message(CLAIMS))

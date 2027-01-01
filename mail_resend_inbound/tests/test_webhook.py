@@ -21,7 +21,7 @@ class TestWebhook(HttpCase):
     def _post(self, event_type: str = "email.received", age: int = 0, signed_body: bytes | None = None) -> int:
         body = json.dumps({"type": event_type, "data": {"email_id": "made-up-id"}}).encode()
         timestamp = str(int(time.time()) - age)
-        key = base64.b64decode(os.environ[resend_api.WEBHOOK_SECRET_VARIABLE].removeprefix("whsec_"))
+        key = base64.b64decode(os.environ[resend_api.WEBHOOK_SIGNING_VARIABLE].removeprefix("whsec_"))
         signature = base64.b64encode(hmac.digest(key, f"msg.{timestamp}.".encode() + (signed_body or body), "sha256")).decode()
         headers = {"Content-Type": "application/json", "svix-id": "msg", "svix-timestamp": timestamp}
         return self.url_open(ROUTE, data=body, headers={**headers, "svix-signature": f"v1,{signature}"}).status_code
@@ -37,7 +37,7 @@ class TestWebhook(HttpCase):
         }
         body = b'{"event_type":"ping","data":{"success":true}}'
         with (
-            patch.dict(os.environ, {resend_api.WEBHOOK_SECRET_VARIABLE: "whsec_plJ3nmyCDGBKInavdOK15jsl"}),
+            patch.dict(os.environ, {resend_api.WEBHOOK_SIGNING_VARIABLE: "whsec_plJ3nmyCDGBKInavdOK15jsl"}),
             patch.object(resend_api.time, "time", return_value=1731705121),
         ):
             self.assertTrue(resend_api.is_signature_valid(headers, body))
@@ -62,6 +62,9 @@ class TestWebhook(HttpCase):
     def test_only_a_live_production_database_answers(self) -> None:
         with patch.dict(os.environ, {"PLATFORM_INSTANCE": "preview"}):
             self.assertEqual(self._post(), 404)
-        self.env["ir.config_parameter"].set_bool("database.is_neutralized", True)
+        for unusable in ("", "whsec_", "whsec_not base64"):
+            with patch.dict(os.environ, {resend_api.WEBHOOK_SIGNING_VARIABLE: unusable}):
+                self.assertEqual(self.url_open(ROUTE, data=b"{}").status_code, 404)
+        self.env["ir.config_parameter"].set_bool("database.is_neutralized", value=True)
         self.assertEqual(self._post(), 404)
         self.assertEqual(self._saved(), 0)

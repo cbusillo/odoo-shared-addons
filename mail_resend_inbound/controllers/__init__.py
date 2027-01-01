@@ -1,1 +1,1 @@
-from . import webhook
+from . import webhook as webhook

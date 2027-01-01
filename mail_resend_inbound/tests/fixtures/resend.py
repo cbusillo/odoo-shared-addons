@@ -9,7 +9,7 @@ from odoo.addons.mail_resend_inbound import resend_api
 LIVE_ENVIRONMENT = {
     "PLATFORM_INSTANCE": "prod",
     resend_api.API_KEY_VARIABLE: "re_made_up",
-    resend_api.WEBHOOK_SECRET_VARIABLE: f"whsec_{base64.b64encode(b'made-up-webhook-secret').decode()}",
+    resend_api.WEBHOOK_SIGNING_VARIABLE: f"whsec_{base64.b64encode(b'made-up-webhook-secret').decode()}",
 }
 
 
@@ -40,8 +40,9 @@ class FakeResponse:
         return json.loads(self.content)
 
     def raise_for_status(self) -> None:
-        if self.status_code >= 400:
-            raise requests.HTTPError(f"{self.status_code} from Resend")
+        if self.status_code >= requests.codes.bad_request:
+            detail = f"{self.status_code} from Resend"
+            raise requests.HTTPError(detail)
 
 
 class FakeResend:
@@ -49,7 +50,7 @@ class FakeResend:
         self.received: dict[str, dict] = {}
         self.originals: dict[str, bytes] = {}
         self.unavailable: set[str] = set()
-        self.calls: list[tuple[str, dict | None]] = []
+        self.calls: list[tuple[str, dict]] = []
 
     def receive(self, resend_id: str, original: bytes, **details: object) -> None:
         url = f"https://files.example.com/{resend_id}"
@@ -57,13 +58,13 @@ class FakeResend:
         self.originals[url] = original
 
     def get(self, url: str, params: dict | None = None, **_options: object) -> FakeResponse:
-        self.calls.append((url, dict(params) if params else None))
+        self.calls.append((url, dict(params or {})))
         if url in self.unavailable:
             return FakeResponse(500)
         if url in self.originals:
             return FakeResponse(200, self.originals[url])
         if url == f"{resend_api.API_URL}/emails/receiving":
-            return self._page(params)
+            return self._page(dict(params or {}))
         resend_id = url.rsplit("/", 1)[1]
         return FakeResponse(200, json.dumps(self.received[resend_id]).encode())
 

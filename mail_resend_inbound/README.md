@@ -53,10 +53,10 @@ original message.
 | Not Accepted by Odoo | Odoo returned without a record: a duplicate, a loop, too many from one sender, a bounce report, or an alias that refuses the sender |
 | Failed | Six tries failed; the waits between them are 5, 15, 45, 135 and 405 minutes |
 
-**Try Again** works from the saved original. The first row that needs a person
+**Try Again** works from the saved original and processes the row at once. The first row that needs a person
 raises an activity for the administrator who signed in most recently. Further
-rows raise none while that activity is open, so filter on **Needs Attention**
-before marking it done. Override `_attention_user` to choose the person.
+rows raise none while an administrator has that activity open, so filter on **Needs Attention**
+before marking it done. Override `_attention_users` to choose who is asked.
 
 A message addressed to several aliases shows **Done** when at least one takes
 it. Odoo bounces the refusal to the sender as usual.
@@ -96,9 +96,10 @@ Resend saw:
 - A forward composed by a person is a new message. The results describe that
   person's domain, not the original author.
 
-Forwarded mail keeps the original address in `To`. The add-on adds the
-addresses Resend received it for as `Delivered-To` headers, so the alias still
-matches.
+Forwarded mail keeps the original address in `To`. Where an address Resend
+received it for is one of this database's aliases, the add-on adds it as a
+`Delivered-To` header, so the alias still matches. Other envelope addresses stay
+on the row and are not passed to Odoo.
 
 ## Who can see it
 
@@ -111,4 +112,7 @@ access_received_email_claims,Received email for claims,mail_resend_inbound.model
 ```
 
 and adds a menu item for `mail_resend_inbound.mail_resend_inbound_action` that
-the group can see. The linked record keeps its own access rules.
+the group can see. The linked record keeps its own access rules. Update access
+lets the group press **Try Again**, and also lets them change a stored row,
+including its original, over RPC. Odoo then processes that content as received
+mail, so give it only to trusted staff.

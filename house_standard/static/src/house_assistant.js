@@ -1,6 +1,9 @@
+import { browser } from "@web/core/browser/browser";
 import { rpc } from "@web/core/network/rpc";
 import { registry } from "@web/core/registry";
 import { session } from "@web/session";
+
+const TYPING_REFRESH_MS = 45000;
 
 async function isListening(origin) {
     try {
@@ -29,16 +32,21 @@ registry.category("services").add("house_assistant", {
         }
         /** The chat works without a ring, so a failed check never shows the person an error. */
         const ask = (route) => rpc(route, {}, { silent: true }).catch(() => false);
+        let nextRing;
         async function ring() {
             if (!(await isListening(origin))) {
                 await ask("/house_standard/assistant/unavailable");
+            } else if (await ask("/house_standard/assistant/typing")) {
+                browser.clearTimeout(nextRing);
+                nextRing = browser.setTimeout(ringIfDue, TYPING_REFRESH_MS);
+            }
+        }
+        async function ringIfDue() {
+            if (await ask("/house_standard/assistant/waiting")) {
+                await ring();
             }
         }
         busService.subscribe("house_standard/assistant_waiting", ring);
-        ask("/house_standard/assistant/waiting").then((waiting) => {
-            if (waiting) {
-                return ring();
-            }
-        });
+        ringIfDue();
     },
 });

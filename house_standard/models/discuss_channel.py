@@ -1,11 +1,14 @@
+from datetime import timedelta
 from typing import TYPE_CHECKING
 
-from odoo import models
+from odoo import fields, models
 from odoo.addons.house_standard.runtime_identity import house_assistant_origin
 from odoo.tools import SQL
 
 RING_NOTIFICATION = "house_standard/assistant_waiting"
 UNAVAILABLE_SUBTYPE = "house_standard.mt_assistant_unavailable"
+DELAYED_SUBTYPE = "house_standard.mt_assistant_delayed"
+TYPING_LIMIT = timedelta(minutes=5)
 
 if TYPE_CHECKING:
     import odoo
@@ -39,6 +42,7 @@ class DiscussChannel(models.Model):
             return
         if message.author_id == assistant:
             self._serialize_house_assistant_reply()
+            self._notify_house_assistant_typing(False)
         elif (
             self.env.user.active
             and self.env.user._is_internal()
@@ -51,7 +55,15 @@ class DiscussChannel(models.Model):
         self.ensure_one()
         self.env.cr.execute(SQL("UPDATE discuss_channel SET write_date = write_date WHERE id = %s", self.id))
 
-    def _house_assistant_reply_due(self, assistant: "odoo.model.res_partner", *, include_notice: bool = False) -> bool:
+    def _notify_house_assistant_typing(self, is_typing: bool) -> None:
+        self.ensure_one()
+        assistant = self.env.ref("house_standard.partner_house_assistant")
+        members = self.sudo().channel_member_ids
+        members.filtered(lambda member: member.partner_id == assistant)._notify_typing(is_typing)
+
+    def _find_house_assistant_question(
+        self, assistant: "odoo.model.res_partner", *, unless_noticed: str | None = None
+    ) -> "odoo.model.mail_message":
         self.ensure_one()
         partner = self.channel_member_ids.partner_id - assistant
         messages = self.env["mail.message"].sudo()
@@ -62,9 +74,9 @@ class DiscussChannel(models.Model):
             limit=1,
         )
         if latest_comment.author_id != partner:
-            return False
-        if not include_notice:
-            return True
+            return messages.browse()
+        if not unless_noticed:
+            return latest_comment
         latest_assistant_response = messages.search(
             [
                 *domain,
@@ -73,19 +85,34 @@ class DiscussChannel(models.Model):
                 ("message_type", "=", "comment"),
                 "&",
                 ("message_type", "=", "notification"),
-                ("subtype_id", "=", self.env.ref(UNAVAILABLE_SUBTYPE).id),
+                ("subtype_id", "=", self.env.ref(unless_noticed).id),
             ],
             order="id desc",
             limit=1,
         )
-        return latest_assistant_response.message_type != "notification"
+        return messages.browse() if latest_assistant_response.message_type == "notification" else latest_comment
+
+    def _show_house_assistant_typing(self, assistant: "odoo.model.res_users") -> bool:
+        question = self._find_house_assistant_question(assistant.partner_id)
+        if not question:
+            return False
+        self._serialize_house_assistant_reply()
+        still_soon = fields.Datetime.now() - question.create_date < TYPING_LIMIT
+        self._notify_house_assistant_typing(still_soon)
+        if not still_soon:
+            self._post_house_assistant_notice(
+                assistant, DELAYED_SUBTYPE, self.env._("This is taking longer. Your question is not lost.")
+            )
+        return still_soon
 
     def _post_house_assistant_unavailable(self, assistant: "odoo.model.res_users") -> None:
-        if not self._house_assistant_reply_due(assistant.partner_id, include_notice=True):
+        self._notify_house_assistant_typing(False)
+        self._post_house_assistant_notice(
+            assistant, UNAVAILABLE_SUBTYPE, self.env._("Nobody is listening right now. Please try again later.")
+        )
+
+    def _post_house_assistant_notice(self, assistant: "odoo.model.res_users", subtype: str, body: str) -> None:
+        if not self._find_house_assistant_question(assistant.partner_id, unless_noticed=subtype):
             return
         self._serialize_house_assistant_reply()
-        self.with_user(assistant).sudo().message_post(
-            body=self.env._("Nobody is listening right now. Please try again later."),
-            message_type="notification",
-            subtype_xmlid=UNAVAILABLE_SUBTYPE,
-        )
+        self.with_user(assistant).sudo().message_post(body=body, message_type="notification", subtype_xmlid=subtype)

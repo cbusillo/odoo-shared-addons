@@ -5,6 +5,11 @@
         <field name="res_model">discuss.channel</field>
         <field name="default" eval="False"/>
     </record>
+    <record id="mt_assistant_delayed" model="mail.message.subtype">
+        <field name="name">House Assistant delayed</field>
+        <field name="res_model">discuss.channel</field>
+        <field name="default" eval="False"/>
+    </record>
     <record id="partner_house_assistant" model="res.partner">
         <field name="name">House Assistant</field>
         <field name="image_1920" type="bytes" file="mail_bot/static/description/icon.png"/>

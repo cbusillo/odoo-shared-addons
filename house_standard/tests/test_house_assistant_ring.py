@@ -1,16 +1,20 @@
 import json
 import os
+from collections.abc import Iterator
+from contextlib import contextmanager
+from datetime import timedelta
 from typing import TYPE_CHECKING
 from unittest.mock import patch
 
 from lxml import html
 from odoo import Command
-from odoo.tests import HttpCase, tagged
+from odoo.tests import HttpCase, freeze_time, tagged
 from odoo.tests.common import ChromeBrowser, new_test_user
 
 ORIGIN = "https://launchplane.example"
 NOTICE = "Nobody is listening right now. Please try again later."
 ANSWER = "Yes, the sample order is ready to review."
+DELAYED = "This is taking longer. Your question is not lost."
 
 if TYPE_CHECKING:
     import odoo
@@ -42,11 +46,157 @@ class TestHouseAssistantRing(HttpCase):
         self.assertNotIn("error", response)
         return response.get("result")
 
-    def _notices(self, chat: "odoo.model.discuss_channel") -> "odoo.model.mail_message":
+    def _notices(self, chat: "odoo.model.discuss_channel", kind: str = "unavailable") -> "odoo.model.mail_message":
         self.env.invalidate_all()
-        return chat.message_ids.filtered(
-            lambda message: message.subtype_id == self.env.ref("house_standard.mt_assistant_unavailable")
-        )
+        return chat.message_ids.filtered(lambda message: message.subtype_id == self.env.ref(f"house_standard.mt_assistant_{kind}"))
+
+    @contextmanager
+    def _typing_signs(self) -> Iterator[list[bool]]:
+        signs: list[bool] = []
+        members = type(self.env["discuss.channel.member"])
+        notify = members._notify_typing
+        assistant = self.assistant.partner_id.id
+
+        def record(member: "odoo.model.discuss_channel_member", is_typing: bool) -> None:
+            if member.partner_id.id == assistant:
+                signs.append(is_typing)
+            notify(member, is_typing)
+
+        with patch.object(members, "_notify_typing", record):
+            yield signs
+
+    def _question(self, user: "odoo.model.res_users") -> "odoo.model.mail_message":
+        user._open_house_assistant_chats()
+        return self._post(self._chat(user), user, "Is the sample order ready?")
+
+    def test_typing_sign_lasts_until_the_reply(self) -> None:
+        with patch.dict(os.environ, PLATFORM_INSTANCE="testing", LAUNCHPLANE_ORIGIN=ORIGIN):
+            self._question(self.staff)
+            chat = self._chat(self.staff)
+            self.authenticate(self.staff.login, self.staff.login)
+            with self._typing_signs() as signs:
+                self.assertTrue(self._rpc("typing"))
+                self.assertEqual(signs, [True])
+                self._post(chat, self.assistant, "Still looking", "notification")
+                self.assertEqual(signs, [True])
+                self._post(chat, self.assistant, ANSWER)
+                self.assertEqual(signs, [True, False])
+                self.assertFalse(self._rpc("typing"))
+                self.assertEqual(signs, [True, False])
+
+    def test_typing_sign_ends_after_five_minutes_with_one_notification(self) -> None:
+        with patch.dict(os.environ, PLATFORM_INSTANCE="testing", LAUNCHPLANE_ORIGIN=ORIGIN):
+            asked = self._question(self.staff).create_date
+            chat = self._chat(self.staff)
+            self.authenticate(self.staff.login, self.staff.login)
+            with self._typing_signs() as signs:
+                with freeze_time(asked + timedelta(minutes=4, seconds=59)):
+                    self.assertTrue(self._rpc("typing"))
+                self.assertFalse(self._notices(chat, "delayed"))
+                with freeze_time(asked + timedelta(minutes=5, seconds=1)):
+                    self.assertFalse(self._rpc("typing"))
+                    self.assertFalse(self._rpc("typing"))
+                    self.assertTrue(self._rpc("waiting"))
+                self.assertEqual(signs, [True, False, False])
+            notice = self._notices(chat, "delayed")
+            self.assertEqual(len(notice), 1)
+            self.assertEqual(notice.message_type, "notification")
+            self.assertIn(DELAYED, notice.body)
+
+            later = asked + timedelta(minutes=6)
+            with patch.object(self.env.cr, "now", return_value=later):
+                self._post(chat, self.staff, "A second question")
+            with freeze_time(later + timedelta(minutes=4)):
+                self.assertTrue(self._rpc("typing"))
+            with freeze_time(later + timedelta(minutes=5, seconds=1)):
+                self.assertFalse(self._rpc("typing"))
+                self.assertEqual(len(self._notices(chat, "delayed")), 1)
+                self._post(chat, self.assistant, ANSWER)
+                self.assertFalse(self._rpc("waiting"))
+
+    def test_typing_sign_is_only_for_the_persons_own_chat_off_live_sites(self) -> None:
+        with patch.dict(os.environ, PLATFORM_INSTANCE="testing", LAUNCHPLANE_ORIGIN=ORIGIN):
+            asked = self._question(self.staff).create_date
+            chat = self._chat(self.staff)
+            with self._typing_signs() as signs, freeze_time(asked + timedelta(minutes=6)):
+                self.authenticate(self.other_staff.login, self.other_staff.login)
+                self.assertFalse(self._rpc("typing"))
+                self.authenticate(self.staff.login, self.staff.login)
+                with patch.dict(os.environ, PLATFORM_INSTANCE="prod"):
+                    self.assertFalse(self._rpc("typing"))
+                    self.assertFalse(self._rpc("waiting"))
+                    self._rpc("unavailable")
+                self.assertFalse(signs)
+                self.assertFalse(self._notices(chat, "delayed"))
+                self.assertFalse(self._notices(chat))
+
+    def _browse_with_launchplane(self, listening: bool, code: str) -> None:
+        original_navigate = ChromeBrowser.navigate_to
+
+        def install_launchplane(browser: ChromeBrowser, url: str, **kwargs: object) -> None:
+            browser._websocket_request(
+                "Page.addScriptToEvaluateOnNewDocument",
+                params={
+                    "source": f"""
+                    window.listening = {json.dumps(listening)};
+                    window.asked = 0;
+                    const nativeFetch = window.fetch;
+                    window.fetch = (url, options) => {{
+                        if (String(url) !== {json.dumps(f"{ORIGIN}/house-assistant")}) {{
+                            return nativeFetch(url, options);
+                        }}
+                        window.asked += 1;
+                        return Promise.resolve(Response.json({{version: 1, listening: window.listening}}));
+                    }};
+                    const nativeTimeout = window.setTimeout.bind(window);
+                    window.setTimeout = (callback, delay, ...args) =>
+                        nativeTimeout(callback, delay === 45000 ? 500 : delay, ...args);
+                """
+                },
+            )
+            original_navigate(browser, url, **kwargs)
+
+        with patch.object(ChromeBrowser, "navigate_to", install_launchplane):
+            self.browser_js(
+                "/odoo/apps",
+                f"""(async () => {{
+                    const waitFor = async (condition) => {{
+                        for (let count = 0; count < 150; count++) {{
+                            if (condition()) return;
+                            await new Promise((resolve) => setTimeout(resolve, 100));
+                        }}
+                        throw new Error(`Timed out: ${{condition}}`);
+                    }};
+                    const shows = (text) => document.body.textContent.includes(text);
+                    const typing = () => shows("House Assistant is typing");
+                    const services = odoo.__WOWL_DEBUG__.root.env.services;
+                    const chat = await services["mail.store"]["discuss.channel"].getOrFetch({self._chat(self.staff).id});
+                    await chat.thread.openChatWindow({{ bypassCompact: true }});
+                    {code}
+                    console.log("test successful");
+                }})();""",
+                ready="Boolean(odoo.__WOWL_DEBUG__?.root && document.querySelector('.o_main_navbar'))",
+                login=self.staff.login,
+            )
+
+    def test_browser_keeps_the_typing_sign_while_an_agent_listens(self) -> None:
+        with patch.dict(os.environ, PLATFORM_INSTANCE="preview", LAUNCHPLANE_ORIGIN=ORIGIN):
+            self._question(self.staff)
+            self._browse_with_launchplane(
+                True,
+                f"""
+                await waitFor(() => window.asked >= 3 && typing());
+                window.listening = false;
+                await waitFor(() => shows({json.dumps(NOTICE)}) && !typing());
+                """,
+            )
+
+    def test_browser_shows_no_typing_sign_when_nobody_listens(self) -> None:
+        with patch.dict(os.environ, PLATFORM_INSTANCE="preview", LAUNCHPLANE_ORIGIN=ORIGIN):
+            self._question(self.staff)
+            with self._typing_signs() as signs:
+                self._browse_with_launchplane(False, f"await waitFor(() => shows({json.dumps(NOTICE)}) && !typing());")
+            self.assertNotIn(True, signs)
 
     def test_notice_is_private_and_once_until_an_answer(self) -> None:
         with patch.dict(os.environ, PLATFORM_INSTANCE="testing", LAUNCHPLANE_ORIGIN=ORIGIN):

@@ -105,6 +105,22 @@ class TestDelivery(TransactionCase):
         self._press_process(first)
         self.assertEqual(first.state, "done")
 
+    def test_a_reply_lands_on_the_record_it_answers_without_an_alias(self) -> None:
+        record = self.env["res.partner"].create({"name": "Made-up record"})
+        sent = record.message_post(body="Made-up question", message_type="comment")
+        reply = self._receive("one", message("replies@inbox.example.com", references=sent.message_id))
+        self._run()
+        self.assertEqual((reply.state, reply.result), ("done", record))
+        self.assertEqual(record.message_ids[0].parent_id, sent)
+        self.assertFalse(self._sender())
+
+    def test_a_reply_to_an_unknown_message_creates_nothing(self) -> None:
+        row = self._receive("one", message("replies@inbox.example.com", references="<unknown@elsewhere.example.com>"))
+        with mute_logger(MODEL_LOGGER):
+            self._run()
+        self.assertEqual((row.state, bool(row.result)), ("no_address", False))
+        self.assertFalse(self._sender())
+
     def test_a_message_odoo_drops_quietly_is_not_done(self) -> None:
         self._receive("one", message(CLAIMS, message_id="<same@sender.example.com>"))
         repeat = self._receive("two", message(CLAIMS, message_id="<same@sender.example.com>"))

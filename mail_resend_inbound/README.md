@@ -83,6 +83,17 @@ An administrator creates a row, uploads a `.eml` file, saves and presses
 **Process Now**. It goes through the same job as received mail. This also works
 on a neutralized copy, where scheduled actions are off.
 
+## Replies
+
+A reply lands on the record whose message it names in `References` or
+`In-Reply-To`. It needs no alias or catchall, only a `Reply-To` address on the
+receiving subdomain. When it names several known messages, Odoo takes the newest.
+
+Odoo accepts a reply from anyone who has such a message, including a stranger it
+was forwarded to. A product that must refuse some senders overrides
+`_hand_to_odoo` and returns `{"state": "rejected", "error": reason}` instead of
+calling `super()`.
+
 ## Who sent it
 
 The row shows the SPF, DKIM and DMARC results from the `authentication` field of

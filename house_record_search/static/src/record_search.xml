@@ -7,12 +7,15 @@
     </t>
     <t t-name="house_record_search.RecordSearchBox">
         <div class="o_house_record_search mx-auto px-3 pt-4" role="search">
-            <button type="button" class="form-control d-flex align-items-center gap-2 text-start" aria-haspopup="dialog"
-                    t-ref="this.trigger" t-on-focus="this.openOnFocus" t-on-blur="this.onTriggerBlur"
-                    t-on-click="() => this.openRecordSearch()">
-                <i class="oi text-muted" data-icon="search" aria-hidden="true"/>
-                <span class="text-truncate" t-out="this.placeholder"/>
-            </button>
+            <div class="position-relative">
+                <i class="oi text-muted position-absolute top-50 start-0 translate-middle-y ms-3 pe-none" data-icon="search" aria-hidden="true"/>
+                <input type="search" class="form-control text-truncate" enterkeyhint="search" data-allow-hotkeys="true"
+                       autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-haspopup="dialog"
+                       t-att-placeholder="this.placeholder" t-att-aria-label="this.placeholder"
+                       t-ref="this.trigger" t-on-focus="this.openOnFocus" t-on-blur="this.onTriggerBlur"
+                       t-on-click="() => this.openRecordSearch()" t-on-input="() => this.openRecordSearch()"
+                       t-on-keydown="this.onKeydown"/>
+            </div>
         </div>
     </t>
     <t t-name="house_record_search.RecordCommandItem">

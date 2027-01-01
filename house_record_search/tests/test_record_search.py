@@ -1,12 +1,13 @@
 import json
 from dataclasses import replace
+from typing import Any
 from unittest.mock import patch
 
 from odoo import Command, api, fields
 from odoo.addons.house_record_search.models import SearchKind
 from odoo.models import BaseModel
 from odoo.tests import HttpCase, TransactionCase, tagged
-from odoo.tests.common import DEFAULT_SUCCESS_SIGNAL, new_test_user
+from odoo.tests.common import DEFAULT_SUCCESS_SIGNAL, ChromeBrowser, new_test_user
 
 PRODUCT_MODEL = "product.product"
 ORDER_MODEL = "sale.order"
@@ -180,7 +181,7 @@ class TestRecordSearchBrowser(HttpCase):
                 const findRecord = (name) => [...document.querySelectorAll(".o_house_record_hit .o_command_name")]
                     .find((hit) => hit.textContent.trim() === name);
                 const contactName = {json.dumps(contact.name)};
-                const trigger = document.querySelector(".o_house_record_search button");
+                const trigger = document.querySelector(".o_house_record_search input");
                 const type = (input, value) => {{
                     input.value = value;
                     input.dispatchEvent(new InputEvent("input", {{ bubbles: true }}));
@@ -197,9 +198,8 @@ class TestRecordSearchBrowser(HttpCase):
                 for (const [key, options] of nonSearchKeys) {{
                     if (!keydown(trigger, key, options)) throw new Error("Home intercepted a non-search key");
                 }}
-                for (const key of "555-12/#. ") keydown(trigger, key);
-                for (let i = 0; i < 4; i++) keydown(trigger, "Backspace", {{ repeat: i > 0 }});
-                keydown(trigger, "3");
+                type(trigger, "555");
+                type(trigger, "555-123");
                 const bufferedInput = await waitFor(() => document.querySelector(palette + " input"));
                 if (bufferedInput.value !== "555-123") {{
                     throw new Error("Home lost characters while opening: " + bufferedInput.value);
@@ -264,7 +264,7 @@ class TestRecordSearchBrowser(HttpCase):
                     rows().some((row) => row.textContent.includes(contactName)));
                 console.log({json.dumps(DEFAULT_SUCCESS_SIGNAL)});
             }})()""",
-            ready="Boolean(document.querySelector('.o_house_record_search button'))",
+            ready="Boolean(document.querySelector('.o_house_record_search input'))",
             login="admin",
         )
 
@@ -287,11 +287,8 @@ class TestRecordSearchBrowser(HttpCase):
                 const palette = ".o_command_palette";
                 const input = () => document.querySelector(palette + " input");
                 const opened = () => document.querySelector(".o_form_view [name=name] input")?.value;
-                const key = (target, value, preventive = false) => {{
-                    const event = new KeyboardEvent("keydown", {{ key: value, bubbles: true, cancelable: true }});
-                    if (preventive) event.preventDefault();
-                    target.dispatchEvent(event);
-                }};
+                const key = (target, value) => target.dispatchEvent(
+                    new KeyboardEvent("keydown", {{ key: value, bubbles: true, cancelable: true }}));
                 const originalOpen = XMLHttpRequest.prototype.open;
                 const originalSend = XMLHttpRequest.prototype.send;
                 const held = new Map();
@@ -322,9 +319,11 @@ class TestRecordSearchBrowser(HttpCase):
                 const unique = {json.dumps(unique.name)};
                 const duplicate = {json.dumps(duplicate.name)};
                 const replacement = {json.dumps(replacement.name)};
-                const trigger = document.querySelector(".o_house_record_search button");
-                for (const character of unique) key(document.body, character);
-                key(document.body, "Enter", true);
+                const trigger = document.querySelector(".o_house_record_search input");
+                key(document.body, unique[0]);
+                trigger.value = unique;
+                trigger.dispatchEvent(new InputEvent("input", {{ bubbles: true }}));
+                key(trigger, "Enter");
                 await send(unique, "contacts");
                 await waitFor(
                     () => document.querySelector(palette + " .o_house_record_hit")?.textContent.includes(unique),
@@ -363,6 +362,69 @@ class TestRecordSearchBrowser(HttpCase):
                 await waitFor(() => !input() && opened() === unique, "Early Enter in the open palette did not open the match");
                 console.log({json.dumps(DEFAULT_SUCCESS_SIGNAL)});
             }})()""",
-            ready="Boolean(document.querySelector('.o_house_record_search button'))",
+            ready="Boolean(document.querySelector('.o_house_record_search input'))",
             login="admin",
         )
+
+
+@tagged("-at_install", "post_install")
+class TestRecordSearchTouch(HttpCase):
+    touch_enabled = True
+
+    def test_tap_keeps_a_text_input_focused_and_closing_leaves_it_unfocused(self) -> None:
+        wait_for_code = ChromeBrowser._wait_code_ok
+
+        def tap_search_then_wait(browser: ChromeBrowser, *args: Any, **kwargs: Any) -> None:
+            center = browser._websocket_request(
+                "Runtime.evaluate",
+                params={
+                    "expression": """(({ x, y, width, height }) => ({ x: x + width / 2, y: y + height / 2 }))(
+                        document.querySelector(".o_house_record_search :is(button, input)").getBoundingClientRect())""",
+                    "returnByValue": True,
+                },
+            )["result"]["value"]
+            browser._websocket_request("Emulation.setTouchEmulationEnabled", params={"enabled": True})
+            for event, points in (("touchStart", [center]), ("touchEnd", [])):
+                browser._websocket_request("Input.dispatchTouchEvent", params={"type": event, "touchPoints": points})
+            wait_for_code(browser, *args, **kwargs)
+
+        with patch.object(ChromeBrowser, "_wait_code_ok", tap_search_then_wait):
+            self.browser_js(
+                "/odoo/house-home",
+                """(async () => {
+                    const deadline = Date.now() + 15000;
+                    while (!document.activeElement.matches(".o_command_palette input")) {
+                        if (Date.now() > deadline) throw new Error("The search never took the focus");
+                        await new Promise((resolve) => setTimeout(resolve, 25));
+                    }
+                    await new Promise((resolve) => setTimeout(resolve, 500));
+                    const { focused, afterClick } = window.tapRecord;
+                    if (afterClick !== "INPUT") throw new Error("The tap ended without a text input focused");
+                    if (focused.slice(focused.indexOf("INPUT")).some((tag) => tag !== "INPUT")) {
+                        throw new Error("Focus left the text inputs: " + focused.join(" > "));
+                    }
+                    if (document.activeElement.value !== "Sa") throw new Error("Early text was lost");
+                    document.body.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+                    await new Promise((resolve) => setTimeout(resolve, 500));
+                    if (document.querySelector(".o_command_palette")) throw new Error("The search did not stay closed");
+                    if (document.activeElement.closest(".o_house_record_search")) {
+                        throw new Error("Closing put the focus back in the box");
+                    }
+                    console.log("""
+                + json.dumps(DEFAULT_SUCCESS_SIGNAL)
+                + """);
+                })()""",
+                ready="""(() => {
+                    if (!document.querySelector(".o_house_record_search :is(button, input)")) return false;
+                    if (!window.tapRecord) {
+                        window.tapRecord = { focused: [] };
+                        document.addEventListener("focusin", (event) => tapRecord.focused.push(event.target.tagName), true);
+                        window.addEventListener("click", () => {
+                            tapRecord.afterClick = document.activeElement.tagName;
+                            document.activeElement.value = "Sa";
+                        }, { once: true });
+                    }
+                    return true;
+                })()""",
+                login="admin",
+            )

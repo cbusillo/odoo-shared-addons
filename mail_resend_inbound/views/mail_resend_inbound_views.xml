@@ -1,0 +1,75 @@
+<odoo>
+    <record id="mail_resend_inbound_view_list" model="ir.ui.view">
+        <field name="name">mail.resend.inbound.list</field>
+        <field name="model">mail.resend.inbound</field>
+        <field name="arch" type="xml">
+            <list decoration-danger="state in ('no_address', 'rejected', 'failed')">
+                <field name="create_date" string="Saved On"/>
+                <field name="sender"/>
+                <field name="name"/>
+                <field name="state"/>
+                <field name="result"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="mail_resend_inbound_view_form" model="ir.ui.view">
+        <field name="name">mail.resend.inbound.form</field>
+        <field name="model">mail.resend.inbound</field>
+        <field name="arch" type="xml">
+            <form>
+                <header>
+                    <button name="action_process" type="object" string="Try Again" class="btn-primary"
+                            invisible="state not in ('no_address', 'rejected', 'failed')"/>
+                    <button name="action_process" type="object" string="Process Now" invisible="state != 'waiting' or not id"/>
+                    <field name="state" widget="statusbar" statusbar_visible="waiting,done"/>
+                </header>
+                <sheet>
+                    <group>
+                        <field name="original" filename="original_filename" options="{'accepted_file_extensions': '.eml'}"
+                               required="not resend_id" readonly="resend_id or tries"/>
+                        <field name="original_filename" invisible="1"/>
+                        <field name="sender"/>
+                        <field name="name"/>
+                        <field name="delivered_to"/>
+                        <field name="result" invisible="state != 'done'"/>
+                    </group>
+                    <group string="Sender Checks Reported by Resend">
+                        <field name="spf"/>
+                        <field name="dkim"/>
+                        <field name="dmarc"/>
+                    </group>
+                    <group string="Processing">
+                        <field name="resend_id"/>
+                        <field name="tries"/>
+                        <field name="next_try" invisible="state != 'waiting'"/>
+                        <field name="error" invisible="not error"/>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="mail_resend_inbound_view_search" model="ir.ui.view">
+        <field name="name">mail.resend.inbound.search</field>
+        <field name="model">mail.resend.inbound</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="name"/>
+                <field name="sender"/>
+                <field name="resend_id"/>
+                <filter name="needs_attention" string="Needs Attention" domain="[('state', 'in', ('no_address', 'rejected', 'failed'))]"/>
+                <filter name="waiting" string="Waiting" domain="[('state', '=', 'waiting')]"/>
+            </search>
+        </field>
+    </record>
+
+    <record id="mail_resend_inbound_action" model="ir.actions.act_window">
+        <field name="name">Received Email</field>
+        <field name="res_model">mail.resend.inbound</field>
+        <field name="view_mode">list,form</field>
+    </record>
+
+    <menuitem id="mail_resend_inbound_menu" name="Received Email" parent="base.menu_administration"
+              action="mail_resend_inbound_action" groups="base.group_system" sequence="90"/>
+</odoo>

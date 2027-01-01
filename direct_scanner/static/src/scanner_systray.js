@@ -23,7 +23,7 @@ import { registry } from "@web/core/registry";
 import { UIPlugin } from "@web/core/ui/ui_plugin";
 import { session } from "@web/session";
 import { DirectScannerPlugin, canUseDirectScanner } from "./direct_scanner_plugin";
-import { KeyboardScanDetector } from "./keyboard_scans";
+import { KeyboardScanDetector, practiceKeyEvents } from "./keyboard_scans";
 
 const { DateTime } = luxon;
 
@@ -249,7 +249,7 @@ export class ScannerSystray extends Component {
                 window,
                 "keydown",
                 (event) => {
-                    if (typedScans.add(event, event.timeStamp)) {
+                    if (!practiceKeyEvents.has(event) && typedScans.add(event, event.timeStamp)) {
                         this.offerDirectMode();
                     }
                 },

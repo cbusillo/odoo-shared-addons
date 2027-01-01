@@ -128,6 +128,14 @@ vertical list of choices. Cancel dismisses the offer.
 
 A direct scan never reaches Odoo's own barcode listener, so a scanned command code can't save or discard a form.
 
+## Practice keyboard scans on previews
+
+A product's sample fixtures can extend `direct.scanner._practice_labels()`.
+Return an ordered list of dictionaries with a `name`, a `code`, and an
+optional `group` heading. Keep names and codes synthetic. Signed-in staff
+see **Practice scanner** when the list is present on a preview. Clicking a
+label types it into the current screen and sends Enter.
+
 ## Add a product's codes
 
 Depend on `direct_scanner` and extend its lookup. Return every match, with the

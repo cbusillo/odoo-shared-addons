@@ -25,6 +25,10 @@ class DirectScanner(models.AbstractModel):
     _name = "direct.scanner"
     _description = "Direct scanner lookup"
 
+    @api.model
+    def _practice_labels(self) -> list[dict[str, str]]:
+        return []
+
     def _check_staff(self) -> None:
         if not self.env.user._is_internal():
             raise AccessError(self.env._("Scanning needs a staff account."))

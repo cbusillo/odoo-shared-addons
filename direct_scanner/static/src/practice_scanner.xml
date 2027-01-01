@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<templates xml:space="preserve">
+    <t t-name="direct_scanner.PracticeScanner">
+        <div t-if="this.labels.length" class="o_direct_scanner_practice position-fixed end-0 me-2"
+             t-att-style="`--practice-bottom-inset: ${this.bottomInset()}px`">
+            <section t-if="this.open()" class="card shadow" aria-label="Practice scanner">
+                <div class="card-header d-flex align-items-center justify-content-between gap-3">
+                    <strong>Practice scanner</strong>
+                    <button class="btn-close" type="button" aria-label="Close practice scanner"
+                            t-on-pointerdown.prevent="() => {}" t-on-click="() => this.open.set(false)"/>
+                </div>
+                <div class="card-body overflow-auto p-2">
+                    <t t-foreach="this.groups" t-as="group" t-key="group[0]">
+                        <h2 t-if="group[0]" class="h6 mt-2 mb-1" t-out="group[0]"/>
+                        <div class="list-group mb-2">
+                            <button t-foreach="group[1]" t-as="label" t-key="label_index" type="button"
+                                    class="list-group-item list-group-item-action o_direct_scanner_practice_label"
+                                    t-on-pointerdown.prevent="() => {}" t-on-click="() => this.sendCode(label.code)"
+                                    t-out="label.name"/>
+                        </div>
+                    </t>
+                </div>
+            </section>
+            <button t-else="" type="button" class="btn btn-secondary shadow o_direct_scanner_open_practice"
+                    t-on-pointerdown.prevent="() => {}" t-on-click="() => this.open.set(true)">Practice scanner</button>
+        </div>
+    </t>
+</templates>

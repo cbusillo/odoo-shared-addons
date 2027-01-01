@@ -77,3 +77,18 @@
         var(--scanner-panel-bg);
     background-repeat: no-repeat;
 }
+
+.o_direct_scanner_practice {
+    bottom: calc(2.5rem + var(--practice-bottom-inset));
+    z-index: $zindex-tooltip;
+
+    .card {
+        width: 22rem;
+        max-width: calc(100vw - 1rem);
+        max-height: unquote("min(26rem, calc(100dvh - 4rem - var(--practice-bottom-inset)))");
+    }
+
+    .card-body {
+        min-height: 0;
+    }
+}

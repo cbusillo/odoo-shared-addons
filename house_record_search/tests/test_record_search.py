@@ -11,6 +11,43 @@ from odoo.tests.common import DEFAULT_SUCCESS_SIGNAL, ChromeBrowser, new_test_us
 
 PRODUCT_MODEL = "product.product"
 ORDER_MODEL = "sale.order"
+PHONE_AGENT = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Mobile Safari/537.36"
+FAKE_CAMERA = """
+    window.BarcodeDetector = class ZXingBarcodeDetector {
+        static async getSupportedFormats() { return ["qr_code"]; }
+        setCropArea() {}
+        async detect() {
+            const code = window.scannedCode;
+            window.scannedCode = null;
+            return code ? [{ rawValue: code }] : [];
+        }
+    };
+    navigator.mediaDevices.getUserMedia = async () => {
+        const canvas = document.createElement("canvas");
+        const context = canvas.getContext("2d");
+        setInterval(() => context.fillRect(0, 0, canvas.width, canvas.height), 50);
+        return canvas.captureStream();
+    };
+"""
+NO_CAMERA = 'Object.defineProperty(Navigator.prototype, "mediaDevices", { get: () => undefined });'
+SCAN_HELPERS = """
+    async function waitFor(check, message) {
+        const deadline = Date.now() + 15000;
+        while (Date.now() < deadline) {
+            const result = check();
+            if (result) return result;
+            await new Promise((resolve) => setTimeout(resolve, 25));
+        }
+        throw new Error(message);
+    }
+    const press = (element) => {
+        element.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+        element.click();
+    };
+    const input = () => document.querySelector(".o_command_palette input");
+    const homeButton = () => document.querySelector(".o_house_record_search [aria-label='Scan barcode']");
+    const paletteButton = () => document.querySelector(".o_command_palette [aria-label='Scan barcode']");
+"""
 
 
 def _create_optional_fixture(env: api.Environment, model_name: str, values: dict) -> BaseModel:
@@ -428,3 +465,72 @@ class TestRecordSearchTouch(HttpCase):
                 })()""",
                 login="admin",
             )
+
+
+@tagged("-at_install", "post_install")
+class TestRecordSearchScan(HttpCase):
+    browser_size = "360x780"
+
+    def _run_on_phone(self, camera: str, code: str) -> None:
+        navigate = ChromeBrowser.navigate_to
+
+        def navigate_as_phone(browser: ChromeBrowser, *args: Any, **kwargs: Any) -> None:
+            browser._websocket_request("Emulation.setUserAgentOverride", params={"userAgent": PHONE_AGENT})
+            browser._websocket_request("Page.addScriptToEvaluateOnNewDocument", params={"source": camera})
+            navigate(browser, *args, **kwargs)
+
+        with patch.object(ChromeBrowser, "navigate_to", navigate_as_phone):
+            self.browser_js(
+                "/odoo/house-home",
+                f"(async () => {{ {SCAN_HELPERS} {code} console.log({json.dumps(DEFAULT_SUCCESS_SIGNAL)}); }})()",
+                ready="Boolean(document.querySelector('.o_house_record_search input'))",
+                login="admin",
+            )
+
+    def test_scanned_codes_become_the_search_text_from_both_buttons(self) -> None:
+        first, second = self.env["res.partner"].create([{"name": "Scanproof-7001"}, {"name": "Scanproof-7002"}])
+        self._run_on_phone(
+            FAKE_CAMERA,
+            f"""
+            const first = {json.dumps(first.name)};
+            const second = {json.dumps(second.name)};
+            const camera = () => document.querySelector(".o-barcode-modal video");
+            const found = (name) => [...document.querySelectorAll(".o_house_record_hit .o_command_name")]
+                .some((hit) => hit.textContent.trim() === name);
+            const results = async (name) => {{
+                await waitFor(() => !camera() && input()?.value === name && found(name), "Scan did not find " + name);
+                await new Promise((resolve) => setTimeout(resolve, 500));
+                if (!input() || document.querySelector(".o_form_view")) throw new Error("Scan opened a record");
+            }};
+
+            press(homeButton());
+            await waitFor(camera, "The home button did not open the camera");
+            if (input() || document.activeElement.tagName === "INPUT") {{
+                throw new Error("The home button opened the search or focused the box first");
+            }}
+            window.scannedCode = "  " + first + "  ";
+            await results(first);
+
+            press(paletteButton());
+            await waitFor(camera, "The search button did not open the camera");
+            press(document.querySelector(".o-barcode-modal [aria-label=Close]"));
+            await waitFor(() => !camera(), "The camera did not close");
+            await results(first);
+
+            press(paletteButton());
+            await waitFor(camera, "The search button did not open the camera again");
+            window.scannedCode = second;
+            await results(second);
+            """,
+        )
+
+    def test_no_camera_means_no_scan_button(self) -> None:
+        self._run_on_phone(
+            NO_CAMERA,
+            """
+            if (homeButton()) throw new Error("The home box offers a scan without a camera");
+            press(document.querySelector(".o_house_record_search input"));
+            await waitFor(input, "The search did not open");
+            if (paletteButton()) throw new Error("The search offers a scan without a camera");
+            """,
+        )

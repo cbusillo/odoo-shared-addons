@@ -15,8 +15,15 @@
                        t-ref="this.trigger" t-on-focus="this.openOnFocus" t-on-blur="this.onTriggerBlur"
                        t-on-click="() => this.openRecordSearch()" t-on-input="() => this.openRecordSearch()"
                        t-on-keydown="this.onKeydown"/>
+                <RecordScanButton onScan.bind="this.openScanned"/>
             </div>
         </div>
+    </t>
+    <t t-name="house_record_search.RecordScanButton">
+        <button t-if="this.isAvailable" type="button" class="o_house_record_scan btn border-0 px-3 align-self-center"
+                aria-label="Scan barcode" t-on-click="this.scan">
+            <i class="oi oi-lg" data-icon="barcode" aria-hidden="true"/>
+        </button>
     </t>
     <t t-name="house_record_search.RecordCommandItem">
         <div class="o_command_default d-flex align-items-center gap-2 px-4 py-2">
@@ -38,6 +45,7 @@
             <attribute name="t-if">this.state.isLoading or this.state.recordSearchPending</attribute>
         </xpath>
         <xpath expr="//div[hasclass('o_command_palette_search')]" position="inside">
+            <RecordScanButton t-if="this.isRecordSearch and this.state.namespace === 'default'" onScan.bind="this.onScan"/>
             <button t-if="this.uiService.isSmall" type="button" class="btn-close p-2 align-self-center"
                     aria-label="Close search" t-on-click="() => this.props.close()"/>
         </xpath>

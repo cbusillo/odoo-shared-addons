@@ -24,6 +24,7 @@ shared Odoo 20 base image provides: MuK's LGPL-3 Community backend theme,
   The desktop apps button and the mobile menu's All Apps button open this same
   grid. On a phone, the top-left menu lists apps from Home and app sections
   when an app is open. App lists show the apps available to the signed-in user.
+- When the app sidebar shows only icons, pointing at one shows the app's name.
 - In My Preferences, Appearance offers Light, Dark, and Follow the device.
   Light keeps the white top bar and sidebar and Odoo's plum accent. Dark uses
   MuK's palette. Follow the device reloads a clean page when the browser's

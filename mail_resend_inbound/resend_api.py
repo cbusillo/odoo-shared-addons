@@ -22,13 +22,13 @@ DOWNLOAD_TIMEOUT_SECONDS = 120
 PAGE_SIZE = 100
 
 
+def is_production(env: api.Environment) -> bool:
+    neutralized = env["ir.config_parameter"].sudo().get_bool("database.is_neutralized")
+    return os.environ.get("PLATFORM_INSTANCE") == "prod" and not neutralized
+
+
 def is_live(env: api.Environment) -> bool:
-    return (
-        os.environ.get("PLATFORM_INSTANCE") == "prod"
-        and not env["ir.config_parameter"].sudo().get_bool("database.is_neutralized")
-        and bool(_secret(API_KEY_VARIABLE))
-        and bool(_signing_key())
-    )
+    return is_production(env) and bool(_secret(API_KEY_VARIABLE)) and bool(_signing_key())
 
 
 def is_signature_valid(headers: Mapping[str, str], body: bytes) -> bool:

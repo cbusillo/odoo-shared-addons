@@ -53,10 +53,13 @@ original message.
 | Not Accepted by Odoo | Odoo returned without a record: a duplicate, a loop, too many from one sender, a bounce report, or an alias that refuses the sender |
 | Failed | Six tries failed; the waits between them are 5, 15, 45, 135 and 405 minutes |
 
-**Try Again** works from the saved original and processes the row at once. The first row that needs a person
-raises an activity for the administrator who signed in most recently. Further
-rows raise none while an administrator has that activity open, so filter on **Needs Attention**
-before marking it done. Override `_attention_users` to choose who is asked.
+**Try Again** works from the saved original and starts the job. Where this
+database does not talk to Resend, it works for uploaded messages only.
+
+A row that needs a person raises one activity on the company's contact, for the
+administrator who signed in most recently. No further one is raised while an
+administrator has it open, so filter on **Needs Attention** before marking it
+done. Override `_attention_users` to choose who is asked.
 
 A message addressed to several aliases shows **Done** when at least one takes
 it. Odoo bounces the refusal to the sender as usual.
@@ -64,7 +67,8 @@ it. Odoo bounces the refusal to the sender as usual.
 A nightly job lists what Resend received since its last complete run, with a
 two-day overlap, and adds anything the webhook missed. Its first run takes
 everything Resend still holds. If it has not completed for three days, it raises
-an activity on the company contact. Resend
+the same activity. A production database that has completed it before does so
+even when a key has since gone missing. Resend
 [keeps received mail for a limited time](https://resend.com/docs/knowledge-base/account-quotas-and-limits),
 and received mail counts toward the plan.
 

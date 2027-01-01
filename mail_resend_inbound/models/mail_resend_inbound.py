@@ -8,6 +8,7 @@ from email.parser import BytesHeaderParser
 import odoo
 from odoo import api, fields, models
 from odoo.addons.mail_resend_inbound import resend_api
+from odoo.exceptions import UserError
 from odoo.fields import Domain
 from odoo.tools import email_normalize_all
 from odoo.tools.binary import BinaryBytes
@@ -28,7 +29,6 @@ CATCH_UP_ALERT_AFTER = timedelta(days=3)
 class MailResendInbound(models.Model):
     _name = "mail.resend.inbound"
     _description = "Received Email"
-    _inherit = ("mail.thread", "mail.activity.mixin")
     _order = "id desc"
 
     name = fields.Char("Subject", readonly=True)
@@ -56,6 +56,7 @@ class MailResendInbound(models.Model):
     tries = fields.Integer(readonly=True, copy=False)
     next_try = fields.Datetime(readonly=True, copy=False)
     handed_to_odoo = fields.Boolean(readonly=True, copy=False)
+    alerted = fields.Boolean(readonly=True, copy=False)
     error = fields.Text(readonly=True, copy=False)
     result = fields.Reference(selection="_selection_result", string="Created or Updated", readonly=True, copy=False)
 
@@ -78,61 +79,80 @@ class MailResendInbound(models.Model):
             cron._trigger()
         return rows
 
-    def action_process(self) -> bool:
+    def action_process(self) -> dict | bool:
         self.check_access("write")
         rows = self.filtered(lambda row: row.state != "done")
-        rows.write({"state": "waiting", "tries": 0, "next_try": False, "error": False})
-        if rows:
-            rows.with_user(self.env.ref("base.user_root"))._process_waiting()
-        return True
+        if any(rows.mapped("resend_id")) and not resend_api.is_live(self.env):
+            message = self.env._("This database does not receive from Resend. Upload the original as a new message to try it.")
+            raise UserError(message)
+        rows.write({"state": "waiting", "tries": 0, "next_try": False, "error": False, "handed_to_odoo": False, "alerted": False})
+        cron: "odoo.model.ir_cron" = self.env.ref(PROCESS_CRON).sudo()
+        if cron.active:
+            cron._trigger()
+            return True
+        cron._commit_progress()
+        return cron.method_direct_trigger()
 
     @api.model
     def _add_missing(self, resend_ids: list[str]) -> None:
         known = set(self.search([("resend_id", "in", resend_ids)]).mapped("resend_id"))
         new_rows = [{"resend_id": resend_id} for resend_id in dict.fromkeys(resend_ids) if resend_id not in known]
-        self.with_context(tracking_disable=True).create(new_rows)
+        self.create(new_rows)
 
     @api.model
     def _catch_up(self) -> None:
-        if not resend_api.is_live(self.env):
+        if not resend_api.is_production(self.env):
             return
         parameters = self.env["ir.config_parameter"].sudo()
         started = fields.Datetime.now()
         mark = fields.Datetime.to_datetime(parameters.get_str(CATCH_UP_MARK) or None)
-        cron = self.env["ir.cron"]
-        try:
-            for resend_ids in resend_api.received_email_ids(mark and mark - CATCH_UP_OVERLAP):
-                self._add_missing(resend_ids)
-                cron._commit_progress()
-        except Exception as error:
-            cron._rollback_progress()
-            _logger.warning("The Resend catch-up did not finish: %s", error, exc_info=True)
-            if not mark or mark < started - CATCH_UP_ALERT_AFTER:
-                note = self.env._("Odoo cannot list the email Resend received. Check the Resend API key and the server log.")
-                self._raise_alert(self.env.company.partner_id, note)
-            return
-        parameters.set_str(CATCH_UP_MARK, started)
+        live = resend_api.is_live(self.env)
+        if live:
+            cron = self.env["ir.cron"]
+            try:
+                for resend_ids in resend_api.received_email_ids(mark and mark - CATCH_UP_OVERLAP):
+                    self._add_missing(resend_ids)
+                    cron._commit_progress()
+            except Exception as error:
+                cron._rollback_progress()
+                _logger.warning("The Resend catch-up did not finish: %s", error, exc_info=True)
+            else:
+                parameters.set_str(CATCH_UP_MARK, started)
+                return
+        if (mark and mark < started - CATCH_UP_ALERT_AFTER) or (live and not mark):
+            self._raise_alert()
 
     @api.model
     def _process_waiting(self) -> None:
         due = ["|", ("next_try", "=", False), ("next_try", "<=", fields.Datetime.now())]
         domain = Domain([("state", "=", "waiting"), *due])
-        if self:
-            domain &= Domain([("id", "in", self.ids)])
         if not resend_api.is_live(self.env):
             domain &= Domain([("resend_id", "=", False)])
-        rows = self.search(domain, order="next_try nulls first, id")
+        rows = self.search(domain, order="id")
         cron = self.env["ir.cron"]
         cron._commit_progress(remaining=len(rows))
         for row in rows:
             row._process()
             if not cron._commit_progress(1):
                 break
+        self._alert_problems()
+
+    @api.model
+    def _alert_problems(self) -> None:
+        problems = self.search([("state", "in", PROBLEM_STATES), ("alerted", "=", False)])
+        if not problems:
+            return
+        try:
+            self._raise_alert()
+            problems.write({"alerted": True})
+        except Exception as error:
+            self.env["ir.cron"]._rollback_progress()
+            _logger.exception("No alert could be raised for received email (%s)", type(error).__name__)
 
     def _process(self) -> None:
         self.ensure_one()
         if self.tries >= TRY_LIMIT:
-            self._finish({"state": "failed"})
+            self.write({"state": "failed"})
             return
         cron = self.env["ir.cron"]
         self.write({"tries": self.tries + 1, "next_try": fields.Datetime.now() + FIRST_RETRY_DELAY * 3**self.tries})
@@ -144,14 +164,12 @@ class MailResendInbound(models.Model):
             handed_over_before = self.handed_to_odoo
             self.write({"handed_to_odoo": True, **self._read_headers()})
             cron._commit_progress()
-            if not self.try_lock_for_update().filtered_domain([("state", "=", "waiting")]):
-                return
             outcome = self._hand_to_odoo(handed_over_before=handed_over_before)
         except Exception as error:
             cron._rollback_progress()
             _logger.warning("Received email %s was not delivered on try %s", self.id, self.tries, exc_info=True)
             outcome = self._outcome_of(error)
-        self._finish(outcome)
+        self.write(outcome)
 
     def _read_headers(self) -> dict:
         headers = BytesHeaderParser(policy=email.policy.default).parsebytes(self.original.content)
@@ -192,27 +210,24 @@ class MailResendInbound(models.Model):
         state = "failed" if self.tries >= TRY_LIMIT else "waiting"
         return {"state": state, "error": f"{type(error).__name__}: {error}"}
 
-    def _finish(self, outcome: dict) -> None:
-        self.write(outcome)
-        if self.state not in PROBLEM_STATES:
-            return
-        cron = self.env["ir.cron"]
-        cron._commit_progress()
-        try:
-            self._raise_alert(self, self.env._("Open Received Email and filter on Needs Attention."))
-        except Exception as error:
-            cron._rollback_progress()
-            _logger.exception("No alert could be raised for received email %s (%s)", self.id, type(error).__name__)
-
     @api.model
-    def _raise_alert(self, record: "odoo.model.res_partner | odoo.model.mail_resend_inbound", note: str) -> None:
+    def _raise_alert(self) -> None:
+        contact = self.env.company.partner_id
         users = self._attention_users()
-        activity_type = self.env.ref(ATTENTION_ACTIVITY)
         open_alerts = Domain(
-            [("activity_type_id", "=", activity_type.id), ("res_model", "=", record._name), ("user_id", "in", users.ids)]
+            [
+                ("activity_type_id", "=", self.env.ref(ATTENTION_ACTIVITY).id),
+                ("res_model", "=", contact._name),
+                ("res_id", "=", contact.id),
+                ("user_id", "in", users.ids),
+            ]
         )
         if not self.env["mail.activity"].search_count(open_alerts, limit=1):
-            record.activity_schedule(ATTENTION_ACTIVITY, note=note, user_id=users[:1].id)
+            note = self.env._(
+                "Open Settings, Received Email, and filter on Needs Attention. "
+                "If nothing is listed, check the Resend keys and the server log."
+            )
+            contact.activity_schedule(ATTENTION_ACTIVITY, note=note, user_id=users[:1].id)
 
     @api.model
     def _attention_users(self) -> "odoo.model.res_users":

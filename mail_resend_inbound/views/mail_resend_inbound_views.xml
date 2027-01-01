@@ -9,7 +9,6 @@
                 <field name="name"/>
                 <field name="state"/>
                 <field name="result"/>
-                <field name="activity_ids" widget="list_activity"/>
             </list>
         </field>
     </record>
@@ -47,7 +46,6 @@
                         <field name="error" invisible="not error"/>
                     </group>
                 </sheet>
-                <chatter/>
             </form>
         </field>
     </record>

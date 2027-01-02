@@ -19,7 +19,7 @@ class ResendInboundWebhook(http.Controller):
         max_content_length=MAX_EVENT_BYTES,
     )
     def receive(self) -> http.Response:
-        if not resend_api.is_live(request.env):
+        if not resend_api.is_webhook_open(request.env):
             raise request.not_found()
         body = request.httprequest.get_data()
         if not resend_api.is_signature_valid(request.httprequest.headers, body):

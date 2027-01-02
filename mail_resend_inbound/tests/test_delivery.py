@@ -214,6 +214,20 @@ class TestDelivery(TransactionCase):
         self.assertGreater(parameters.get_str(mail_resend_inbound.CATCH_UP_MARK), "2026-01-10 07:00:00")
         self.assertEqual(sorted(self.rows.search([]).mapped("resend_id")), ["first", "second"])
 
+    def test_the_api_key_alone_lists_and_fetches(self) -> None:
+        self.resend.receive("one", message(CLAIMS))
+        with patch.dict(os.environ, {resend_api.WEBHOOK_SIGNING_VARIABLE: ""}):
+            self._run("ir_cron_catch_up")
+            self._run()
+        self.assertEqual(self.rows.search([("resend_id", "=", "one")]).state, "done")
+
+    def test_repeated_catch_ups_that_keep_failing_raise_one_reminder(self) -> None:
+        self.resend.unavailable.add("page 0")
+        with mute_logger(MODEL_LOGGER):
+            for _run in range(3):
+                self._run("ir_cron_catch_up")
+        self.assertEqual(len(self._alerts()), 1)
+
     def test_outside_production_only_uploads_are_processed(self) -> None:
         fetched = self._receive("one", message(CLAIMS))
         upload = self.rows.create([{"original": BinaryBytes(message(CLAIMS))}])

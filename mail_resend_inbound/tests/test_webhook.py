@@ -72,6 +72,8 @@ class TestWebhook(HttpCase):
         for unusable in ("", "whsec_", "whsec_not base64"):
             with patch.dict(os.environ, {resend_api.WEBHOOK_SIGNING_VARIABLE: unusable}):
                 self.assertEqual(self.url_open(ROUTE, data=b"{}").status_code, 404)
+        with patch.dict(os.environ, {resend_api.API_KEY_VARIABLE: ""}):
+            self.assertEqual(self._post(), 404)
         self.env["ir.config_parameter"].set_bool("database.is_neutralized", value=True)
         self.assertEqual(self._post(), 404)
         self.assertEqual(self._saved(), 0)

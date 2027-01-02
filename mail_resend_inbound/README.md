@@ -6,24 +6,27 @@ updates. The add-on receives only; sending is unchanged.
 
 ## Setup
 
-1. Give the product **its own Resend team**. Resend webhooks and the
-   received-email list cover the whole team, with no domain filter. A database
-   that shares a team receives every other receiving domain's mail.
+1. Give the product **its own Resend team**: the received-email list covers the
+   whole team, so a database that shares one receives every other receiving
+   domain's mail.
 2. In Resend, add a subdomain, turn on **Receiving**, and publish the records
    shown there, including the MX record. Use a subdomain so existing mailboxes
    keep their mail.
-3. In Resend, add a webhook to
+3. Optional, so mail arrives at once: in Resend, add a webhook to
    `https://<odoo-host>/mail_resend_inbound/webhook` with only the
    `email.received` event, and copy its signing secret. The host must select one
    database without a login (a single database or a `dbfilter`).
-4. Set two runtime environment variables. Neither is stored in the database.
+4. Set the runtime environment variables. Neither is stored in the database.
    - `RESEND_INBOUND_API_KEY`
-   - `RESEND_INBOUND_WEBHOOK_SECRET` (the `whsec_...` value)
+   - `RESEND_INBOUND_WEBHOOK_SECRET` (the `whsec_...` value), only for the webhook
 5. In Odoo, add the subdomain as an alias domain and create the aliases.
+6. Without a webhook, mail arrives when the catch-up runs. An administrator sets
+   how often under **Settings → Technical → Scheduled Actions → Resend Inbound:
+   Nightly Catch-Up**.
 
 Odoo talks to Resend only when `PLATFORM_INSTANCE` is `prod`, the database is
-not neutralized and both variables are set. Otherwise, the webhook answers 404
-and no received email is fetched or listed.
+not neutralized and the API key is set. Otherwise, no received email is fetched
+or listed. The webhook answers 404 unless all of that holds and its secret is set.
 
 ### What the API key can do
 
@@ -64,13 +67,15 @@ is done. Filter on **Needs Attention** to see them all. Override `_attention_use
 A message addressed to several aliases shows **Done** when at least one takes
 it. Odoo bounces the refusal to the sender as usual.
 
-A nightly job lists what Resend received since its last complete run, with a
-two-day overlap, and adds anything the webhook missed. Its first run takes
-everything Resend still holds. If it has not completed for three days, it raises
-the same activity. A production database that has completed it before does so
-even when a key has since gone missing. It also raises it after a gap that long
-even once listing works again, and when a row has sat in **Waiting** untouched
-for that long. Resend
+The catch-up, nightly unless changed, lists what Resend received since its last
+complete run, with a two-day overlap, and adds anything not yet saved. Its first
+run takes everything Resend still holds. If it has not completed for three days,
+it raises the same activity. A production database that has completed it before
+does so even when the key has since gone missing. It also raises it after a gap
+that long even once listing works again, and when a row has sat in **Waiting**
+untouched for that long. However often it runs, it adds no second activity while
+one is open. The system parameter `mail_resend_inbound.caught_up_to` holds when
+the last complete run started, in UTC. Resend
 [keeps received mail for a limited time](https://resend.com/docs/knowledge-base/account-quotas-and-limits),
 and received mail counts toward the plan.
 

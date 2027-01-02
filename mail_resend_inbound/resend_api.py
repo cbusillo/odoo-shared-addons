@@ -28,7 +28,11 @@ def is_production(env: api.Environment) -> bool:
 
 
 def is_live(env: api.Environment) -> bool:
-    return is_production(env) and bool(_secret(API_KEY_VARIABLE)) and bool(_signing_key())
+    return is_production(env) and bool(_secret(API_KEY_VARIABLE))
+
+
+def is_webhook_open(env: api.Environment) -> bool:
+    return is_live(env) and bool(_signing_key())
 
 
 def is_signature_valid(headers: Mapping[str, str], body: bytes) -> bool:

@@ -38,6 +38,12 @@ shared Odoo 20 base image provides: MuK's LGPL-3 Community backend theme,
   once renamed. Uploaded photos are never replaced. The upgrade to 20.0.1.11.0
   redraws avatars Odoo drew earlier, including those older Odoo versions drew,
   and leaves photos alone.
+- In the installed app on iPhone and iPad, the top bar and the writing box stay
+  where they are while the keyboard is open, and only lists and messages
+  scroll. Turning the device or leaving the app closes the keyboard; tap the
+  field to bring it back. After the keyboard is closed with the cursor still in
+  a field, iOS can report less room than there is and leave a blank strip until
+  you tap elsewhere. Safari tabs, Android and desktop keep their usual behavior.
 
 The theme, wiki, and OCA's AGPL-3 `web_dark_mode` ship in the base image
 (cbusillo/odoo-docker). A product adopts the standard by pinning an image pair

@@ -1,0 +1,8 @@
+.o_ios_app_viewport {
+    overscroll-behavior: none;
+
+    &,
+    .modal {
+        height: var(--o-visible-height);
+    }
+}

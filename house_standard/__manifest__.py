@@ -1,6 +1,6 @@
 {
     "name": "House Standard",
-    "version": "20.0.1.15.0",
+    "version": "20.0.1.16.0",
     "summary": "Install the house backend look and defaults every product shares",
     "category": "Hidden",
     "author": "Chris Busillo (Shiny Computers)",
@@ -43,10 +43,15 @@
             "house_standard/static/src/apps_bar/*",
             "house_standard/static/src/color_scheme.js",
             "house_standard/static/src/house_assistant.js",
+            "house_standard/static/src/ios_app_viewport.js",
+            "house_standard/static/src/ios_app_viewport.scss",
             "house_standard/static/src/search/*",
             "house_standard/static/src/scss/house_standard.scss",
         ],
-        "web.assets_unit_tests": ["house_standard/static/tests/color_scheme.test.js"],
+        "web.assets_unit_tests": [
+            "house_standard/static/tests/color_scheme.test.js",
+            "house_standard/static/tests/ios_app_viewport.test.js",
+        ],
         "web.assets_web_dark": [
             ("remove", "house_standard/static/src/scss/colors.scss"),
             ("remove", "house_standard/static/src/scss/primary_variables.scss"),
